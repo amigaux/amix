@@ -112,8 +112,35 @@ addresses, lack of memory, and unload.
 ## Tested
 
 In emulation only, in the workspace's Amiberry build, whose ZZ9000 emulation
-offers the card's ethernet through a host tap. The emulation rows are still
-to run; their results will be listed here.
+offers the card's ethernet through a host tap, on 2026-11-28. Each row is
+a released 1.1.2 system (kbootset 1.1.0.261115-46, apkg 0.3.13) that installs
+zz9knet with `apkg install`, which brings kbootset 1.1.0.261128-47 as the
+package's floor, gives the card its own address with `mac=`, and boots it.
+"ftp" is three round trips of 4 MiB from the host over zzn0, compared by
+sha256; "ping" is the guest's pings of the host at 56, 1000 and 1472 bytes
+and a run of 20, and the host's 10 pings of the guest. Every row's ping
+and ftp lost nothing, and no row counted a receive or transmit error.
+
+| Row | Line | Board | intr | What ran | Result |
+|---|---|---|---|---|---|
+| N1087 | k46 | Zorro III | 0 | ping, ftp | pass |
+| N1089 | k46 | Zorro III | 2 | ping, ftp | pass |
+| N1095 | k30 | Zorro III | 6 | ping, ftp | pass |
+| N1090 | k46 | Zorro II | 0 | ping, ftp | pass |
+| N1091 | k46 | Zorro II | 2 | ping, ftp | pass |
+| N1092 | k30 | Zorro II | 0 | ping, ftp | pass |
+| N1094 | k30 | Zorro II | 2 | ping, ftp | pass |
+| N1088 | k46 | Zorro III | 6 | 30-minute soak: ftp round trips of 2 MiB back to back, the host pinging every 50 ms, a CPU-busy loop on the guest | pass: 756 rounds, 35,317 pings, none lost |
+| N1093 | k30 | Zorro II | 6 | the same soak | pass: 528 rounds, 35,416 pings, none lost |
+| N1097 | k46 | Zorro III | 2 | a card left on INT6 | pass: the driver said so, polled, ftp passed |
+| N1101 | k30 | Zorro II | 6 | ten ifdown/ifup cycles under a running ping, then ping and ftp | pass |
+| N1099, N1100 | k46 | Zorro III | 0 | two cards on one network, each with its own mac=, pinging each other | pass |
+| N1103 | k46 | Zorro III | 6 | a Z3660 with its own ethernet (zen0) beside the ZZ9000 (zzn0): the rig's commands over zen0, ping and ftp over zzn0 | pass |
+| N1104 | k30 | Zorro III | 6 | X on the same card (xstart, Xzz9000 at 1024x768, through z3660rtg) while the guest pinged the host 500 times at 1472 bytes | pass: the server still ran after |
+
+The two soaks counted 62 and 44 serials skipped: the emulator skips the
+serials 0 and 1 each time its 16-bit counter wraps, which the driver counts
+as frames the card never showed.
 
 **Unproven without a real card:**
 
