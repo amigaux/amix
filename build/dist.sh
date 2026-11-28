@@ -20,8 +20,8 @@
 #   modules      kernel/modules/*/module on both lines: out/modules/<line>/<name>
 #                (the module directories that hold files git tracks)
 #   drivers      every driver module on both lines, on the kit:
-#                kernel/drivers/{a4091,z3660scsi,z3660eth,xsurf}/module and
-#                the forks at their pins (cdfs, gayle-ide, paula, va2000,
+#                kernel/drivers/{a4091,z3660scsi,z3660eth,xsurf,zz9knet}/module
+#                and the forks at their pins (cdfs, gayle-ide, paula, va2000,
 #                z3660rtg):
 #                out/modules/<line>/<name>
 #   kspace       the kernel-space packages: each kernel/<dir>/pkg/build.sh,
@@ -396,7 +396,7 @@ step_modules() {
 }
 
 # the drivers: ours in kernel/drivers, and the forks at their pins
-DRIVERS="a4091 z3660scsi z3660eth xsurf cdfs gayle-ide paula va2000 z3660rtg"
+DRIVERS="a4091 z3660scsi z3660eth xsurf zz9knet cdfs gayle-ide paula va2000 z3660rtg"
 
 fork_at_pin() {	# fork_at_pin <name>: the fork at kernel/drivers/<name>/<name>.pin, in out/cache/forks
 	read -r url commit < "$top/kernel/drivers/$1/$1.pin"
@@ -415,7 +415,7 @@ fork_at_pin() {	# fork_at_pin <name>: the fork at kernel/drivers/<name>/<name>.p
 build_driver() {	# build_driver <name>: its module on both lines, built against this checkout's kit
 	dlm=$top/kernel/dlm
 	case $1 in
-	a4091|z3660scsi|z3660eth|xsurf)
+	a4091|z3660scsi|z3660eth|xsurf|zz9knet)
 		# a4091's module/ builds a4kt710 (the A4000T's onboard 53C710) too;
 		# clean first, so no object of an earlier kit survives
 		make -C "$top/kernel/drivers/$1/module" DLM="$dlm" clean
@@ -445,7 +445,7 @@ build_driver() {	# build_driver <name>: its module on both lines, built against 
 driver_objects() {	# the module objects a driver's build leaves
 	case $1 in
 	a4091) set -- "$top/kernel/drivers/a4091" ;;
-	z3660scsi|z3660eth|xsurf) set -- "$top/kernel/drivers/$1" ;;
+	z3660scsi|z3660eth|xsurf|zz9knet) set -- "$top/kernel/drivers/$1" ;;
 	*) set -- "$out/cache/forks/$1" ;;
 	esac
 	find "$1" -path '*/build/*' -path '*/mod.d/*' -type f | LC_ALL=C sort
@@ -482,7 +482,8 @@ step_drivers() {	# step_drivers [<name>...]
 # vocabulary), and the space's own: userland/packages/conf, or kernel/conf
 # for kernel space, whose names.conf gives each kernel package its catalog
 # name (zeth46: z3660eth-k46). A kernel-space catalog with packages and no
-# such names is refused: boxes, kbootset and installng ask for the names.
+# such names is refused, and so is one kernel-space row (#kpkg) whose
+# package has no line there: boxes, kbootset and installng ask for the names.
 step_catalogs() {
 	gencat=$top/userland/pkgtools/tools/repo/gen-catalog.py
 	for space in kspace userland; do
@@ -516,6 +517,34 @@ step_catalogs() {
 			cp "$top/userland/pkgtools/tools/repo/$c.conf" "$out/$space/pkgs/$c.conf"
 		done
 		python3 -I -B "$gencat" --packages-conf "$conf" -o "$out/$space" "$out/$space/pkgs"
+		# every kernel-space row (#kpkg) by the name kernel/conf gives it,
+		# never its bare instance: a package with no names.conf line fails
+		if [ "$space" = kspace ] && [ "$conf" != none ]; then
+			python3 -I -c '
+import sys
+named = set()
+for l in open(sys.argv[1]):
+    l = l.split("#", 1)[0]
+    if ":" in l:
+        named.add(l.split(":", 1)[0].strip())
+bad = 0
+for l in open(sys.argv[2]):
+    f = l.split()
+    if not f or f[0] != "#kpkg":
+        continue
+    kv = dict(x.split("=", 1) for x in f[3:] if "=" in x)
+    inst = kv.get("pkginst", f[1])
+    if inst not in named:
+        bad = 1
+        print("[FAIL] catalogs: %s: kernel-space package %s has no line in kernel/conf/names.conf,"
+              " so the catalog names it by its bare instance; add `%s: <catalog name>`"
+              " (zeth46: z3660eth-k46)" % (inst, kv.get("file", inst), inst), file=sys.stderr)
+sys.exit(bad)
+' "$conf/names.conf" "$out/kspace/catalog" || {
+				rm -f "$out/kspace/catalog" "$out/kspace/catalog.md5"
+				exit 1
+			}
+		fi
 		echo "catalog $space $(cut -c1-32 "$out/$space/catalog.md5") $(grep -c '^[^#]' "$out/$space/catalog" || :) row(s)"
 	done
 }

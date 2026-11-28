@@ -66,6 +66,8 @@ jobs:
         run: make -C kernel/drivers/z3660eth/module test
       - name: kernel/drivers xsurf host tests
         run: make -C kernel/drivers/xsurf/module test
+      - name: kernel/drivers zz9knet host tests
+        run: make -C kernel/drivers/zz9knet/module test
       - name: build/pkg host tests
         run: make -C build test
       - name: pkgtools tests
