@@ -534,6 +534,29 @@ clean:
     kcat = open(os.path.join(top, "out", "kspace", "catalog")).read() if rc == 0 else ""
     check("catalogs: kernel/conf is the kspace layer: zeth46 is catalogued as z3660eth-k46",
           rc == 0 and "\nz3660eth-k46|1.0.0-6|zeth46|" in kcat, out + kcat)
+    gc = os.path.join(top, "userland", "pkgtools", "tools", "repo", "gen-catalog.py")
+    real_gc = open(gc).read()
+    write(gc, """import os, sys
+o = sys.argv[sys.argv.index("-o") + 1]
+with open(os.path.join(o, "catalog"), "w") as f:
+    f.write("#apkg-catalog 1\\n#ext kpkg 1\\n"
+            "#kpkg z3660eth-k46 1.0.0-6 role=module line=k46 file=zeth46-1.0.0-6.pkg pkginst=zeth46\\n"
+            "#kpkg zz9knet30 1.0.0-1 role=module line=k30 file=zz9knet30-1.0.0-1.pkg pkginst=zz9knet30\\n"
+            "#end kpkg\\n")
+with open(os.path.join(o, "catalog.md5"), "w") as f:
+    f.write("0" * 32 + "\\n")
+""")
+    rc, out = run("catalogs")
+    check("catalogs: a kernel-space row with no kernel/conf/names.conf line is refused, the package named",
+          rc == 1 and "[FAIL] catalogs: zz9knet30: kernel-space package zz9knet30-1.0.0-1.pkg has no line"
+          " in kernel/conf/names.conf" in out and "zeth46:" not in out.replace("(zeth46: z3660eth-k46)", "")
+          and not os.path.exists(os.path.join(top, "out", "kspace", "catalog")), out)
+    write(os.path.join(top, "kernel", "conf", "names.conf"),
+          "# kernel space\nzeth46: z3660eth-k46\nzz9knet30: zz9knet-k30\n")
+    rc, out = run("catalogs")
+    check("catalogs: every kernel-space row named in kernel/conf/names.conf: passed",
+          rc == 0 and "catalog kspace " in out and "[FAIL]" not in out, out)
+    write(gc, real_gc)
     shutil.rmtree(os.path.join(top, "kernel"))
     check("catalogs: gen-catalog leaves no __pycache__",
           not os.path.exists(os.path.join(top, "userland", "pkgtools", "tools", "repo", "__pycache__")))

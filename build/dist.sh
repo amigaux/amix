@@ -482,7 +482,8 @@ step_drivers() {	# step_drivers [<name>...]
 # vocabulary), and the space's own: userland/packages/conf, or kernel/conf
 # for kernel space, whose names.conf gives each kernel package its catalog
 # name (zeth46: z3660eth-k46). A kernel-space catalog with packages and no
-# such names is refused: boxes, kbootset and installng ask for the names.
+# such names is refused, and so is one kernel-space row (#kpkg) whose
+# package has no line there: boxes, kbootset and installng ask for the names.
 step_catalogs() {
 	gencat=$top/userland/pkgtools/tools/repo/gen-catalog.py
 	for space in kspace userland; do
@@ -516,6 +517,34 @@ step_catalogs() {
 			cp "$top/userland/pkgtools/tools/repo/$c.conf" "$out/$space/pkgs/$c.conf"
 		done
 		python3 -I -B "$gencat" --packages-conf "$conf" -o "$out/$space" "$out/$space/pkgs"
+		# every kernel-space row (#kpkg) by the name kernel/conf gives it,
+		# never its bare instance: a package with no names.conf line fails
+		if [ "$space" = kspace ] && [ "$conf" != none ]; then
+			python3 -I -c '
+import sys
+named = set()
+for l in open(sys.argv[1]):
+    l = l.split("#", 1)[0]
+    if ":" in l:
+        named.add(l.split(":", 1)[0].strip())
+bad = 0
+for l in open(sys.argv[2]):
+    f = l.split()
+    if not f or f[0] != "#kpkg":
+        continue
+    kv = dict(x.split("=", 1) for x in f[3:] if "=" in x)
+    inst = kv.get("pkginst", f[1])
+    if inst not in named:
+        bad = 1
+        print("[FAIL] catalogs: %s: kernel-space package %s has no line in kernel/conf/names.conf,"
+              " so the catalog names it by its bare instance; add `%s: <catalog name>`"
+              " (zeth46: z3660eth-k46)" % (inst, kv.get("file", inst), inst), file=sys.stderr)
+sys.exit(bad)
+' "$conf/names.conf" "$out/kspace/catalog" || {
+				rm -f "$out/kspace/catalog" "$out/kspace/catalog.md5"
+				exit 1
+			}
+		fi
 		echo "catalog $space $(cut -c1-32 "$out/$space/catalog.md5") $(grep -c '^[^#]' "$out/$space/catalog" || :) row(s)"
 	done
 }
