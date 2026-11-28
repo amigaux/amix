@@ -1,0 +1,111 @@
+.TH ZZ9KNET 7 "28 November 2026" "amigaux"
+.SH NAME
+zz9knet, zzn \- MNT ZZ9000 ethernet
+.SH SYNOPSIS
+.nf
+/dev/zzn0, /dev/zzn1
+/etc/conf/mod.d/zz9knet
+/etc/conf/modreg.d/zz9knet
+/etc/conf/modreg.local.d/zz9knet
+.fi
+.SH DESCRIPTION
+.B zz9knet
+is the driver for the ethernet port of an MNT ZZ9000 card, as a Zorro II
+or a Zorro III board, on both kernel lines.
+It is a STREAMS DLPI (Style 1, connectionless) ethernet provider, like the
+system's other ethernet drivers: the interfaces are
+.BR zzn0
+and, with a second card,
+.BR zzn1 .
+Configure them in
+.I /etc/inet/interfaces
+(for example
+.BR "zzn0 dhcp" ),
+and
+.BR ifup (1M)
+brings them up.
+.PP
+The module is boot class: it is loaded at start-up when a ZZ9000 is
+present, beside the card's graphics driver
+.BR z3660rtg .
+Each card found gives one console line, for example
+.PP
+.nf
+zzn0: ZZ9000, Zorro 3 at 0x40000000, firmware 2.8, 02:66:01:00:00:03 (set by mac=), polled
+.fi
+.SH PARAMETERS
+Set in
+.IR /etc/conf/modreg.local.d/zz9knet ,
+one
+.B param
+.IR name = value
+line each, then
+.B kbootset build
+and
+.BR "kbootset commit" ;
+they take effect at the next start.
+.TP
+.BI intr= n
+The line the card raises its interrupt on.
+.B 0
+(the default): none; the driver looks at the card every clock tick.
+.BR 6 :
+INT6, the card's default; the driver takes the interrupt and receives at
+level 2.
+.BR 2 :
+INT2, for a card set up to raise it.
+With 2 or 6 the driver checks its interrupt handlers at start-up and stays
+polled when the check fails.
+When the card raises the other line, or its interrupts stop, the driver
+turns the card's interrupt off, polls from then on and says so on the
+console.
+.TP
+.BI mac= address
+The first card's station address, six two-digit hexadecimal bytes separated
+by colons, for example
+.BR 02:66:01:00:00:03 ,
+or
+.B card
+(the default) to keep the card's own.
+Every ZZ9000 starts with the same address, 68:82:f2:00:01:00, so with more
+than one ZZ9000 on a network all but one need their own.
+A locally administered address (the second digit 2, 6, a or e) is the safe
+choice.
+.TP
+.BI mac1= address
+The same for the second card.
+.SH DIAGNOSTICS
+.TP
+.B "zzn0: the card interrupts on level 6, not 2 (intr=2; try intr=6); polled"
+The card raises INT6; set
+.BR intr=6 .
+The other way round, the card raises INT2.
+.TP
+.B "zzn0: the card's interrupts stopped; polled"
+A frame waited three clock ticks without an interrupt.
+.TP
+.B "zzn0: mac=... is not an address like 02:66:01:00:00:03; the card's own kept"
+.TP
+.B "zzn0: the card did not read back the address set"
+.SH NOTES
+The card shows the driver one received frame at a time and numbers them.
+The driver takes a frame only when its number is ahead of the last one
+taken, so a frame the card shows again is not delivered twice.
+When nothing new has shown for a second while the card shows a frame, the
+driver releases that frame, in case the card is holding more behind it.
+.PP
+The card has no link state the driver can read: the interface does not say
+whether a cable is in.
+.PP
+The driver has been tested in emulation only, never on a real card; see
+the README in the source for what that leaves unproven.
+.SH FILES
+.TP
+.I /etc/inet/link.d/zz9knet
+the interface prefix, node and first unit for
+.BR ifup (1M).
+.SH SEE ALSO
+.BR ifup (1M),
+.BR ifconfig (1M),
+.BR kbootset (1M),
+.BR link.d (4)

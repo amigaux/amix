@@ -1,0 +1,4 @@
+# /etc/inet/link.d/zz9knet -- the MNT ZZ9000 ethernet, for ifup (link.d(4)).
+# Vendor data shipped by the zz9knet package; edit /etc/inet/interfaces, not
+# this.  No major: kbootset major zz9knet gives it.
+zzn	/dev/zzn	0

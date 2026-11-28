@@ -1,0 +1,6 @@
+# /etc/conf/modreg.d/zz9knet -- the zz9knet module package's defaults
+# (amix-dlm C3-5 sec 1): one `param <name>=<value>` per default other than
+# the module's own, `disable` to ship it off.  None: zz9knet loads polled
+# with the card's own station address.  Local settings, such as
+# `param intr=6` or `param mac=02:66:01:00:00:03`, belong in
+# /etc/conf/modreg.local.d/zz9knet, which no package owns.

@@ -1,0 +1,20 @@
+# zz9knet: its .moddata keys (kernel/dlm C3-1 section 3, C3-6 section 1) and
+# the definition line, as the ABI kit's mkmod reads a Master.  One Master for
+# both lines: no $cpu, the kit's fragment gives the line's.
+# $match: the MNT ZZ9000 as a Zorro II (6d6e:03) and a Zorro III (6d6e:04)
+# board; z3660rtg has the same keys, and kbootset loads both.
+# $param intr: the line the card raises: 0 = polled (no interrupt), 6 = INT6
+# (the card's default), 2 = INT2 (the card set up for it); 2 and 6 after a
+# self-test, polled when it fails.
+# $param mac, mac1: unit 0's and unit 1's station address, 02:66:01:00:00:03,
+# or card = the card's own (every card starts with the same one).
+$modtype drv
+$class boot
+$match zorro:6d6e:03,zorro:6d6e:04
+$majors c:57
+$unload never
+$param intr:int:0:0:6
+$param mac:str:card
+$param mac1:str:card
+$desc MNT ZZ9000 ethernet zzn (STREAMS/DLPI)
+zz9knet	zz9knet

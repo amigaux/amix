@@ -1,0 +1,36 @@
+#
+# prototype -- zz9knet-<line>: the module object, the package's defaults, the
+# driver's link.d entry and the nodes of its major (amix-dlm C3-5 sec 1).
+# The same paths on both lines: a box carries the package of its kernel's
+# line.
+#
+# AUTHORED, NOT GENERATED: kmodpkg runs pkgmk on it.
+# PURE FILES (amix-dlm spec 40 sec 6): f/d of class none, i pkginfo/copyright
+# only, no scripts.  /etc and /dev are the stock core's directories, declared
+# with core's attributes; /etc/conf and below are shared by every module
+# package; /etc/inet/link.d is declared as amix-base declares it.  The nodes
+# /dev/zzn0 and /dev/zzn1 (two cards at most) are device entries in the
+# module's class, zz9knet, which pkginfo's CLASSES lists (C3-5 sec 1.2); the
+# class has no action script, so stock pkgadd lays them and pkgrm removes them
+# as none objects.  Mode 0600, as ifup makes a missing node.  The page and the
+# whatis fragment (@PKG@: zz9knet30 or zz9knet46) as man-pages.md lays them.
+i pkginfo
+i copyright
+d none /etc 0755 root root
+d none /etc/conf 0755 root sys
+d none /etc/conf/mod.d 0755 root sys
+d none /etc/conf/modreg.d 0755 root sys
+f none /etc/conf/mod.d/zz9knet 0644 root sys
+f none /etc/conf/modreg.d/zz9knet 0644 root sys
+d none /etc/inet/link.d 0755 root sys
+f none /etc/inet/link.d/zz9knet 0444 root sys
+d none /dev 0755 bin bin
+c zz9knet /dev/zzn0 57 0 0600 root root
+c zz9knet /dev/zzn1 57 1 0600 root root
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+d none /opt/amix/man 0755 root sys
+d none /opt/amix/man/7 0755 root sys
+d none /opt/amix/man/whatis.d 0755 root sys
+f none /opt/amix/man/7/zz9knet 0644 root sys
+f none /opt/amix/man/whatis.d/@PKG@ 0644 root sys

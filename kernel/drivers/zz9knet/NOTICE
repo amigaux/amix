@@ -1,0 +1,21 @@
+zz9knet -- MNT ZZ9000 ethernet for Amix
+
+Copyright (c) 2026 Jussi Alanärä.  MIT licence, see LICENSE.
+
+The driver is written for this repository.  Its structure and much of its
+STREAMS/DLPI code come from this repository's own drivers kernel/drivers/xsurf
+and kernel/drivers/z3660eth, under the same MIT licence.
+
+The card's behaviour (docs/facts.md) was learned by reading these sources for
+facts only.  No code, text or tables from them are in this directory:
+
+  - MNT Research's ZZ9000 firmware (ZZ9000OS) and its AmigaOS driver
+    ZZ9000Net.device, GPL-3.0-or-later;
+  - NetBSD's zz9k ethernet driver, sys/arch/amiga/dev/zz9k_if.c, 2-clause BSD;
+  - the Amiberry emulator's ZZ9000 ethernet emulation, GPL-3.0.
+
+PrismNet, an AmigaOS TCP/IP stack (GPL-3.0-only), was read for one note about
+ZZ9000Net.device; nothing of it is used.
+
+MNT, ZZ9000 and ZZ9000Net are names of MNT Research GmbH, used here only to
+say which card the driver is for.

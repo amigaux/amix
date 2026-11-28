@@ -1,0 +1,18 @@
+PKG=zz9knet30
+NAME=zz9knet-k30 1.0.0-1 - MNT ZZ9000 ethernet driver module, k30 line
+ARCH=Amiga
+VERSION=1.0.0-1
+CATEGORY=system
+CLASSES=none zz9knet
+VENDOR=amix
+PSTAMP=amix-zz9knet30-1.0.0-1
+# Kernel space (amix-dlm C2-2, C3-5 sec 1): a role=module entry of the
+# #ext kpkg block (line=k30), never an ordinary entry.  Catalog name
+# zz9knet-k30, pkginst zz9knet30.  The module's release is
+# kernel/drivers/zz9knet/module/VERSION (1.0.0-1), the same on both lines.
+# The nodes are in class zz9knet (C3-5 sec 1.2).
+# The lowest kbootset whose registry knows c 57 zz9knet (amix-dlm C2-2 v7):
+# the catalog row's kbootset=.
+APKG_KBOOTSET=1.1.0.261128-47
+APKG_DESC=MNT ZZ9000 ethernet (zzn0, STREAMS/DLPI) as a boot-class kernel module for the 68030 line module kernel kernel-k30-m: /etc/conf/mod.d/zz9knet, /dev/zzn0 and /dev/zzn1, the link.d entry ifup reads (/etc/inet/link.d/zz9knet) and the page zz9knet(7).
+DESC=The kernel/drivers/zz9knet driver built as an amix-dlm kernel module for the 68030 line: boot class, loaded at the first sysinit entry (modadmin -B) when a ZZ9000 is present as a Zorro II or Zorro III board (match zorro:6d6e:03, zorro:6d6e:04, beside the card's graphics driver z3660rtg), character major 57, its nodes /dev/zzn0 and /dev/zzn1 (c 57 0 and 1, mode 0600) shipped by the package.  Polled by default; intr=6 takes the card's INT6, intr=2 its INT2 (after a start-up self-test, polled when it fails or the card raises the other line).  Every ZZ9000 starts with the same station address: mac= (and mac1= for a second card) gives the card another, in /etc/conf/modreg.local.d/zz9knet.  /etc/inet/link.d/zz9knet (zzn /dev/zzn 0) tells ifup the interface prefix, the node and the first unit; the major comes from kbootset major zz9knet.  Configure zzn0 in /etc/inet/interfaces, not there.  The package writes no boot store; after the install apkg runs kbootset build and commit (or prints the command when bootset=manual).  Tested in emulation and host tests only, never on a real card.  MIT.
