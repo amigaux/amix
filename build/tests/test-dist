@@ -419,8 +419,14 @@ clean:
           rc == 0 and "module k30 paula " in out
           and subprocess.run(["git", "-C", cache, "rev-parse", "HEAD"], stdout=subprocess.PIPE).stdout.decode().strip() == pc
           and open(os.path.join(mods, "k30", "paula")).read() == "paula k30 yes\n", out)
+    write(os.path.join(top, "kernel", "drivers", "zz9knet", "module", "Makefile"),
+          "NAME = zz9knet\nOUTDIR = ..\n" + stub)
+    rc, out = run("drivers/zz9knet", GCA=gca)
+    check("drivers/zz9knet: ours, built in kernel/drivers/zz9knet/module on both lines",
+          rc == 0 and "module k30 zz9knet " in out and "module k46 zz9knet " in out
+          and open(os.path.join(mods, "k30", "zz9knet")).read() == "zz9knet k30 yes\n", out)
     check("drivers: the generic modules are kept beside the drivers'",
-          sorted(os.listdir(os.path.join(mods, "k30"))) == ["monsw", "paula", "z3660scsi"])
+          sorted(os.listdir(os.path.join(mods, "k30"))) == ["monsw", "paula", "z3660scsi", "zz9knet"])
     write(os.path.join(top, "kernel", "drivers", "paula", "paula.pin"), "file://%s %s\n" % (fork, pc[:7]))
     rc, out = run("drivers/paula", GCA=gca)
     check("drivers/<fork>: a pin with a short hash is refused",
