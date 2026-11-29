@@ -153,6 +153,11 @@ unless you pass `-f`.
   guest address. Two machines on one LAN can share that address only if one of them
   is an unlisted card.
 
+- **Only the Z3660's own ethernet.** The table keys on zen0's MAC. A ZZ9000 (zzn0) cannot be
+  told apart that way: every ZZ9000 starts with the same station address, 68:82:f2:00:01:00.
+  Give each ZZ9000 its own with zz9knet's `mac=` (the first-boot dialog asks for it when it
+  finds zzn0) and configure zzn0 in `/etc/inet/interfaces`, by DHCP or a static address.
+
 ## Testing
 
 `tools/zen-conf-selftest.sh` runs under `dash` (the box's shell has no bashisms

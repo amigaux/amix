@@ -85,8 +85,17 @@ The installer lays the 1.1 system down from packages; it writes only what no pac
 - **The first boot** (`FB_L11=y`): DHCP or one static interface, the answers into
   `/etc/inet/interfaces` and `/etc/rc.conf`, an empty name allowed. The interfaces offered are
   those that answer an open: aen0 (`aen -S`), zen0 (the Z3660's), xsf0 and xsf1 (an X-Surf or
-  X-Surf-100, the xsurf module every installed generation carries); with more than one, the
-  choice lists what was found. With none, `* dhcp` brings up a card fitted later.
+  X-Surf-100, the xsurf module every installed generation carries), zzn0 and zzn1 (a ZZ9000's
+  ethernet, the zz9knet module, the same); with more than one, the choice lists what was found.
+  With none, `* dhcp` brings up a card fitted later.
+- **The ZZ9000's station address.** Every ZZ9000 starts with the same one, 68:82:f2:00:01:00.
+  When zzn0 answers, the dialog asks for zzn0's address before the DHCP question: RETURN or
+  `card` keeps the card's own, an address such as `02:66:01:00:00:03` (the second digit even:
+  not a group address) gives it its own. The answer is `FB_ZZ_MAC` in firstboot.conf; S16 writes
+  `param mac=` into `/etc/conf/modreg.local.d/zz9knet` and runs `kbootset build` and `kbootset
+  commit`. zz9knet reads the parameter when it loads, so the first boot still runs with the
+  card's address and the new one takes effect from the next start (zz9knet(7)). A second card's
+  `mac1=` is not asked. A box without a ZZ9000 is asked nothing new. Tested in emulation only.
 - **The repository.** A 1.1 install's `/etc/apkg.conf` names `http://pkg.amigaux.org/1.1`,
   the release's own tree (the profiles' `FB_REPO_URL`, and the driver's default on 1.1).
 - **Checks.** `tools/l11-target-check.py` reads all of it host-side; the first-boot rig's
