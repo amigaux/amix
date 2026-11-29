@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29 — 1.1.4 in preparation on the release line: VERSION, libsockfix on every install, release notes (a84882ed..bc3d0ef0)
+
+The same changes as next's c29f76c3..f4ea043f. VERSION is 1.1.4. libsockfix is among the base packages, after libcfix, so the CD, the netinstall and the images lay it at install (shown on trial netinstalls of both lines). docs/releases/1.1.4.md replaces the ZZ9000 draft and is marked in preparation; it carries the apkg 0.3.17 line. The netinstall RAM disks are not remade yet.
+
 ## 2026-11-29 — 1.1.4 in preparation: VERSION, libsockfix on every install, release notes (c29f76c3..f4ea043f)
 
 VERSION is 1.1.4. libsockfix is among the base packages, after libcfix, so the CD, the netinstall and the images lay it at install (shown on trial netinstalls of both lines: laid in the first stage, the package's smoke test passes after the first boot). docs/releases/1.1.4.md replaces the ZZ9000 draft and is marked in preparation; it carries the apkg 0.3.17 line. The netinstall RAM disks are not remade yet: a trial pair measured the k46 image at 6656 KiB (24.8 % free) and k30 at 6144 KiB (23.0 %).
