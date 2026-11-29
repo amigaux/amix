@@ -754,12 +754,9 @@ static void pkg_token(const char *tok, char *out, unsigned cap)
     out[n] = '\0';
 }
 
-typedef int (*cont_cb)(void *ctx, const char *path, int type,
-                       char **pkgs, int npkgs);
-
 /* walk the target's contents DB; cb returns nonzero to stop.  0 ok /
- * -1 unreadable */
-static int contents_walk(const struct conf *cf, cont_cb cb, void *ctx)
+ * -1 unreadable (cont_cb: apkg.h) */
+int contents_walk(const struct conf *cf, cont_cb cb, void *ctx)
 {
     FILE *fp;
     char *line;
@@ -829,7 +826,7 @@ static int contents_walk(const struct conf *cf, cont_cb cb, void *ctx)
     return 0;
 }
 
-static int owns(char **pkgs, int npkgs, const char *pkginst)
+int contents_owns(char **pkgs, int npkgs, const char *pkginst)
 {
     char b[64];
     int i;
@@ -860,7 +857,7 @@ static int collect_files(void *vctx, const char *path, int type,
      * (C2-2 §2: a file's size and SHA-256; kbootset gate 1 compares
      * generation members, which are files): pkgadd records the node in
      * the contents database and pkgrm removes it from there */
-    if (type == 'f' && owns(pkgs, npkgs, c->pkginst)) {
+    if (type == 'f' && contents_owns(pkgs, npkgs, c->pkginst)) {
         c->paths = (char **)xrealloc((char *)c->paths,
             (unsigned)((c->n + 1) * sizeof(char *)));
         c->paths[c->n++] = xstrdup(path);

@@ -712,6 +712,104 @@ rm -rf "${TGT:?}"
 rm -f "${CACHE:?}"/ab*-*.pkg "${CACHE:?}"/amix-base-*.pkg
 "$APKG" update >/dev/null 2>&1 || bad "the main catalog is not back"
 
+# ------------------------------------------------ a repository on a medium (0.3.17)
+# pkgadd cannot set the attributes of a directory a medium is mounted on:
+# cdfs ships /cdrom, and an upgrade of cdfs from a CD on /cdrom stopped
+# there part-way.  A file:// repository on a mount point that a package in
+# the plan ships is refused before anything is staged.  The host build
+# takes the mount points from APKG_TEST_MOUNTPOINT.  A medium without a
+# catalog says so, not an HTTP status.
+MD=$ROOT/cdrom
+mkdir -p "$MD/pkgs" "$MD/amix/pkgs"
+for f in mcdfs-1.1.pkg mapp-2.0.pkg; do
+    printf 'fake SVR4 datastream for %s\n' "$f" > "$MD/pkgs/$f"
+done
+md() {  # md <name> <version> <pkginst>: a catalog row of the medium
+    printf '%s|%s|%s|%s-%s.pkg|%s|%s|none|system|medium fixture %s\n' "$1" "$2" "$3" \
+        "$1" "$2" "$(md5of "$MD/pkgs/$1-$2.pkg")" "$(sizeof "$MD/pkgs/$1-$2.pkg")" "$1"
+}
+{ echo "#apkg-catalog 1"; md mcdfs 1.1 MCDFS; md mapp 2.0 MAPP; } > "$MD/catalog"
+cp -p "$MD/catalog" "$MD/amix/catalog"; cp -p "$MD/pkgs/"* "$MD/amix/pkgs/"
+mkconf "$WORK/conf-md" "file://$MD" "$WORK/bin/pkgadd-shim"
+mkconf "$WORK/conf-mdsub" "file://$MD/amix/" "$WORK/bin/pkgadd-shim"
+MDC="$APKG -c $WORK/conf-md"
+CONTENTS=$ROOT/var/sadm/install/contents
+[ -f "$CONTENTS" ] && cp -p "$CONTENTS" "$WORK/contents.md-saved"
+printf '/cdrom d none 0755 bin bin MCDFS\n/cdrom/x f none 0644 bin bin 1 2 3 MCDFS\n' >> "$CONTENTS"
+fin MCDFS 1.0
+fin MAPP 1.0
+mdrun() {   # mdrun <rc> <desc> <APKG_TEST_MOUNTPOINT> <apkg args...>
+    _w=$1; _d=$2; _m=$3; shift 3
+    : > "$SHIMLOG"
+    run "$_w" "$_d" env APKG_TEST_MOUNTPOINT="$_m" "$@"
+}
+REF1="apkg: the repository file://$MD is on a medium mounted on $MD, a directory mcdfs ships: pkgadd cannot set its attributes while the medium is mounted there"
+REF2="apkg: mount the medium elsewhere, e.g. on /cd (mkdir /cd), and set repo=file:///cd"
+run 0 "a medium's catalog is read" $MDC update
+mdrun 5 "CD on /cdrom, a plain upgrade that holds the package shipping /cdrom: refused (exit 5)" "$MD" $MDC upgrade
+echo "$OUT" | grep -qxF "$REF1" && echo "$OUT" | grep -qxF "$REF2" && \
+[ "$(echo "$OUT" | grep -c 'nothing was changed')" = 1 ] && ! echo "$OUT" | grep -q "can go by name" && [ ! -s "$SHIMLOG" ] \
+    && ok "... it names the mount point and the package, says where to mount it; nothing laid" \
+    || bad "medium refusal" "$OUT $(cat "$SHIMLOG")"
+echo "$OUT" | grep -q '^staged\|^upgraded' && bad "the refused upgrade staged or laid something" "$OUT" \
+    || ok "... before anything was staged"
+mdrun 5 "... by name too" "$MD" $MDC upgrade mcdfs
+echo "$OUT" | grep -qxF "$REF1" && echo "$OUT" | grep -qx "apkg: nothing was changed" && [ ! -s "$SHIMLOG" ] \
+    && ok "... the same words" || bad "named medium refusal" "$OUT"
+mdrun 5 "... and with -n" "$MD" $MDC -n upgrade
+echo "$OUT" | grep -qxF "$REF1" && ! echo "$OUT" | grep -q "would stage" \
+    && ok "... -n says it as well" || bad "-n medium refusal" "$OUT"
+rm -rf "${ROOT:?}/var/sadm/pkg/MAPP"
+mdrun 5 "an install whose plan holds it: refused" "$MD" $MDC -f install mcdfs
+echo "$OUT" | grep -qxF "$REF1" && echo "$OUT" | grep -qx "apkg: nothing was changed" && [ ! -s "$SHIMLOG" ] \
+    && ok "... install says the same" || bad "install medium refusal" "$OUT"
+mdrun 0 "an install that does not hold it goes on from the same CD" "$MD" $MDC install mapp
+grep -q ' MAPP$' "$SHIMLOG" && ! echo "$OUT" | grep -q "mounted on" \
+    && ok "... mapp laid, no word" || bad "unrelated install from the medium" "$OUT $(cat "$SHIMLOG")"
+fin MAPP 1.0
+mdrun 0 "an upgrade by name of another package goes on" "$MD" $MDC upgrade mapp
+grep -q ' MAPP$' "$SHIMLOG" && ok "... mapp upgraded" || bad "unrelated upgrade" "$OUT $(cat "$SHIMLOG")"
+fin MAPP 1.0
+mdrun 0 "the repository not on a mount point: as before" "" $MDC upgrade
+grep -q ' MCDFS$' "$SHIMLOG" && grep -q ' MAPP$' "$SHIMLOG" && ! echo "$OUT" | grep -q "mounted on" \
+    && ok "... both upgraded" || bad "unmounted medium" "$OUT $(cat "$SHIMLOG")"
+fin MCDFS 1.0; fin MAPP 1.0
+mdrun 0 "mounted elsewhere (a parent is a mount point that no package in the plan ships)" "$ROOT" $MDC upgrade
+grep -q ' MCDFS$' "$SHIMLOG" && ! echo "$OUT" | grep -q "mounted on" \
+    && ok "... goes on" || bad "other mount point" "$OUT $(cat "$SHIMLOG")"
+fin MCDFS 1.0
+mdrun 5 "a repository below the mount point: the mount point decides" "$MD/" $APKG -c "$WORK/conf-mdsub" upgrade mcdfs
+echo "$OUT" | grep -qxF "apkg: the repository file://$MD/amix is on a medium mounted on $MD, a directory mcdfs ships: pkgadd cannot set its attributes while the medium is mounted there" && \
+echo "$OUT" | grep -qxF "apkg: mount the medium elsewhere, e.g. on /cd (mkdir /cd), and set repo=file:///cd/amix" \
+    && ok "... and the advice keeps the path below it" || bad "repository below the mount point" "$OUT"
+mdrun 5 "-R: the target's contents decide, under the client's root" "$MD" $MDC -R / upgrade mcdfs
+echo "$OUT" | grep -qxF "$REF1" && ok "... refused for the target as well" || bad "-R medium" "$OUT"
+sed -i 's| MCDFS$| OTHER|' "$CONTENTS"
+mdrun 0 "the mount point shipped by a package not in the plan: goes on" "$MD" $MDC upgrade mcdfs
+grep -q ' MCDFS$' "$SHIMLOG" && ok "... mcdfs upgraded" || bad "owner not in plan" "$OUT $(cat "$SHIMLOG")"
+# a medium without a catalog: not an HTTP status
+mkdir -p "$WORK/nocat" "$WORK/isocat"
+printf '#apkg-catalog 1\n' > "$WORK/isocat/CATALOG."
+mkconf "$WORK/conf-nocat" "file://$WORK/nocat" "$WORK/bin/pkgadd-shim"
+mkconf "$WORK/conf-isocat" "$WORK/isocat" "$WORK/bin/pkgadd-shim"
+dd if=/dev/zero of="$WORK/zero.img" bs=1024 count=64 2>/dev/null
+mkconf "$WORK/conf-rawnocat" "raw:$WORK/zero.img" "$WORK/bin/pkgadd-shim"
+run 2 "file:// without a catalog: exit 2, as before" "$APKG" -c "$WORK/conf-nocat" update
+[ "$OUT" = "apkg: no catalog at $WORK/nocat/catalog" ] \
+    && ok "... 'no catalog at <path>/catalog', no HTTP status" || bad "missing file catalog" "$OUT"
+run 2 "a path whose medium has only CATALOG.: exit 2" "$APKG" -c "$WORK/conf-isocat" update
+[ "$OUT" = "apkg: no catalog at $WORK/isocat/catalog
+apkg: $WORK/isocat holds CATALOG.: the medium was written without Rock Ridge or Joliet names; write it with -R -J (mkisofs, genisoimage, xorriso -as mkisofs)" ] \
+    && ok "... it says the medium lacks Rock Ridge and Joliet names, and how to write one" || bad "8.3 catalog" "$OUT"
+run 2 "a raw device without a catalog: exit 2" "$APKG" -c "$WORK/conf-rawnocat" update
+[ "$OUT" = "apkg: no catalog at $WORK/zero.img" ] && ok "... 'no catalog at <device>'" || bad "raw no catalog" "$OUT"
+rm -f "${CONTENTS:?}"
+[ -f "$WORK/contents.md-saved" ] && mv "$WORK/contents.md-saved" "$CONTENTS"
+for p in MCDFS MAPP; do rm -rf "${ROOT:?}/var/sadm/pkg/${p:?}"; done
+rm -rf "${MD:?}"
+rm -f "${CACHE:?}"/mcdfs-*.pkg "${CACHE:?}"/mapp-*.pkg
+"$APKG" update >/dev/null 2>&1 || bad "the main catalog is not back"
+
 # ------------------------------------------------ missing dep / cycle / unknown
 run 5 "install with missing dep fails with exit 5" "$APKG" install misdep
 run 5 "install with dependency cycle fails with exit 5" "$APKG" install cyca

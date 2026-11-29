@@ -1333,6 +1333,8 @@ int cmd_install(const struct conf *cf, struct catalog *cat,
          kspace_replaces(cf, todo, nt, &rep, &nrep);
     if (rc == EX_OK)
         rc = kspace_preflight(cf, todo, nt);
+    if (rc == EX_OK)
+        rc = medium_check(cf, todo, nt);    /* 0.3.17: CD on /cdrom */
     if (rc != EX_OK) {
         warnx2("nothing was changed");
         if (rep != NULL)
@@ -1766,6 +1768,8 @@ int cmd_upgrade(const struct conf *cf, struct catalog *cat,
             warnx2("nothing was changed");
         }
     }
+    if (rc == EX_OK && (rc = medium_check(cf, todo, nt)) != EX_OK)
+        warnx2("nothing was changed");      /* 0.3.17: CD on /cdrom */
     if (rc != EX_OK) {
         if (rep != NULL)
             free((char *)rep);

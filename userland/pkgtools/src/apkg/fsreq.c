@@ -44,8 +44,10 @@
 #include <errno.h>
 #include <sys/types.h>
 #include <sys/statvfs.h>
+#include <sys/stat.h>
 
 #include "apkg.h"
+#include "source.h"
 
 #define S5_NAME_MAX 14        /* s5 cuts a directory entry at 14 bytes */
 #define FSNAME_MAX  15        /* FSTYPSZ (16) less the NUL             */
@@ -411,5 +413,149 @@ int fs_check(const struct conf *cf, const char *name, const char *staged)
     free(want);
     if (base != NULL)
         free(base);
+    return rc;
+}
+
+/* -------------- the medium a file:// repository is on (0.3.17) --------------
+ *
+ * pkgadd sets the mode, owner and group of every directory a package's
+ * pkgmap names.  A directory with a medium mounted on it shows the
+ * medium's read-only root instead, which pkgadd cannot change: the
+ * cdfs package ships /cdrom, and an upgrade of cdfs from a CD mounted
+ * on /cdrom stopped there ("unable to fix attributes"), part-way through
+ * the transaction, with a journal whose datastreams are staged in place
+ * on that medium.  medium_check() refuses such a transaction before
+ * anything is staged.  The directory is the mount point the repository
+ * lies on: the repository's own directory or its nearest ancestor that
+ * is one ("/" never is).  Its owners are read from the target's contents
+ * database, so it is a package in the plan that is installed already
+ * (cdfs is on every 1.1 system).  The box compares st_dev with the
+ * parent's; the host build takes the mount points from
+ * APKG_TEST_MOUNTPOINT ("<dir>[,<dir>...]") and never stats.
+ */
+static int is_mountpoint(const char *p)
+{
+#ifdef FSTYPSZ
+    struct stat sd;
+    struct stat sp;
+    char *parent;
+    int r;
+
+    parent = cat2(p, "/..");
+    r = stat(p, &sd) == 0 && stat(parent, &sp) == 0 &&
+        S_ISDIR(sd.st_mode) && sd.st_dev != sp.st_dev;
+    free(parent);
+    return r;
+#else
+    const char *e;
+    const char *end;
+    unsigned n;
+
+    e = getenv("APKG_TEST_MOUNTPOINT");
+    if (e == NULL)
+        return 0;
+    while (*e != '\0') {
+        end = strchr(e, ',');
+        if (end == NULL)
+            end = e + strlen(e);
+        n = (unsigned)(end - e);
+        while (n > 1 && e[n - 1] == '/')
+            n--;
+        if (n > 0 && strlen(p) == n && strncmp(p, e, n) == 0)
+            return 1;
+        e = *end != '\0' ? end + 1 : end;
+    }
+    return 0;
+#endif
+}
+
+struct medium_ctx {
+    const char *pfx;           /* <root><target> */
+    const char *mp;            /* the mount point */
+    struct pkgent **todo;
+    int nt;
+    const char *path;          /* out: the contents path ... */
+    const char *name;          /* ... and the package in the plan */
+    char *pathbuf;
+};
+
+static int medium_owner(void *vctx, const char *path, int type,
+                        char **pkgs, int npkgs)
+{
+    struct medium_ctx *c;
+    unsigned n;
+    int i;
+
+    c = (struct medium_ctx *)vctx;
+    if (type != 'd' && type != 'x')
+        return 0;
+    n = (unsigned)strlen(c->pfx);
+    if (strncmp(c->mp, c->pfx, n) != 0 || strcmp(c->mp + n, path) != 0)
+        return 0;
+    for (i = 0; i < c->nt; i++)
+        if (contents_owns(pkgs, npkgs, c->todo[i]->pkginst)) {
+            c->name = c->todo[i]->name;
+            c->pathbuf = xstrdup(path);
+            c->path = c->pathbuf;
+            return 1;
+        }
+    return 0;
+}
+
+int medium_check(const struct conf *cf, struct pkgent **todo, int nt)
+{
+    struct source src;
+    struct medium_ctx c;
+    char *p;
+    char *s;
+    char *pfx;
+    int rc;
+
+    if (nt < 1 || src_open(cf->repo, &src) != 0)
+        return EX_OK;                  /* a bad repo is said where used */
+    if (src.kind != SRC_FILE || src.base[0] != '/') {
+        src_close(&src);
+        return EX_OK;
+    }
+    p = xstrdup(src.base);
+    for (;;) {
+        s = p + strlen(p);
+        while (s > p + 1 && s[-1] == '/')
+            *--s = '\0';
+        if (strcmp(p, "/") == 0 || is_mountpoint(p))
+            break;
+        s = strrchr(p, '/');
+        if (s == p)
+            p[1] = '\0';
+        else
+            *s = '\0';
+    }
+    rc = EX_OK;
+    if (strcmp(p, "/") != 0) {
+        pfx = cat2(cf->root, cf->target);
+        s = pfx + strlen(pfx);
+        while (s > pfx && s[-1] == '/')
+            *--s = '\0';           /* -R /: the contents path has it */
+        c.pfx = pfx;
+        c.mp = p;
+        c.todo = todo;
+        c.nt = nt;
+        c.path = NULL;
+        c.name = NULL;
+        c.pathbuf = NULL;
+        if (contents_walk(cf, medium_owner, &c) == 0 && c.path != NULL) {
+            warnx2("the repository %s is on a medium mounted on %s, a "
+                   "directory %s ships: pkgadd cannot set its attributes "
+                   "while the medium is mounted there", cf->repo, p, c.name);
+            warnx2("mount the medium elsewhere, e.g. on /cd (mkdir /cd), "
+                   "and set repo=file:///cd%s", src.base + strlen(p));
+            rc = EX_DEPS;
+        }
+        if (c.pathbuf != NULL)
+            free(c.pathbuf);
+        free(pfx);
+    }
+    free(p);
+    src_close(&src);
     return rc;
 }

@@ -97,6 +97,37 @@ static int read_md5_file(const char *path, char hex[33])
     return i == 32 ? 0 : -1;
 }
 
+/* A catalog missing from a medium (file://, a path, a raw device) is not
+ * an HTTP status (0.3.17).  An ISO9660 CD written without Rock Ridge or
+ * Joliet names shows "catalog" as CATALOG. (cdfs keeps the bare 8.3 name
+ * and its dot): said, with the way to write one. */
+static void no_catalog(const struct source *src)
+{
+    static const char *const upper[] = {
+        "CATALOG.", "CATALOG.;1", "CATALOG", "catalog.", "catalog.;1"
+    };
+    const char *found;
+    char *p;
+    int i;
+
+    if (src->kind != SRC_FILE) {
+        warnx2("no catalog at %s", src->base);
+        return;
+    }
+    warnx2("no catalog at %s/catalog", src->base);
+    found = NULL;
+    for (i = 0; i < (int)(sizeof(upper) / sizeof(upper[0])) && !found; i++) {
+        p = cat3(src->base, "/", upper[i]);
+        if (file_exists(p))
+            found = upper[i];
+        free(p);
+    }
+    if (found != NULL)
+        warnx2("%s holds %s: the medium was written without Rock Ridge "
+               "or Joliet names; write it with -R -J (mkisofs, genisoimage, "
+               "xorriso -as mkisofs)", src->base, found);
+}
+
 static int cmd_update(const struct conf *cf)
 {
     struct catalog cat;
@@ -130,6 +161,12 @@ static int cmd_update(const struct conf *cf)
     }
     tmp = cat2(cf->catalog, ".new");
     rc = src_fetch(&src, "catalog", tmp, &status);
+    if (rc == SRC_ESTATUS && src.kind != SRC_HTTP) {
+        no_catalog(&src);                   /* 0.3.17: not an HTTP status */
+        src_close(&src);
+        free(tmp);
+        return EX_NET;
+    }
     if (rc == SRC_ESTATUS) {
         warnx2("catalog fetch from %s: status %d", cf->repo, status);
         src_close(&src);

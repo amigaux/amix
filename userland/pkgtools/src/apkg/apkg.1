@@ -1,6 +1,6 @@
 .\" apkg.1 - manual page for apkg, the Amix remote package client.
 .\" Copyright (c) 2026 Jussi Alanärä.  MIT license - see LICENSE.
-.TH APKG 1 "November 2026" "apkg 0.3.16" "Amix User Commands"
+.TH APKG 1 "November 2026" "apkg 0.3.17" "Amix User Commands"
 .SH NAME
 apkg \- remote package client for Amiga Unix (SVR4)
 .SH SYNOPSIS
@@ -490,6 +490,60 @@ The 1.1 installer lays amix-base with the engine's
 and its later
 .B "apkg \-R"
 installs find it in the target, so they are not affected.
+.SH "A REPOSITORY ON A CD"
+A CD (or any medium) holding a repository is named by its mount point:
+.BR repo=file:///cd .
+.B pkgadd
+sets the mode, owner and group of every directory a package lists, and
+it cannot change the root of a mounted medium.  The
+.B cdfs
+package lists
+.BR /cdrom ,
+so an upgrade of cdfs from a CD mounted on
+.B /cdrom
+would stop part-way.
+.B install
+and
+.B upgrade
+refuse such a transaction, before anything is staged and with exit 5
+(also with
+.BR \-n ),
+when a
+.B file://
+repository lies on a mount point that a package of the transaction
+lists:
+.PP
+.RS
+.nf
+apkg: the repository file:///cdrom is on a medium mounted on /cdrom,
+a directory cdfs ships: pkgadd cannot set its attributes while the
+medium is mounted there
+apkg: mount the medium elsewhere, e.g. on /cd (mkdir /cd), and set
+repo=file:///cd
+apkg: nothing was changed
+.fi
+.RE
+.PP
+Mount the CD on
+.B /cd
+.RB ( "mkdir /cd; mount \-F cdfs" " \fIcontroller\fB,\fItarget\fB /cd" )
+and set
+.BR repo=file:///cd .
+A transaction without cdfs, such as one driver and its
+.BR kbootset ,
+is not affected.
+.PP
+A medium without a catalog makes
+.B update
+say
+.B "no catalog at"
+.IB dir /catalog
+(exit 2).  When the directory holds
+.B CATALOG.
+instead, the CD was written without Rock Ridge or Joliet names, which
+keep the file names; it says so, and that such a CD is written with
+.B "\-R \-J"
+(mkisofs, genisoimage, or xorriso \-as mkisofs).
 .SH KERNEL SPACE
 Kernel, loader and module packages are listed in a block of the
 catalog that every older client skips as comments:

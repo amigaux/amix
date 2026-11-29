@@ -29,7 +29,7 @@
 
 #include <stdio.h>
 
-#define APKG_VERSION "0.3.16"
+#define APKG_VERSION "0.3.17"
 
 /*
  * Built-in defaults for every knob on the fetch path.  All seven are
@@ -480,6 +480,19 @@ extern int conffile_unconf(const struct conf *cf, const char *staged,
 extern char *pkginfo_get(const char *text, const char *key);
 extern int fs_check(const struct conf *cf, const char *name,
                     const char *staged);
+/* 0.3.17: a file:// repository on a medium mounted on a directory that a
+ * package in the plan ships (cdfs ships /cdrom) is refused before
+ * anything is staged: pkgadd cannot set a mounted directory's attributes.
+ * EX_OK or EX_DEPS (message printed). */
+extern int medium_check(const struct conf *cf, struct pkgent **todo,
+                        int nt);
+/* the target's contents database (kspace.c): cb per entry with its path,
+ * type letter and package tokens, nonzero stops; 0 ok / -1 unreadable */
+typedef int (*cont_cb)(void *ctx, const char *path, int type,
+                       char **pkgs, int npkgs);
+extern int contents_walk(const struct conf *cf, cont_cb cb, void *ctx);
+/* 1 when one of the package tokens is pkginst */
+extern int contents_owns(char **pkgs, int npkgs, const char *pkginst);
 
 /* -------- kernel space (kspace.c) -------- */
 
