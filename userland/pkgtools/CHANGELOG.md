@@ -1,3 +1,7 @@
+## 2026-11-29 — apkg 0.3.16 on the release line: no amix-base on a system that has none (cb843b6a)
+
+The same bytes as next's 50d9f780. An install that would lay amix-base on a system without it (not a 1.1 install) is refused before any download, naming https://amigaux.org/install/from-1.0/; an upgrade there says so once and goes on. README and design.md: the 1.0 tree is at the docroot.
+
 ## 2026-11-28 — tools/ugate: a session-check refresh runs a row the check must fail (9cae1eaf)
 
 README: refreshing the gate's session check also runs one row the check must fail, in a rows file of its own outside rows/. The gate's session check now needs the CDE session's own programs (dtsession, front panel, Help Viewer, File Manager): shown passing on k30 and k46 and failing a session without the File Manager.
