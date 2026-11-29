@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29 — 1.1.4 in preparation: VERSION, libsockfix on every install, release notes (c29f76c3..f4ea043f)
+
+VERSION is 1.1.4. libsockfix is among the base packages, after libcfix, so the CD, the netinstall and the images lay it at install (shown on trial netinstalls of both lines: laid in the first stage, the package's smoke test passes after the first boot). docs/releases/1.1.4.md replaces the ZZ9000 draft and is marked in preparation; it carries the apkg 0.3.17 line. The netinstall RAM disks are not remade yet: a trial pair measured the k46 image at 6656 KiB (24.8 % free) and k30 at 6144 KiB (23.0 %).
+
 ## 2026-11-29 — the ZZ9000 ethernet driver on the media (64aef9aa..d3c3cf50; release line 10e926f3..9749e671)
 
 zz9knet-k30/-k46 in every profile's KERNEL_MODPKGS, on every install and ready image. The first-boot dialog offers zzn0 and, on a ZZ9000, asks its station address (mac= in modreg.local.d, in effect from the next start). The text check leaves "station address" alone. installer.md, address-by-card.md and a release-notes draft. Tested in emulation only.
