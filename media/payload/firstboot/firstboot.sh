@@ -318,6 +318,7 @@ write_conf()
 			-e '/^FB_REPO_URL=/d' \
 			-e '/^FB_ROOT_TELNET=/d' \
 			-e '/^FB_SYSLOG=/d' \
+			-e '/^FB_ZZ_MAC=/d' \
 			-e '/^# FIRSTBOOT-DIALOG-/d' \
 			"$CONF" > "$NEWCONF" || return 1
 	else
@@ -343,6 +344,7 @@ write_conf()
 		echo "FB_REPO_URL=$FB_REPO_URL"
 		echo "FB_ROOT_TELNET=$FB_ROOT_TELNET"
 		echo "FB_SYSLOG=$FB_SYSLOG"
+		echo "FB_ZZ_MAC=$FB_ZZ_MAC"
 		echo "# FIRSTBOOT-DIALOG-END"
 	} >> "$NEWCONF" || return 1
 	grep '^# FIRSTBOOT-DIALOG-END$' "$NEWCONF" > /dev/null || return 1
@@ -483,6 +485,8 @@ find_ifs()
 	#           same box `( : < /dev/aen0 )` returns 0.
 	#   xsf0, xsf1 -- an X-Surf or X-Surf-100 (xsurf, cdevsw major 56; its package lays the
 	#           nodes): the same open test, a node made for it taken away again
+	#   zzn0, zzn1 -- a ZZ9000's ethernet (zz9knet, cdevsw major 57; its package lays the
+	#           nodes): the same
 	NET_IFS=
 	if /usr/amiga/bin/aen -S > /dev/null 2>&1; then
 		NET_IFS="aen0"
@@ -514,6 +518,16 @@ find_ifs()
 			rm -f "/dev/xsf${XN:?}"
 		fi
 	done
+	for XN in 0 1
+	do
+		XMADE=
+		[ -c /dev/zzn$XN ] || { mknod /dev/zzn$XN c 57 $XN 2>/dev/null && chmod 0600 "/dev/zzn$XN" && XMADE=y; }
+		if ( : < /dev/zzn$XN ) 2>/dev/null; then
+			NET_IFS="$NET_IFS zzn$XN"
+		elif [ -n "$XMADE" ]; then
+			rm -f "/dev/zzn${XN:?}"
+		fi
+	done
 
 	NIF=0
 	if [ -n "$NET_IFS" ]; then
@@ -530,6 +544,8 @@ if_label()
 		zen0)	echo "Z3660 native Ethernet" ;;
 		xsf0)	echo "X-Surf Ethernet" ;;
 		xsf1)	echo "X-Surf Ethernet, second board" ;;
+		zzn0)	echo "ZZ9000 Ethernet" ;;
+		zzn1)	echo "ZZ9000 Ethernet, second card" ;;
 		*)	echo "Ethernet" ;;
 	esac
 }
@@ -547,9 +563,9 @@ ask_network()
 		if [ "$NIF" = 0 ]; then
 			echo "\nNo supported Ethernet interface was found on this machine, so the"
 			echo "network questions are skipped.  Amiga UNIX supports the A2065 (aen0),"
-			echo "on a Z3660 the native Ethernet (zen0), and the X-Surf and X-Surf-100"
-			echo "(xsf0).  A card fitted later asks a DHCP server for its address at the"
-			echo "next boot."
+			echo "on a Z3660 the native Ethernet (zen0), the X-Surf and X-Surf-100"
+			echo "(xsf0) and the ZZ9000 (zzn0).  A card fitted later asks a DHCP server"
+			echo "for its address at the next boot."
 			FB_NET_MODE=dhcp FB_IP= FB_NETMASK= FB_GATEWAY= FB_DNS1= FB_DNS2= FB_NET_NOIF=y
 			FB_NET_CONFIGURED=y
 			return 0
@@ -568,6 +584,7 @@ ask_network()
 	# an address, else DHCP.
 	FB_NET_MODE=static
 	if [ "$FB_L11" = y ]; then
+		ask_zzmac
 		DHDEF=y
 		[ -n "$FB_IP" ] && DHDEF=n
 		readask "\nUse DHCP to configure the network? [$DHDEF] "
@@ -588,7 +605,7 @@ ask_network()
 	if [ "$NIF" = 0 ]; then
 		echo "\nNo supported Ethernet interface was found on this machine."
 		echo "Amiga UNIX supports the A2065 (aen0), on a Z3660 the native Ethernet"
-		echo "(zen0), and the X-Surf and X-Surf-100 (xsf0)."
+		echo "(zen0), the X-Surf and X-Surf-100 (xsf0) and the ZZ9000 (zzn0)."
 		echo "Networking is left as the installation set it."
 		return 0
 	fi
@@ -733,6 +750,45 @@ ask_network()
 	ask_repo
 	FB_NET_CONFIGURED=y
 	return 0
+}
+
+# ask_zzmac -- a ZZ9000's station address, asked only when find_ifs found zzn0: every
+# ZZ9000 starts with the same one, so with two on a network all but one need their own
+# (zz9knet(7), its mac= parameter). Asked before the DHCP question, as a DHCP server
+# knows a box by it. FB_ZZ_MAC: empty when there is no ZZ9000, `card` to keep the
+# card's own, else the address, which S16 gives the driver (it takes effect from the
+# next start: the driver reads mac= when it loads).
+ask_zzmac()
+{
+	case " $NET_IFS " in
+		*" zzn0 "*) ;;
+		*) FB_ZZ_MAC=; return 0 ;;
+	esac
+	[ -n "$FB_ZZ_MAC" ] || FB_ZZ_MAC=card
+	echo "\nThe ZZ9000's Ethernet (zzn0) has the station address every ZZ9000 starts"
+	echo "with, 68:82:f2:00:01:00.  With another ZZ9000 on this network it needs its"
+	echo "own: type one such as 02:66:01:00:00:03, or card to keep the card's.  A new"
+	echo "address takes effect from the next start."
+	ZMOK=
+	while [ "$ZMOK" = "" ]
+	do
+		readask "\nStation address of zzn0? [$FB_ZZ_MAC] "
+		[ "$ask" != "" ] || ask="$FB_ZZ_MAC"
+		ask=`echo "$ask" | tr 'A-F-' 'a-f:'`
+		case "$ask" in
+			card )
+				FB_ZZ_MAC=card; ZMOK=y ;;
+			[0-9a-f][02468ace]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f] )
+				if [ "$ask" = 00:00:00:00:00:00 ]; then
+					echo "\n$ask is no station address, please try again."
+				else
+					FB_ZZ_MAC="$ask"; ZMOK=y
+				fi ;;
+			* )
+				echo "\n$ask is not a station address like 02:66:01:00:00:03 (six pairs of"
+				echo "hexadecimal digits, the second digit even), please try again." ;;
+		esac
+	done
 }
 
 ask_repo()
@@ -1091,6 +1147,13 @@ summary()
 	else
 		echo "Network:		as installed ($FB_ETHER_IF $FB_IP)"
 	fi
+	if [ -n "$FB_ZZ_MAC" ]; then
+		if [ "$FB_ZZ_MAC" = card ]; then
+			echo "ZZ9000 address:		the card's own"
+		else
+			echo "ZZ9000 address:		$FB_ZZ_MAC (from the next start)"
+		fi
+	fi
 	if [ -n "$FB_REPO_HOST" ]; then
 		echo "Package repository:	$FB_REPO_HOST${FB_REPO_IP:+ ($FB_REPO_IP)}"
 	fi
@@ -1300,15 +1363,17 @@ SWAP_BLK="/dev/dsk/c${ID}d0s${FB_SWAP_SLICE}"
 # kernel value is set with `uname -S`. Do both so `uname -n` resolves now and
 # after a reboot. (Confirmed on the box: Amix reads /etc/nodename at boot.)
 # 1.1: no name given -> amix- and the last four hex digits of the first interface's
-# MAC (amix-base's dlpi-mac; zen0 first, the Z3660's own, then aen0, then an X-Surf's xsf0),
+# MAC (amix-base's dlpi-mac; zen0 first, the Z3660's own, then aen0, an X-Surf's xsf0, a ZZ9000's zzn0),
 # which ifup replaces with the name a
 # DHCP server offers when /etc/inet/interfaces says `hostname dhcp`
 if [ "$FB_L11" = y ] && [ -z "$FB_NODENAME" ]; then
 	FB_NAME_EFF=
-	for d in /dev/zen0 /dev/aen0 /dev/xsf0
+	for d in /dev/zen0 /dev/aen0 /dev/xsf0 /dev/zzn0
 	do
 		[ -c "$d" ] || continue
 		m=`/usr/sbin/dlpi-mac -t 2 "$d" 2>/dev/null`
+		# a ZZ9000 given its own address: the name follows the address it has from the next start
+		[ "$d" != /dev/zzn0 ] || [ -z "$m" ] || [ -z "$FB_ZZ_MAC" ] || [ "$FB_ZZ_MAC" = card ] || m="$FB_ZZ_MAC"
 		case "$m" in
 			??:??:??:??:??:??)
 				FB_NAME_EFF=amix-`echo "$m" | sed -e 's/://g' -e 's/^........//'`
@@ -1762,6 +1827,29 @@ if [ "$FB_L11" = y ] && [ "$FB_NET_CONFIGURED" = y ]; then
 		cat /tmp/ifup.fb$$ >&2
 	fi
 	rm -f /tmp/ifup.fb$$
+	# a ZZ9000 given its own station address (the dialog's FB_ZZ_MAC): zz9knet's mac= in the local
+	# module settings, which no package owns, and a new boot generation that carries it; the driver
+	# reads it when it loads, so it takes effect from the next start (zz9knet(7))
+	if [ -n "$FB_ZZ_MAC" ] && [ -f /etc/conf/modreg.d/zz9knet ]; then
+		zl=/etc/conf/modreg.local.d/zz9knet
+		zm=
+		[ "$FB_ZZ_MAC" = card ] || zm="param mac=$FB_ZZ_MAC"
+		zo=`grep '^param mac=' $zl 2>/dev/null`
+		if [ "$zo" != "$zm" ]; then
+			[ -d /etc/conf/modreg.local.d ] || mkdir -p /etc/conf/modreg.local.d
+			{ grep -v '^param mac=' $zl 2>/dev/null; [ -z "$zm" ] || echo "$zm"; } > /tmp/zz9knet.fb$$
+			cp /tmp/zz9knet.fb$$ $zl && chmod 644 $zl
+			rm -f /tmp/zz9knet.fb$$
+			if /sbin/kbootset build > /tmp/kbset.fb$$ 2>&1 && /sbin/kbootset commit >> /tmp/kbset.fb$$ 2>&1; then
+				echo "firstboot: zzn0's station address ${zm:-the card's own} in $zl; it takes effect from the next start"
+			else
+				echo "firstboot: WARNING: zzn0's station address is in $zl, but the boot generation was not made:" >&2
+				cat /tmp/kbset.fb$$ >&2
+				echo "firstboot:   kbootset build and kbootset commit put it into effect" >&2
+			fi
+			rm -f /tmp/kbset.fb$$
+		fi
+	fi
 elif [ "$FB_L11" != y ] && [ "$FB_NET_CONFIGURED" = y ]; then
 
 	# 8a. zen0: the laydown was written at INSTALL time from the profile's

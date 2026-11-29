@@ -6372,6 +6372,7 @@ PKG_NODE_MODES = {
     "/dev/zz9000i": ("z3660rtg", 0o444),
     "/dev/zen0":    ("z3660eth", 0o600),
     "/dev/xsf":     ("xsurf", 0o600),      # xsf0, xsf1
+    "/dev/zzn":     ("zz9knet", 0o600),    # zzn0, zzn1
     "/dev/kinfo":   ("kbootset", 0o444),
     "/dev/conslog": ("syslog", 0o222),
 }
@@ -6952,17 +6953,20 @@ def audit_l11():
         r = subprocess.run(["/usr/bin/dash", "-c", body], capture_output=True, text=True, timeout=30)
         rd = lambda *p: open(os.path.join(fr, *p)).read() if os.path.exists(os.path.join(fr, *p)) else ""
         return r.stdout + r.stderr, rd
-    net = "\n".join(_extract_func(fbt, f) for f in ("find_ifs", "if_label", "ask_network", "ask_repo"))
+    net = "\n".join(_extract_func(fbt, f) for f in ("find_ifs", "if_label", "ask_network", "ask_zzmac", "ask_repo"))
     # the hardware is the test's: an A2065 or none (aen -S), never a Z3660 NIC, and no mknod
     zen_none = lambda c: (c.replace("mknod /dev/zen0 c 51 0", "false").replace("( : < /dev/zen0 )", "false")
-                          .replace("mknod /dev/xsf$XN c 56 $XN", "false").replace("( : < /dev/xsf$XN )", "xsf_open $XN"))
-    net_aen, net_none = "xsf_open() { false; }\n" + zen_none(net).replace("/usr/amiga/bin/aen -S", "true"), \
-        "xsf_open() { false; }\n" + zen_none(net).replace("/usr/amiga/bin/aen -S", "false")
+                          .replace("mknod /dev/xsf$XN c 56 $XN", "false").replace("( : < /dev/xsf$XN )", "xsf_open $XN")
+                          .replace("mknod /dev/zzn$XN c 57 $XN", "false").replace("( : < /dev/zzn$XN )", "zzn_open $XN"))
+    net_aen, net_none = "xsf_open() { false; }\nzzn_open() { false; }\n" + zen_none(net).replace("/usr/amiga/bin/aen -S", "true"), \
+        "xsf_open() { false; }\nzzn_open() { false; }\n" + zen_none(net).replace("/usr/amiga/bin/aen -S", "false")
     show = '\nask_network\necho "MODE=$FB_NET_MODE CONF=$FB_NET_CONFIGURED IP=$FB_IP REPO=$FB_REPO_HOST NOIF=$FB_NET_NOIF I=$i"\n'
     out, rd = fbrun(net_aen + show,
                     answers=("y", "y", "pkg.example", ""), FB_L11="y", FB_IP="", FB_REPO_HOST="", FB_REPO_IP="")
     (ok if "MODE=dhcp CONF=y IP= REPO=pkg.example NOIF=" in out else fail)(
         "firstboot dialog (1.1): `Use DHCP? y` takes no address, keeps the repository questions: %r" % out.strip()[-120:])
+    (ok if "Station address" not in out and "ZZ9000" not in out and "not found" not in out else fail)(
+        "firstboot dialog (1.1), an A2065 and no ZZ9000: no station address question, no new line: %r" % out.strip()[-160:])
     out, rd = fbrun(net_none + show, answers=(), FB_L11="y", FB_IP="192.0.2.5", FB_REPO_HOST="pkg.example", FB_REPO_IP="")
     (ok if "MODE=dhcp CONF=y IP= REPO=pkg.example NOIF=y I=1" in out and "network questions are skipped" in out else fail)(
         "firstboot dialog (1.1), no interface: no network question asked, DHCP recorded for a card fitted later: %r"
@@ -6981,6 +6985,53 @@ def audit_l11():
         good = want in out and "IF=xsf0" in out and all(m in out for m in menu)
         (ok if good else fail)("firstboot dialog (1.1), %s: a static address on xsf0: %r"
                                % (what, " | ".join(out.strip().splitlines()[-3:])))
+    # a ZZ9000 (zzn0): the station address asked before the DHCP question, card (RETURN) or an address;
+    # group, all-zero and malformed addresses refused; '-' and capitals taken as the driver takes them
+    zzn_on = lambda c: c.replace("zzn_open() { false; }", 'zzn_open() { [ "$1" = 0 ]; }')
+    showzz = show.replace('I=$i"', 'I=$i IF=$FB_ETHER_IF ZZ=$FB_ZZ_MAC"')
+    for what, code, answers, want, menu in (
+            ("a ZZ9000 alone, its own address kept, a static address", zzn_on(net_none), ("y", "", "n", "192.0.2.7"),
+             ["MODE=static", "IF=zzn0 ZZ=card"], ["Ethernet interface zzn0 found.", "68:82:f2:00:01:00"]),
+            ("a ZZ9000 alone, an address typed, DHCP", zzn_on(net_none), ("y", "02:66:01:00:00:05", "y"),
+             ["MODE=dhcp", "ZZ=02:66:01:00:00:05"], ["The ZZ9000's Ethernet (zzn0) has the station address"]),
+            ("bad addresses refused, then one with '-' and capitals", zzn_on(net_none),
+             ("y", "01:00:5e:00:00:01", "00:00:00:00:00:00", "02:66:01", "02-66-01-00-00-0A", "y"),
+             ["MODE=dhcp", "ZZ=02:66:01:00:00:0a"], ["01:00:5e:00:00:01 is not a station address",
+                                                     "00:00:00:00:00:00 is no station address", "02:66:01 is not a station address"]),
+            ("an A2065 and a ZZ9000, the second chosen", zzn_on(net_aen), ("y", "", "n", "2", "192.0.2.7"),
+             ["MODE=static", "IF=zzn0 ZZ=card"], ["  1)   aen0\tA2065 Ethernet", "  2)   zzn0\tZZ9000 Ethernet"])):
+        out, rd = fbrun(code + showzz, answers=answers + ("", "", "", "", "", ""), FB_L11="y", FB_IP="",
+                        FB_REPO_HOST="pkg.example", FB_REPO_IP="")
+        good = all(w in out for w in want) and all(m in out for m in menu)
+        (ok if good else fail)("firstboot dialog (1.1), %s: %r" % (what, " | ".join(out.strip().splitlines()[-3:])))
+    # S16: the answer into zz9knet's local settings and a new boot generation, only when it changes them
+    zs = fbt.index("\t# a ZZ9000 given its own station address (the dialog's FB_ZZ_MAC)")
+    zblk = fbt[zs:fbt.index("\n\tfi\n", zs) + 4]
+    for what, mac, pre, modreg, want_file, want_kb in (
+            ("an address", "02:66:01:00:00:05", "param intr=6\n", True, "param intr=6\nparam mac=02:66:01:00:00:05\n", True),
+            ("card, no local file", "card", None, True, None, False),
+            ("card, a mac= line left", "card", "param mac=02:66:01:00:00:05\nparam intr=6\n", True, "param intr=6\n", True),
+            ("the same address again", "02:66:01:00:00:05", "param mac=02:66:01:00:00:05\n", True,
+             "param mac=02:66:01:00:00:05\n", False),
+            ("no zz9knet package", "02:66:01:00:00:05", None, False, None, False),
+            ("no ZZ9000", "", None, True, None, False)):
+        shutil.rmtree(fr, ignore_errors=True)
+        os.makedirs(os.path.join(fr, "etc", "conf", "modreg.d")); os.makedirs(os.path.join(fr, "sbin"))
+        if modreg:
+            open(os.path.join(fr, "etc", "conf", "modreg.d", "zz9knet"), "w").write("# defaults\n")
+        if pre is not None:
+            os.makedirs(os.path.join(fr, "etc", "conf", "modreg.local.d"))
+            open(os.path.join(fr, "etc", "conf", "modreg.local.d", "zz9knet"), "w").write(pre)
+        open(os.path.join(fr, "sbin", "kbootset"), "w").write('#!/bin/sh\necho "KB $1" >> %s/kb.log\n' % fr)
+        os.chmod(os.path.join(fr, "sbin", "kbootset"), 0o755)
+        code = zblk.replace("/tmp/", fr + "/").replace("/etc/", fr + "/etc/").replace("/sbin/kbootset", fr + "/sbin/kbootset")
+        r = subprocess.run(["/usr/bin/dash", "-c", "FB_ZZ_MAC='%s'\n%s" % (mac, code)], capture_output=True, text=True, timeout=30)
+        lf = os.path.join(fr, "etc", "conf", "modreg.local.d", "zz9knet")
+        got = open(lf).read() if os.path.exists(lf) else None
+        kb = open(os.path.join(fr, "kb.log")).read() if os.path.exists(os.path.join(fr, "kb.log")) else ""
+        good = got == want_file and (kb == "KB build\nKB commit\n") == want_kb and (want_kb or kb == "") and r.returncode == 0
+        (ok if good else fail)("firstboot S16, zzn0's station address, %s: local file %r, kbootset %r: %r"
+                               % (what, got, kb.split(), (r.stdout + r.stderr).strip()[-120:]))
     out, rd = fbrun(net_none + show, answers=("y",), FB_L11="", FB_IP="192.0.2.5", FB_REPO_HOST="pkg.example", FB_REPO_IP="")
     (ok if "CONF= " in out and "I=2" in out and "left as the installation set it" in out else fail)(
         "firstboot dialog (1.0), no interface: as before (asked, then left as the installation set it): %r"
