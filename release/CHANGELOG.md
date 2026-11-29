@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29 — carried-1.1 keeps kbootset -46 (7aaf4108)
+
+carried-1.1 keeps kbootset 1.1.0.261115-46 (the build at tag 1.1.2), which 1.1.0.261128-47 replaces.
+
 ## 2026-11-27 — the 1.1.3 lock (0d5d68db)
 
 amix-1.1.3-published.lock (sha256 d9913450), the build at amix f9de17de (tag 1.1.3) on the served 1.1.2 tree (catalog 6c837186), catalog md5 13364d8e as pkg.amigaux.org serves it; the README names what 1.1.3 adds and that the shared packages wait for APKG 0.3.15 on an older apkg.
