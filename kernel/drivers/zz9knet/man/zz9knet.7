@@ -1,4 +1,4 @@
-.TH ZZ9KNET 7 "28 November 2026" "amigaux"
+.TH ZZ9KNET 7 "29 November 2026" "amigaux"
 .SH NAME
 zz9knet, zzn \- MNT ZZ9000 ethernet
 .SH SYNOPSIS
@@ -31,8 +31,21 @@ present, beside the card's graphics driver
 Each card found gives one console line, for example
 .PP
 .nf
-zzn0: ZZ9000, Zorro 3 at 0x40000000, firmware 2.8, 02:66:01:00:00:03 (set by mac=), polled
+zzn0: ZZ9000, Zorro 3 at 0x40000000, firmware 2.9 (2.8 line), 02:66:01:00:00:03 (set by mac=), polled, link up
 .fi
+.PP
+The part in brackets is the card's firmware line, which the driver tells
+at start-up from what the card answers:
+.B MNT
+for MNT Research's own firmware (1.x), or
+.B 2.8
+for the line that starts with firmware 2.8.0 (2.8.0 to 2.9.1 read).
+The two show received frames differently, and the driver follows each
+line's rules.
+On the 2.8 line from 2.8.1 on the line ends with the link:
+.B "link up"
+or
+.BR "no link yet" .
 .SH PARAMETERS
 Set in
 .IR /etc/conf/modreg.local.d/zz9knet ,
@@ -74,6 +87,18 @@ choice.
 .TP
 .BI mac1= address
 The same for the second card.
+.TP
+.BI fwline= line
+The card's firmware line:
+.B auto
+(the default) tells it at start-up;
+.B mnt
+or
+.B 2.8
+names it, for a firmware the driver does not know that tells it wrong.
+A firmware that reports a version of 2.8 or later, or the 2.8 line's
+capability word, is taken as the 2.8 line; anything else as MNT's, whose
+rules are the safe ones for an unknown firmware.
 .SH DIAGNOSTICS
 .TP
 .B "zzn0: the card interrupts on level 6, not 2 (intr=2; try intr=6); polled"
@@ -87,18 +112,33 @@ A frame waited three clock ticks without an interrupt.
 .B "zzn0: mac=... is not an address like 02:66:01:00:00:03; the card's own kept"
 .TP
 .B "zzn0: the card did not read back the address set"
+.TP
+.B "zzn0: link up"
+The card's link came up after start-up (2.8 line, 2.8.1 on).
+.TP
+.B "zz9knet: fwline=... is not auto, mnt or 2.8; auto"
 .SH NOTES
-The card shows the driver one received frame at a time and numbers them.
+The card shows the driver one received frame at a time and numbers them,
+and the driver releases each frame it takes by its number.
 The driver takes a frame only when its number is ahead of the last one
-taken, so a frame the card shows again is not delivered twice.
-When nothing new has shown for a second while the card shows a frame, the
-driver releases that frame, in case the card is holding more behind it.
+taken.
+On MNT's firmware the card shows an older frame again once it has nothing
+new, and that rule keeps it from being delivered twice; when nothing new
+has shown for a second while the card shows a frame, the driver releases
+that frame, in case the card is holding more behind it.
+On the 2.8 line the card clears a frame once it is released, so a frame it
+shows is always new: when its numbers start again (the card restarts its
+receive side after a slow send, for one), the driver takes the frame after
+two clock ticks and counts from it.
 .PP
-The card has no link state the driver can read: the interface does not say
-whether a cable is in.
+MNT's firmware has no link state the driver can read.
+On the 2.8 line the card says when the link has come up since it was
+powered on, but not when a cable is pulled.
 .PP
-The driver has been tested in emulation only, never on a real card; see
-the README in the source for what that leaves unproven.
+The driver has been tested in emulation only, never on a real card; the
+emulator behaves as the 2.8 line, and MNT's line is covered by the host
+tests.
+See the README in the source for what that leaves unproven.
 .SH FILES
 .TP
 .I /etc/inet/link.d/zz9knet

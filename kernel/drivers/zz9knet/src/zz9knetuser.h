@@ -11,7 +11,7 @@
 #define ZZ9KNET_GET_STATUS	(ZZ9KNETIOC | 2)	/* /dev/zznN -> zz9knet_status_t */
 #define ZZ9KNET_NUMBER_OF_BOARDS (ZZ9KNETIOC | 5)	/* -> int: boards in use */
 
-#define ZZ9KNET_STATUS_VERSION	1
+#define ZZ9KNET_STATUS_VERSION	2	/* 2: fw_line .. rx_offset2 appended */
 
 /* intr_mode, and the module parameter intr */
 #define ZZ9KNET_MODE_POLLED	0
@@ -21,6 +21,15 @@
 /* mac_source */
 #define ZZ9KNET_MAC_CARD	0	/* the card's own (mac=card, the default) */
 #define ZZ9KNET_MAC_PARAM	1	/* the module parameter mac (or mac1) */
+
+/* fw_line: how the card's receive window behaves (docs/facts.md F12) */
+#define ZZ9KNET_LINE_MNT	1	/* MNT's firmware: an older frame shown again */
+#define ZZ9KNET_LINE_28		2	/* 2.8.0 and later: a released slot is cleared */
+
+/* link */
+#define ZZ9KNET_LINK_UNKNOWN	0	/* the card has no link register */
+#define ZZ9KNET_LINK_WAITING	1	/* not up since the card powered on */
+#define ZZ9KNET_LINK_UP		2	/* up (the card does not say when a cable is pulled) */
 
 typedef struct
 {
@@ -48,8 +57,8 @@ typedef struct
     unsigned int	rx_nomem;	/* allocb failed */
     unsigned int	rx_bad_size;	/* length outside 14..1518: released unread */
     unsigned int	rx_gap;		/* frames the card counted but never showed */
-    unsigned int	rx_nudges;	/* releases with no new frame showing (the watchdog) */
-    unsigned int	rx_resyncs;	/* a nudge moved the window: serial taken from it */
+    unsigned int	rx_nudges;	/* MNT line: releases with no new frame showing (the watchdog) */
+    unsigned int	rx_resyncs;	/* the serial rule restarted from a frame shown */
     unsigned int	rx_empty_claims; /* interrupts that found no new frame */
     unsigned int	rx_last_serial;	/* the serial of the frame taken last */
 
@@ -70,6 +79,13 @@ typedef struct
     unsigned int	if_opackets;
     unsigned int	if_ierrors;
     unsigned int	if_oerrors;
+
+    /* version 2 */
+    unsigned int	fw_line;	/* ZZ9KNET_LINE_* in use */
+    unsigned int	fw_line_set;	/* 1: by the module parameter fwline, not detected */
+    unsigned int	eth_caps;	/* the card's ethernet capability word at load (0x8A) */
+    unsigned int	link;		/* ZZ9KNET_LINK_* */
+    unsigned int	rx_offset2;	/* frames the card placed 2 bytes later */
 } zz9knet_status_t;
 
 #endif /* _ZZ9KNETUSER_H */

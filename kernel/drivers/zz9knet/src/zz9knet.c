@@ -867,10 +867,18 @@ caddr_t arg;
 	} else
 	    b->stuck = 0;
 	b->last_claims = b->st.irq_claims;
+	if (b->held && b->intr != ZZ9KNET_MODE_POLLED)
+	    (void)zk_drain(b);		/* a resync due (2.8 line, zk_board.c) */
 	if (++b->quiet >= ZK_NUDGE_TICKS) {
-	    if (zk_showing_old(b))	/* the watchdog (zk_board.c) */
+	    if (zk_showing_old(b))	/* the watchdog, MNT line (zk_board.c) */
 		zk_nudge(b);
 	    b->quiet = 0;
+	}
+	if ((b->caps & ZK_CAP_LINK) && ++b->link_ticks >= ZK_LINK_TICKS) {
+	    b->link_ticks = 0;
+	    if (zk_link(b))
+		cmn_err(CE_NOTE, "zzn%d: link %s", b->unit,
+		    b->st.link == ZZ9KNET_LINK_UP ? "up" : "down");
 	}
 	zk_wqueues(b);
 	splx(s);
@@ -943,6 +951,15 @@ unsigned char *mac;
 	buf[3 * i + 2] = i < ZK_ETHERADDRL - 1 ? ':' : 0;
     }
     return buf;
+}
+
+static int
+zk_streq(a, b)
+char *a, *b;
+{
+    while (*a && *a == *b)
+	a++, b++;
+    return *a == *b;
 }
 
 /*
@@ -1035,7 +1052,8 @@ zk_teardown()
 /*
  * _load: process context, IPL 0, before the core installs the cdevsw row.
  * Find and map the boards (zk_board.c), give each its address (mac= for
- * unit 0, mac1= for unit 1, else the card's own), put it on the interface
+ * unit 0, mac1= for unit 1, else the card's own) and its firmware line
+ * (detected, or fwline=mnt or fwline=2.8), put it on the interface
  * list, start the tick, then the interrupt and its self-test.  One console
  * line per board.  ENXIO when no board is usable; any failure leaves
  * nothing behind.
@@ -1047,8 +1065,19 @@ char *params;
     zk_board_t *b;
     unsigned char mac[ZK_ETHERADDRL];
     char text[64];
-    int i, e, s, intr, r;
+    int i, e, s, intr, r, line;
 
+    (void)zk_strparam(params, "fwline", text, (int)sizeof text);
+    if (text[0] == 0 || zk_streq(text, "auto"))
+	line = 0;
+    else if (zk_streq(text, "mnt"))
+	line = ZZ9KNET_LINE_MNT;
+    else if (zk_streq(text, "2.8"))
+	line = ZZ9KNET_LINE_28;
+    else {
+	cmn_err(CE_NOTE, "zz9knet: fwline=%s is not auto, mnt or 2.8; auto", text);
+	line = 0;
+    }
     zk_intr_param = zk_param(params, "intr", 0L);
     if (zk_intr_param != 0 && zk_intr_param != 2 && zk_intr_param != 6) {
 	cmn_err(CE_NOTE, "zz9knet: intr=%d is not 0, 2 or 6; polled", (int)zk_intr_param);
@@ -1083,6 +1112,10 @@ char *params;
 	    return e;
 	}
 	b->ifs_on = 1;
+	if (line) {
+	    zk_set_line(b, line);
+	    b->st.fw_line_set = 1;
+	}
 	b->intr = ZZ9KNET_MODE_POLLED;
 	zk_wrong[i] = 0;
 	s = splzk();
@@ -1105,12 +1138,15 @@ char *params;
 	    b->int_on = 1;
 	    zk_config(b, ZK_CONFIG_ON);
 	}
-	cmn_err(CE_CONT, "zzn%d: ZZ9000, Zorro %d at 0x%x, firmware %d.%d, %s%s, %s\n",
+	cmn_err(CE_CONT, "zzn%d: ZZ9000, Zorro %d at 0x%x, firmware %d.%d (%s line%s), %s%s, %s%s\n",
 	    b->unit, (int)b->st.zorro, (int)b->phys,
 	    (int)(b->st.fw_version >> 8) & 0xff, (int)b->st.fw_version & 0xff,
+	    b->clears ? "2.8" : "MNT", b->st.fw_line_set ? ", set by fwline=" : "",
 	    zk_macstr(b->mac), b->st.mac_source == ZZ9KNET_MAC_PARAM ? " (set by mac=)" : "",
 	    intr ? (zk_intr_param == 6 ? "INT6 receive" : "INT2 receive") :
-	    zk_intr_param ? "polled (interrupt self-test failed)" : "polled");
+	    zk_intr_param ? "polled (interrupt self-test failed)" : "polled",
+	    b->st.link == ZZ9KNET_LINK_UP ? ", link up" :
+	    b->st.link == ZZ9KNET_LINK_WAITING ? ", no link yet" : "");
 	splx(s);
     }
     return 0;

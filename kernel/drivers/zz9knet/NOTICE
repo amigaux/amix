@@ -11,11 +11,22 @@ facts only.  No code, text or tables from them are in this directory:
 
   - MNT Research's ZZ9000 firmware (ZZ9000OS) and its AmigaOS driver
     ZZ9000Net.device, GPL-3.0-or-later;
+  - BlitterStudio's ZZ9000 firmware, the 2.8 line (2.8.0 to 2.9.1),
+    GPL-3.0-or-later;
+  - the ZZ9000 ethernet driver for Amix by the GitHub user pete02a,
+    github.com/pete02a/amix-zz9000-lan-preview at 295960de, MIT, and the
+    real-card results its README reports;
   - NetBSD's zz9k ethernet driver, sys/arch/amiga/dev/zz9k_if.c, 2-clause BSD;
   - the Amiberry emulator's ZZ9000 ethernet emulation, GPL-3.0.
 
 PrismNet, an AmigaOS TCP/IP stack (GPL-3.0-only), was read for one note about
 ZZ9000Net.device; nothing of it is used.
+
+pete02a's driver and the results on a real card showed where the 2.8 line
+differs from what this driver first assumed: the release by serial, the
+send result's byte, the register at 0x8A and the 2-byte frame offset.  The
+code that follows from them here is written for this repository; see the
+README's credits and docs/facts.md.
 
 MNT, ZZ9000 and ZZ9000Net are names of MNT Research GmbH, used here only to
 say which card the driver is for.
