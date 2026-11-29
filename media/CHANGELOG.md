@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29 — the ZZ9000 ethernet driver on the media (64aef9aa..d3c3cf50; release line 10e926f3..9749e671)
+
+zz9knet-k30/-k46 in every profile's KERNEL_MODPKGS, on every install and ready image. The first-boot dialog offers zzn0 and, on a ZZ9000, asks its station address (mac= in modreg.local.d, in effect from the next start). The text check leaves "station address" alone. installer.md, address-by-card.md and a release-notes draft. Tested in emulation only.
+
 ## 2026-11-27 — the installer counts a 32 MiB machine as 32 (508bc988)
 
 The installer counts a 32 MiB machine as 32 for the swap default (128 MB): kinfo_fast_mb adds back the RAM disk the install boot's figure lacks and rounds to the nearest MB, in setup.sh and install.sh; install.sh logs the reading. Every 1.1, 1.1.1 and 1.1.2 install medium offered 64 MB of swap on a machine where the kernel runs in a 32 MiB region.
