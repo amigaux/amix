@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-28 — catalog names for zz9knet (0f66ad5b)
+
+names.conf names zz9knet30/46 (zz9knet-k30/-k46).
+
 ## 2026-11-17 — module-floor-base in kbootset.conf (7159af4e)
 
 kbootset.conf: module-floor-base 1.1.0.261114-45, the kbootset 1.1.1 ships (C2-2 v8). The xsurf rows lose kbootset= once gen-catalog reads the line; no package changes.
