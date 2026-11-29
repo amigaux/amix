@@ -43,8 +43,8 @@ The installer:
    Afterwards it checks there is exactly one `UNI\0`, counting PART blocks by
    their DosType.
 2. installs the medium's package set as for 1.0, then the base packages of
-   `/install/l11/base/order`: libcfix, amix-base, amixrt, dhcp-client, syslog, ftpdfix,
-   dropbear, rdate, cdfs and heirloom-tar (and x11r6.3 for the x11 and full sets), built by
+   `/install/l11/base/order`: libcfix, libsockfix, amix-base, amixrt, dhcp-client, syslog,
+   ftpdfix, dropbear, rdate, cdfs and heirloom-tar (and x11r6.3 for the x11 and full sets), built by
    make dist's reproducible roll at the set's `dist` revision. They go in under the target's own
    chroot with APKGENG's engine (`/usr/apkg/bin/pkgadd`): their conffile class needs
    `cmp`, which the miniroot lacks. Before each package, `seed.sh` seeds the baseline
