@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29 — the lock of the 2026-11-29 package update (639807c8)
+
+amix-1.1-2026-11-29-published.lock (sha256 645176bd), the build at amix 86dd17fb on the served 1.1.3 tree (catalog 13364d8e), catalog md5 b58d588c: kbootset 1.1.0.261128-47, zz9knet-k30/-k46 1.0.0-1 and libsockfix 1.0-1, with no release number and no tag; WHAT'S-NEW lists zz9knet (emulation only) and libsockfix (0a740097).
+
 ## 2026-11-29 — carried-1.1 keeps kbootset -46 (7aaf4108)
 
 carried-1.1 keeps kbootset 1.1.0.261115-46 (the build at tag 1.1.2), which 1.1.0.261128-47 replaces.

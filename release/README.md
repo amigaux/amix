@@ -119,6 +119,22 @@ once APKG 0.3.15 is in, by `apkg upgrade apkg` or in the next upgrade;
 lock differs from `<file>`, and prints each line that differs (`-` in the lock
 of record, `+` in this build).
 
+## A package update: 2026-11-29
+
+Packages added to the 1.1 repository, with no release number and no tag. The
+update is built the same way, at amix 86dd17fb, on the published 1.1.3 tree
+(catalog md5 `13364d8e9ed75a94f8444535d5bc5024`). It adds kbootset
+1.1.0.261128-47, which knows character major 57; zz9knet-k30 and zz9knet-k46
+1.0.0-1, which need that kbootset; and libsockfix 1.0-1. Those are 4 new
+files. kbootset 1.1.0.261115-46 moves to the older block, and the 178
+published files are kept byte for byte. Its lock:
+
+- `amix-1.1-2026-11-29-published.lock` (sha256 `645176bd0cc132b0779ab5a81f227c0b6c7b0bb7fa492c6ac7b9efa410930dcb`):
+  the record of what `http://pkg.amigaux.org/1.1` holds with this update
+  (catalog md5 `b58d588cb8be8768735a72256dca69b7`), the build on the published
+  1.1.3 tree. Its `previous` line is the digest of 1.1.3's catalog, and it has
+  no lines for the media.
+
 ## The format
 
 Text, one item per line, fields separated by single spaces. The first line

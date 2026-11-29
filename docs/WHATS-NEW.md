@@ -21,6 +21,13 @@ Plans, with no dates; they may change.
 - Fast RAM at or above 1 GiB on the 68030 and 68040/68060, which opens the Blizzard 1230-IV/1240/1260, TF536, TF330 and ACA cards.
 - `crash` and `adb` on the 68040/68060 kernel, as a boot option.
 
+## Package update, 2026-11-29
+
+Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.3 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.
+
+- The MNT ZZ9000's ethernet port, as the interface `zzn0` (`zz9knet-k30`, `zz9knet-k46` 1.0.0-1, with `kbootset` 1.1.0.261128-47); tested in emulation only, not on a real card.
+- The socket library no longer loses memory on each socket, `accept` or DNS lookup that reuses a descriptor (`libsockfix` 1.0-1); `apkg install libsockfix`, and removing it puts the stock libraries back.
+
 ## 1.1.3
 
 Released 2026-11-27, as packages only: no new install media. A 1.1, 1.1.1 or 1.1.2 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`; a new install uses the 1.1.2 media, then `apkg`.
