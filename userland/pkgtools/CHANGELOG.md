@@ -1,3 +1,7 @@
+## 2026-11-30 — apkg 0.3.18: kernel-space packages described by their own text (64f5e1be)
+
+gen-catalog writes a #kdesc line after each module's #kpkg line (C2-2 version 9) with the text an ordinary row would carry (descs.conf, else APKG_DESC, else NAME); the #kpkg line is unchanged. apkg's info, list and search show and match it, so `apkg search ethernet` finds the xsurf, z3660eth and zz9knet modules; an entry without one keeps the made-up "kernel-space module, line <line>, kabi <kabi>". assemble-release keeps the line with its #kpkg line, live or older, and carries it onto a published module line that has none. apkg 0.3.6 to 0.3.17 read a catalog with the lines exactly as without them. APKG-0.3.18.pkg md5 8cbbfd05; the catalog grows by about 11 KB.
+
 ## 2026-11-29 — apkg 0.3.17 on the release line: a CD repository on a directory the upgrade lays is refused (c2ac8215)
 
 The same bytes as next's e1bc6e23; APKG-0.3.17.pkg is identical from both lines (md5 4e946949). A file:// repository on a mount point that a package of the transaction ships (a CD on /cdrom, which cdfs ships) is refused before anything is staged, naming another place to mount it. A medium without a catalog says "no catalog at <path>/catalog", and names a CD written without Rock Ridge or Joliet names. apkg.1: "A REPOSITORY ON A CD".
