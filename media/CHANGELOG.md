@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30 — 1.1.4 media of record; notes final (297a4cd8)
+
+1.1.4 media of record from amix 2a4ea2ab: the install CD, netinstall CD, boot floppies, Z3660 boot disk and six ready images, with zz9knet 1.1.0-1, libsockfix, amix-base 1.0-40, kbootset -48, apkg 0.3.18 and dropbear 2026.94-7. The notes are final and say what was tested, all in emulation: every medium, apkg updates from 1.1.1 and 1.1.3, CDE on both lines, ZZ9000.
+
 ## 2026-11-30 — the netinstall RAM disks of 1.1.4 with the 8 MB swap step on the release line (742ea8a4)
 
 The netinstall RAM disks are remade from the release line once it carried the installer's swap step and memory count, so every 1.1.4 medium has the same installer: ni-k46-1.1.4.img d219344b (6656 KiB), ni-k30-1.1.4.img 468efb73 (6144 KiB), same names, the first remake's pins replaced (nothing was uploaded under them). Network-install rows pass 10 of 10 on k46 and on k30 at 64, 32 and 16 MB; the installer's log shows 16 MB with a 128 MB ceiling and 32 MB with 384 MB.
