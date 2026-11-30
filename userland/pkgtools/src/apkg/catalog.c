@@ -162,6 +162,7 @@ static void ent_free(struct pkgent *e)
  * requires, or carrying one its role excludes (kabi=/pin= on a loader),
  * is refused.
  *   #ksig <key-id> <file>                            (optional; absent in 1.1)
+ *   #kdesc <name> <text>                             (optional; C2-2 v9)
  *   #end kpkg
  *
  * After the name and the version the attributes are key=value in any
@@ -178,6 +179,13 @@ static void ent_free(struct pkgent *e)
  * installable): a missing or malformed required key, a '!' key, a
  * duplicate key.  A block of another version is skipped whole, so a
  * later format never breaks this client.
+ *
+ * #kdesc (C2-2 v9 §1.3) is the description of the #kpkg entry of that
+ * name read before it: what info, list and search show in place of the
+ * made-up "kernel-space <role>, line <line>, kabi <kabi>".  It is text
+ * to show, so a #kdesc that names no entry read before it, a second one
+ * for a name, or one without a text is skipped, never refused.  apkg up
+ * to 0.3.17 skips the line as any other comment inside the block.
  */
 
 /* a name that is also a safe record file name under /var/apkg/kpkg */
@@ -440,6 +448,36 @@ static int parse_kpkg(char *line, struct pkgent *e, const char *path,
         note("%s:%d: kernel-space entry %s refused: %s",
              path, lineno, e->name, e->refused);
     return 0;
+}
+
+/* "#kdesc <name> <text>" (writable): the text becomes the description
+ * of the kernel-space entry <name> already in cat */
+static void parse_kdesc(struct catalog *cat, char *line)
+{
+    struct pkgent *e;
+    char *name, *text, *q;
+
+    name = line + 6;
+    while (*name == ' ' || *name == '\t')
+        name++;
+    q = name;
+    while (*q != '\0' && *q != ' ' && *q != '\t')
+        q++;
+    text = q;
+    while (*text == ' ' || *text == '\t')
+        text++;
+    *q = '\0';
+    q = text + strlen(text);
+    while (q > text && (q[-1] == ' ' || q[-1] == '\t'))
+        *--q = '\0';
+    if (*name == '\0' || *text == '\0')
+        return;
+    e = catalog_find(cat, name);
+    if (e == NULL || !e->kspace || e->kdesc)
+        return;
+    free(e->desc);
+    e->desc = xstrdup(text);
+    e->kdesc = 1;
 }
 
 /* "#ext kpkg <n>" -> n, or -1 when the line is not that header */
@@ -740,6 +778,10 @@ int catalog_load(const char *path, struct catalog *cat)
                     cat->ksig_key = xstrdup(k);
                     cat->ksig_file = xstrdup(f);
                 }
+                continue;
+            }
+            if (has_word_prefix(line, "#kdesc")) {
+                parse_kdesc(cat, line);
                 continue;
             }
             continue;       /* any other comment inside the block */

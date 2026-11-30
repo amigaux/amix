@@ -65,6 +65,9 @@ EOF
 printf '#!/bin/sh\necho "setclk $*" >> %s/st/calls\n' "$T" > "$B/setclk"
 # dhcpc -q <if>: a lease held while st/held.<if> exists
 printf '#!/bin/sh\n[ "$1" = -q ] && [ -f %s/st/held.$2 ]\n' "$T" > "$B/dhcpc"
+# date: the clock's second from st/sec when set (ntpsync waits for the next
+# minute before setclk), else the real date
+printf '#!/bin/sh\nif [ "$*" = +%%S ] && [ -f %s/st/sec ]; then cat %s/st/sec; exit 0; fi\nexec %s "$@"\n' "$T" "$T" "$(command -v date)" > "$B/date"
 # sleep: recorded, at once; st/upafter <n>: the network comes after n sleeps
 cat > "$B/sleep" <<EOF
 #!/bin/sh
@@ -87,7 +90,7 @@ dns() {
 	if [ "$1" = on ]; then ln "$T/lib/libsockdns.so" "$T/lib/libsocket.so"; else : > "$T/lib/libsocket.so"; fi
 }
 reset() {
-	rm -f "${T:?}/st/calls" "${T:?}/st/upafter" "${T:?}/rc.log" "${T:?}/ntp.state" "${T:?}/var/dhcpc/"* "${T:?}/st/"held.*
+	rm -f "${T:?}/st/calls" "${T:?}/st/upafter" "${T:?}/st/sec" "${T:?}/rc.log" "${T:?}/ntp.state" "${T:?}/var/dhcpc/"* "${T:?}/st/"held.*
 	rm -rf "${T:?}/run/ntpsync.lock"
 	echo aen0 > "$T/var/ifup.primary"
 	echo "ok 192.0.2.123 -12.482113" > "$T/st/rdate"
@@ -114,7 +117,17 @@ expect "synced: said" "ntpsync: synced from 192.0.2.123, offset -12.482 s; batte
 expect "synced: logged" " ntp: synced from 192.0.2.123, offset -12.482 s; battery clock set" "$(log)"
 same "synced: one log line" 1 "$(log | wc -l | tr -d ' ')"
 same "battery clock: setclk -s" "setclk -s" "$(calls | grep '^setclk')"
-expect "battery clock: at a minute's start" "sleep" "$(calls | grep '^sleep' || echo sleep)"
+reset
+echo 20 > "$T/st/sec"
+run > /dev/null 2>&1
+same "battery clock: at the next minute's start" "sleep 40
+setclk -s" "$(calls | grep -E '^(sleep|setclk)')"
+reset
+echo 00 > "$T/st/sec"
+run > /dev/null 2>&1
+same "battery clock: at a minute's start, no wait" "setclk -s" "$(calls | grep -E '^(sleep|setclk)')"
+reset
+run > /dev/null 2>&1
 expect "state: ok" "ok " "$(cat "$T/ntp.state")"
 same "lock gone" "" "$(ls "$T/run")"
 o=$(run 2>&1); r=$?
@@ -151,11 +164,24 @@ rm -f "${T:?}/var/ifup.primary"
 echo 3 > "$T/st/upafter"
 o=$(run -b 2>&1); r=$?
 same "boot, network after 15 s: synced" 0 "$r"
-same "boot: three waits" 3 "$(calls | grep -c '^sleep 5$')"
+same "boot: three waits" 3 "$(calls | sed '/^rdate/,$d' | grep -c '^sleep 5$')"
 expect "boot: logged" "ntp: synced from" "$(log)"
 same "boot: nothing on stdout" "" "$o"
 o=$(run -b 2>&1); r=$?
 same "boot run twice: synced" 0 "$r"
+# the minute's wait before setclk is not a boot wait, at :55 too
+reset
+rm -f "${T:?}/var/ifup.primary"
+echo 3 > "$T/st/upafter"
+echo 55 > "$T/st/sec"
+run -b > /dev/null 2>&1
+same "boot at :55: three waits, rdate, the minute's 5 s, setclk" "sleep 5
+sleep 5
+sleep 5
+rdate
+sleep 5
+setclk" "$(calls | grep -E '^(sleep|setclk|rdate)' | sed -e 's/^rdate .*/rdate/' -e 's/^setclk .*/setclk/')"
+same "boot at :55: three waits before rdate" 3 "$(calls | sed '/^rdate/,$d' | grep -c '^sleep 5$')"
 
 # --- the DHCP time servers first, the primary interface's lease first, once each
 reset

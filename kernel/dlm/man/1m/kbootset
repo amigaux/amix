@@ -332,6 +332,19 @@ checks the file against.
 It writes only when the content differs, as a new file renamed into place;
 .B modadmin
 runs it after loading or unloading a module.
+Each time it writes a new file it also removes
+.BR /etc/netstat_data ,
+where
+.B netstat
+and
+.B ifconfig
+keep the kernel addresses of an earlier boot: they trust it while it is
+newer than
+.BR /stand/unix ,
+so with a clock running behind they would go on reading the old addresses.
+The next
+.B netstat
+makes it again.
 A kernel shipped without symbols takes them from
 .BI /stand/gen/ id /unix.sym
 when the generation has one, else from the line's
@@ -598,6 +611,13 @@ puts it on the store.
 .TP
 .B /stand/unix
 the booted kernel's namelist.
+.TP
+.B /etc/netstat_data
+the address cache of
+.B netstat
+and
+.BR ifconfig ;
+removed when a new namelist is written.
 .TP
 .B /var/kbootset/journal
 the commit journal.

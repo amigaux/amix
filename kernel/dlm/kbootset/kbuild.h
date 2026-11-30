@@ -99,7 +99,8 @@ void kb_gen_sweep(struct ks *k, const char *root, ax_u32 booted);
  * made from the booted generation's kernel (or the line's unix.sym for a
  * brel) at kinfo's bind address, its layout checked against kinfo's
  * bootdata block.  write: write it when it differs (stand/unix.new, then
- * renamed); else only compare.  line gets the message (C2-4 §12).
+ * renamed, and root/etc/netstat_data removed); else only compare.  line
+ * gets the message (C2-4 §12).
  * Returns KB_NL_WRITTEN, KB_NL_CURRENT, KB_NL_STALE (not written),
  * KB_NL_NONE (it cannot be made: line says why) or -1 (I/O error) */
 struct kb_kinfo;

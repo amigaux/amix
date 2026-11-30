@@ -2473,6 +2473,14 @@ have_sym:
 		rc = -1;
 		goto out;
 	}
+	/*
+	 * Stock netstat and ifconfig keep the kernel addresses they looked up in
+	 * /etc/netstat_data and trust it while it is newer than /stand/unix: a
+	 * clock behind the one that wrote it would keep another bind's addresses.
+	 * A new namelist takes the cache away; the next netstat makes it again.
+	 * Best effort: a missing file or a failure changes nothing (C2-4 section 12)
+	 */
+	remove(under(root, "/etc/netstat_data"));
 	if (KB_MEDIUM(ki))
 		sprintf(line, "namelist /stand/unix written for the medium's kernel (%.32s), bound at 0x%08lx",
 			ki->build, (unsigned long)ki->bd_tvaddr);

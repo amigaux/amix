@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-30 — C2-2 version 9: #kdesc, a kernel-space entry's description (bac08f8b)
+
+C2-2 version 9 (§1.3): an entry's description is a #kdesc <name> <text> line right after its #kpkg line, not a key, since #kpkg values are split at blanks and every apkg up to 0.3.17 skips other # lines inside the block. gen-catalog writes one for each module row; apkg 0.3.18 shows and searches it.
+
+## 2026-11-30 — C2-2 version 9: #kdesc, a kernel-space entry's description (a53312b9)
+
+C2-2 version 9 (§1.3): an entry's description is a #kdesc <name> <text> line right after its #kpkg line, not a key, since #kpkg values are split at blanks and every apkg up to 0.3.17 skips other # lines inside the block. gen-catalog writes one for each module row; apkg 0.3.18 shows and searches it.
+
+## 2026-11-30 — kbootset -48: a new namelist removes /etc/netstat_data; C2-4 version 32 (b92553c0, ba0bbb70)
+
+Each time kbootset writes a new /stand/unix (S01kbnamelist, mark-good, modadmin after a load or an unload), it removes /etc/netstat_data. Stock netstat and ifconfig keep the kernel addresses of an earlier boot in that file and use it while it is newer than /stand/unix. With a clock behind that boot (no battery clock, a disk moved from an emulator) they read another bind's addresses and show no interfaces or routes. Nothing is removed when the namelist is current or cannot be made, and a failed removal changes nothing. kbootset 1.1.0.261130-48: box binary 474f9d7a, package b2bf03e9. Emulator rows on k30 and k46 show the fault on -46 and the fix on -48.
+
 ## 2026-11-28 — character major 57 for zz9knet; kbootset -47 (7e8524fa, 64158e56)
 
 Character major 57 for zz9knet, the MNT ZZ9000 ethernet module (STREAMS, DLPI, zzn0; boot class on zorro:6d6e:03 and 6d6e:04, shared with z3660rtg); C3-5 v27 short name zz9knet. kbootset 1.1.0.261128-47 knows the major (package 311cedd1): install it before zz9knet, whose packages carry it as their kbootset floor.

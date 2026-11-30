@@ -304,6 +304,22 @@ covers the big-endian and 32-bit word paths.
   `dropbear_keytime=` in `/etc/rc.conf`, which the installer writes and no
   package owns, so an upgrade never touches them; `dropbear=no` switches the
   server off. Each is documented in `dropbear(8)`, BOOT SCRIPT.
+- **A remote command's PATH** (`ssh box command`, and the `scp` or `rsync` an
+  `ssh` starts) is the order a login gets: stock `/etc/profile`'s
+  directories, `/usr/amix/bin` before `/usr/bin` (amix-base's `profile.d`),
+  `/opt/amix/bin` last (the first boot's `opt-amix.sh`). No login shell runs
+  for such a command, so `localoptions.h` holds the list; `$HOME/bin` and the
+  current directory are left out. So `tar`, `grep`, `make` and `ls` are the
+  stock ones, `man` is the wrapper that knows the packages' pages, `cc` is
+  found, and `rsync` and `scp`, which stock lacks, still come from
+  `/opt/amix/bin`. Until 2026.94-6 the list was
+  `/opt/amix/bin:/usr/bin:/usr/ucb` (root: `…:/usr/sbin:/usr/bin:/sbin:/etc`),
+  which put the packages' GNU tools first. An interactive login is unchanged:
+  its shell sets PATH from `/etc/profile`. The list is built into the
+  binary, and this system has no re-exec (upstream's is Linux-only), so after
+  an upgrade a server that is already running keeps the old list until
+  `sh /etc/init.d/dropbear stop` and `start`, or a reboot; the package has no
+  install script to do it.
 - **Root logins** are allowed by password and by key, as on the console; an
   empty password is refused. `dropbear_flags=-w` refuses root, `-g` allows root
   by key only. The server does not read `/etc/default/login` (`CONSOLE=`).

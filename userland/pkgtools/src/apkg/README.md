@@ -91,7 +91,10 @@ NOTES.md 2026-10-25 is the record of what was built and how it was tested.
   source).  Keys per role (C2-2 v3 §1.1): kernel/module need `line=k30|k46`,
   `kabi=`, `pin=`; a loader needs `line=any` and `loader=<n>` and may not
   carry `kabi=`/`pin=`; a missing or excluded key refuses the entry.  The optional keys of C2-2 v2: `pkginst=` (otherwise
-  the datastream header names it) and `offset=` (RAW media).
+  the datastream header names it) and `offset=` (RAW media).  A `#kdesc
+  <name> <text>` line after an entry's `#kpkg` line (C2-2 v9, apkg 0.3.18) is
+  its description in info, list and search; without one, "kernel-space
+  <role>, line <line>, kabi <kabi>".
 - **Integrity.** SHA-256 + size for kernel space, md5 + size for userland as
   before.  No signature in 1.1: the hook in `kspace_verify_hook()`
   records "unverified"; records say `verified no`.

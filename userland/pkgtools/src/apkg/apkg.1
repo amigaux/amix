@@ -1,6 +1,6 @@
 .\" apkg.1 - manual page for apkg, the Amix remote package client.
 .\" Copyright (c) 2026 Jussi Alanärä.  MIT license - see LICENSE.
-.TH APKG 1 "November 2026" "apkg 0.3.17" "Amix User Commands"
+.TH APKG 1 "November 2026" "apkg 0.3.18" "Amix User Commands"
 .SH NAME
 apkg \- remote package client for Amiga Unix (SVR4)
 .SH SYNOPSIS
@@ -556,6 +556,7 @@ catalog that every older client skips as comments:
       file=<datastream>
 #kpkg <name> <version> role=loader line=any loader=<n>
       size=<bytes> sha256=<64 hex> file=<datastream>
+#kdesc <name> <text>
 #ksig <key-id> <file>
 #end kpkg
 .fi
@@ -578,6 +579,22 @@ ignored; an unknown key starting with
 refuses that entry.  A structural error (an unterminated block, an
 ordinary entry inside it, a second block, a name used twice) rejects
 the catalog.  A block of another version is skipped.
+.PP
+A
+.B #kdesc
+line after an entry's
+.B #kpkg
+line is that entry's description:
+.BR info ,
+.B list
+and
+.B search
+show and match it, as they do an ordinary entry's description.  An
+entry without one is described as "kernel-space <role>, line <line>,
+kabi <kabi>".  A
+.B #kdesc
+line that names no entry read before it, a second one for an entry,
+or one without a text is skipped.
 .PP
 A kernel-space package is verified by
 .B SHA-256

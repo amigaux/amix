@@ -99,10 +99,16 @@
 #     #kpkg <name> <version> role=module line=<k30|k46> kabi=<tag>
 #           pin=<compiler pin> size=<bytes> sha256=<64 hex> file=<path>
 #           pkginst=<PKG> [offset=<n>]
+#     #kdesc <name> <text>                  (after a module's #kpkg line)
 #     #end kpkg
 #
 # The keys are role-dependent (C2-2 v3 section 1.1): a loader entry has
 # line=any and loader=<n> and never kabi= or pin=.
+# A module's description (C2-2 v9 section 1.3) is the text an ordinary
+# row's description field would carry (descs.conf, else APKG_DESC, else
+# NAME), on a #kdesc line right after its #kpkg line: values on a #kpkg
+# line are split at blanks, and every apkg up to 0.3.17 skips any other
+# '#' line inside the block.  apkg 0.3.18 shows and searches it.
 #
 # Not opt-in: a package is kernel space by its content, so a staging root
 # without one gives a catalog byte-for-byte as before.  Detected from the
@@ -1240,6 +1246,46 @@ def essential_check(params):
         raise Malformed("%s=%r is not yes or no" % (ESSENTIAL_PARAM, value))
 
 
+def package_description(name, pkginst, params, descs_conf):
+    """-> (description, True when descs.conf gave it).  The text an
+    ordinary row's description field and a kernel-space row's #kdesc line
+    carry: descs.conf (catalog name, then pkginst), else pkginfo APKG_DESC,
+    else NAME."""
+    # descs.conf is the same CATALOG-level override one field further
+    # over: the description is what the installer menu and `apkg
+    # list/search/info` put in front of a user, and until this existed it
+    # was a pure function of the package's own pkginfo APKG_DESC -- so
+    # telling a user something new about a SHIPPED package (an operator
+    # note, a migration warning) meant re-minting the .pkg and moving its
+    # md5.  Now it does not.  Same key rule as deps.conf/cats.conf:
+    # catalog name first, pkginst as fallback, pkginfo last.
+    #
+    # Validation is deliberately different from cats.conf's.  A category
+    # is a token and a space in one breaks apkg's parser; a description is
+    # FREE TEXT and spaces are the whole point (catalog v1 allows them in
+    # this field alone).  What is refused here is what the format cannot
+    # carry: a '|' (the field separator -- clean_field() would silently
+    # rewrite it to '/', and silently rewriting an operator's authored
+    # sentence is worse than refusing it) and an empty override (almost
+    # always a truncated line, and it would blank a description the
+    # pkginfo did supply).  Over-long is caught later, at line assembly,
+    # where the whole line is known.
+    desc_override = descs_conf.get(name, pkginst)
+    if desc_override is not None:
+        if "|" in desc_override:
+            raise Malformed("descs.conf: description for %s contains '|', "
+                            "the catalog field separator -- rewrite it "
+                            "without one" % name)
+        description = clean_field(desc_override)
+        if description == "":
+            raise Malformed("descs.conf: empty description for %s -- remove "
+                            "the line to fall back to pkginfo APKG_DESC"
+                            % name)
+    else:
+        description = clean_field(params.get("APKG_DESC", params["NAME"]))
+    return description, desc_override is not None
+
+
 def build_entry(path, relname, deps_conf, names_conf, cats_conf, cat_groups,
                 descs_conf, verbose, kbootset_conf=None,
                 kbootset_table=None, floor_base=None):
@@ -1371,6 +1417,12 @@ def build_entry(path, relname, deps_conf, names_conf, cats_conf, cat_groups,
             "md5": hashlib.md5(raw).hexdigest(),
             "fstype": fstype,
         }
+        # a module row's description, on a #kdesc line of its own (C2-2
+        # v9): the #kpkg line stays as every apkg reads it
+        if role == "module":
+            kdesc, _ = package_description(name, pkginst, params, descs_conf)
+            if kdesc != "":
+                entry["kdesc"] = kdesc
         if verbose:
             print("  %s: kernel space role=%s line=%s %s" % (
                 fname, role, kline,
@@ -1419,38 +1471,8 @@ def build_entry(path, relname, deps_conf, names_conf, cats_conf, cat_groups,
                   "a menu heading of its own (declared: %s)"
                   % (relname, category, ", ".join(sorted(cat_groups))),
                   file=sys.stderr)
-    # descs.conf is the same CATALOG-level override one field further
-    # over: the description is what the installer menu and `apkg
-    # list/search/info` put in front of a user, and until this existed it
-    # was a pure function of the package's own pkginfo APKG_DESC -- so
-    # telling a user something new about a SHIPPED package (an operator
-    # note, a migration warning) meant re-minting the .pkg and moving its
-    # md5.  Now it does not.  Same key rule as deps.conf/cats.conf:
-    # catalog name first, pkginst as fallback, pkginfo last.
-    #
-    # Validation is deliberately different from cats.conf's.  A category
-    # is a token and a space in one breaks apkg's parser; a description is
-    # FREE TEXT and spaces are the whole point (catalog v1 allows them in
-    # this field alone).  What is refused here is what the format cannot
-    # carry: a '|' (the field separator -- clean_field() would silently
-    # rewrite it to '/', and silently rewriting an operator's authored
-    # sentence is worse than refusing it) and an empty override (almost
-    # always a truncated line, and it would blank a description the
-    # pkginfo did supply).  Over-long is caught later, at line assembly,
-    # where the whole line is known.
-    desc_override = descs_conf.get(name, pkginst)
-    if desc_override is not None:
-        if "|" in desc_override:
-            raise Malformed("descs.conf: description for %s contains '|', "
-                            "the catalog field separator -- rewrite it "
-                            "without one" % name)
-        description = clean_field(desc_override)
-        if description == "":
-            raise Malformed("descs.conf: empty description for %s -- remove "
-                            "the line to fall back to pkginfo APKG_DESC"
-                            % name)
-    else:
-        description = clean_field(params.get("APKG_DESC", params["NAME"]))
+    description, desc_conf = package_description(name, pkginst, params,
+                                                 descs_conf)
     entry = {
         "name": name,
         "version": clean_field(params["VERSION"]),
@@ -1475,7 +1497,7 @@ def build_entry(path, relname, deps_conf, names_conf, cats_conf, cat_groups,
               "desc=%s%s" %
               (fname, pkginst, entry["version"], entry["deps"],
                entry["category"], entry["isize"] or "unknown",
-               "descs.conf" if desc_override is not None else "pkginfo",
+               "descs.conf" if desc_conf else "pkginfo",
                (" %s=%s" % (FSTYPE_PARAM, fstype)) if fstype else ""))
     return entry
 
@@ -1960,6 +1982,18 @@ def main(argv):
                       "too long)", file=sys.stderr)
                 return 2
             body += line + "\n"
+            if e.get("kdesc"):
+                line = "#kdesc %s %s" % (e["name"], e["kdesc"])
+                if len(line.encode("utf-8")) > CATALOG_MAX_ENTRY:
+                    print("gen-catalog: FATAL %s: #kdesc line is %d bytes "
+                          "(limit %d) -- shorten the description (descs.conf,"
+                          " or the package's pkginfo APKG_DESC)"
+                          % (e["filename"], len(line.encode("utf-8")),
+                             CATALOG_MAX_ENTRY), file=sys.stderr)
+                    print("gen-catalog: catalog NOT written (Gate 8: entry "
+                          "line too long)", file=sys.stderr)
+                    return 2
+                body += line + "\n"
         body += "#end kpkg\n"
 
     body_bytes = body.encode("utf-8")

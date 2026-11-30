@@ -17,8 +17,13 @@
 #define DROPBEAR_PIDFILE "/etc/dropbear/dropbear.pid"
 #define DROPBEAR_PATH_SSH_PROGRAM "/opt/amix/bin/dbclient"
 #define SFTPSERVER_PATH "/opt/amix/libexec/sftp-server"
-#define DEFAULT_PATH "/opt/amix/bin:/usr/bin:/usr/ucb"
-#define DEFAULT_ROOT_PATH "/opt/amix/bin:/usr/sbin:/usr/bin:/sbin:/etc"
+/* A remote command's PATH (no login shell reads /etc/profile for it): the
+ * stock /etc/profile's order, /usr/amix/bin before /usr/bin as amix-base's
+ * profile.d puts it, /opt/amix/bin last as firstboot's opt-amix.sh does.
+ * Not $HOME/bin or the current directory, which a fixed string cannot
+ * name or should not hold. */
+#define DEFAULT_PATH "/usr/local/bin:/usr/amix/bin:/usr/bin:/usr/ccs/bin:/sbin:/usr/sbin:/etc:/usr/ucb:/usr/amiga/bin:/usr/public/bin:/usr/hosts:/usr/games:/opt/amix/bin"
+#define DEFAULT_ROOT_PATH "/usr/local/bin:/usr/amix/bin:/usr/bin:/usr/ccs/bin:/sbin:/usr/sbin:/etc:/usr/ucb:/usr/amiga/bin:/usr/public/bin:/usr/hosts:/opt/amix/bin"
 
 /* --- key exchange: curve25519 and its post-quantum hybrid ---------------- */
 #define DROPBEAR_CURVE25519 1

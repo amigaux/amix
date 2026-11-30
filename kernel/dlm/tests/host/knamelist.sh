@@ -127,6 +127,66 @@ nlmade() {
 	NLMAKE_KMEM= $B/nlmake "$@" > /dev/null && eval "kmemword \"\${$#}\"" && $B/nlmake "$@"
 }
 
+# stock netstat's and ifconfig's address cache, /etc/netstat_data, trusted
+# while newer than /stand/unix (C2-4 section 12): removed exactly when a
+# new /stand/unix is written, kept otherwise, its absence or a removal
+# that fails no error.  A synthetic module kernel (mkksymkern.py), so
+# these cases always run.
+R=$T/sroot
+mkdir -p $R/stand/k46 $R/etc
+python3 -I tests/host/mkksymkern.py $T/sunix --build 68060-261026-56 printf:0 > /dev/null
+store k46 $T/sunix
+NLMAKE_KMEM= $B/nlmake $T/sunix 0x08000000 $T/sn > $T/slay
+NLMAKE_KMEM= $B/nlmake $T/sunix 0x07000000 $T/snb > $T/slayb
+KBS="$B/kbootset -R $R --image $T/store"
+cache() {	# a stale cache, dated ahead of any clock here: the case that bites
+	printf 'stale addresses\n' > $R/etc/netstat_data
+	touch -d '2030-01-01 00:00:00' $R/etc/netstat_data
+}
+python3 -I $T/kinfo.py $T/kinfo 3 1 $T/slay
+cache
+$KBS namelist > $T/out
+grep -qx "kbootset: namelist /stand/unix written for generation 1, bound at 0x08000000" $T/out
+cmp -s $R/stand/unix $T/sn
+[ ! -e $R/etc/netstat_data ]				# written: the cache is gone
+cache
+cp -p $R/etc/netstat_data $T/skeep
+$KBS namelist | grep -qx "kbootset: namelist for generation 1 is current"
+cmp -s $R/etc/netstat_data $T/skeep			# the same bytes: kept
+[ "$(stat -c %Y $R/etc/netstat_data)" = "$(stat -c %Y $T/skeep)" ]	# and untouched
+$KBS mark-good > $T/out
+if grep -q namelist $T/out; then echo "knamelist: mark-good wrote a current namelist" >&2; exit 1; fi
+cmp -s $R/etc/netstat_data $T/skeep
+python3 -I $T/kinfo.py $T/kinfo 3 1 $T/slayb		# another bind
+$KBS status | grep -q "^namelist: /stand/unix is not the booted kernel's: run kbootset namelist$"
+cmp -s $R/etc/netstat_data $T/skeep			# status only compares
+python3 -I $T/kinfo.py $T/kinfo 2 1 $T/slayb
+no 3 "no namelist: kinfo version 2 gives no bind address" $KBS namelist
+cmp -s $R/etc/netstat_data $T/skeep			# no namelist: kept
+python3 -I $T/kinfo.py $T/kinfo 3 1 $T/slayb
+$KBS mark-good > $T/out					# the boot's other writer
+grep -qx "kbootset: namelist /stand/unix written for generation 1, bound at 0x07000000" $T/out
+cmp -s $R/stand/unix $T/snb
+[ ! -e $R/etc/netstat_data ]
+# no cache, and no /etc at all: written, status 0, no other line
+rm -rf "${R:?}"/etc
+python3 -I $T/kinfo.py $T/kinfo 3 1 $T/slay
+set +e; $KBS namelist > $T/out 2>&1; rc=$?; set -e
+[ $rc = 0 ]
+[ "$(cat $T/out)" = "kbootset: namelist /stand/unix written for generation 1, bound at 0x08000000" ]
+cmp -s $R/stand/unix $T/sn
+# a cache that cannot be removed (here a directory with a file in it): the
+# namelist is still written and the status is still 0
+mkdir -p $R/etc/netstat_data && : > $R/etc/netstat_data/x
+python3 -I $T/kinfo.py $T/kinfo 3 1 $T/slayb
+set +e; $KBS namelist > $T/out 2>&1; rc=$?; set -e
+[ $rc = 0 ]
+grep -qx "kbootset: namelist /stand/unix written for generation 1, bound at 0x07000000" $T/out
+cmp -s $R/stand/unix $T/snb
+[ -f $R/etc/netstat_data/x ]
+rm -rf "${R:?}"
+echo "knamelist: /etc/netstat_data (gone when a namelist is written by namelist or mark-good; kept when current, by status and on a refusal; none or unremovable is no error) ok"
+
 if [ -f "$K46" ]; then
 	R=$T/root
 	mkdir -p $R/stand/k46
