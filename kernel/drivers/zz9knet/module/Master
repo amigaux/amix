@@ -8,6 +8,9 @@
 # self-test, polled when it fails.
 # $param mac, mac1: unit 0's and unit 1's station address, 02:66:01:00:00:03,
 # or card = the card's own (every card starts with the same one).
+# $param fwline: the card's firmware line, auto (detected at load), mnt (MNT's
+# firmware: the window shows an older frame again) or 2.8 (2.8.0 and later:
+# a released slot is cleared).
 $modtype drv
 $class boot
 $match zorro:6d6e:03,zorro:6d6e:04
@@ -16,5 +19,6 @@ $unload never
 $param intr:int:0:0:6
 $param mac:str:card
 $param mac1:str:card
+$param fwline:str:auto
 $desc MNT ZZ9000 ethernet zzn (STREAMS/DLPI)
 zz9knet	zz9knet

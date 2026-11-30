@@ -15,24 +15,41 @@
  *        mode, so neither mapping is data-cached.
  *
  * RECEIVE.  The card shows one frame at a time at ZK_RX_WIN: a 16-bit
- * length, a 16-bit serial, the frame.  Any write to ZK_REG_ETH_RX releases
- * it and shows the next.  The serial counts every frame the card received,
- * also those it dropped with its backlog full, and the card does not clear
- * the window when its backlog empties: the window then shows an older frame
- * again.  So a frame is new only when its serial is 1..ZK_SERIAL_AHEAD
- * ahead of the one taken last; anything else (the same serial, an older
- * one, an empty window) is not taken.
+ * length, a 16-bit serial, the frame.  A write of the frame's serial to
+ * ZK_REG_ETH_RX releases it and shows the next (MNT's firmware takes any
+ * value; the 2.8 line wants the serial, or 1 for "whatever is shown").  The
+ * serial counts every frame the card received, also those it dropped with
+ * its backlog full.  So a frame is new only when its serial is
+ * 1..ZK_SERIAL_AHEAD ahead of the one taken last; anything else (the same
+ * serial, an older one, an empty window) is not taken by that rule.
  *
- * THE WATCHDOG.  A window whose frame is not new while the card still holds
- * frames would stop receive for good: the card shows the next frame only
- * after a release.  The driver cannot read the card's backlog, so it
- * releases (a "nudge") when it has taken nothing for ZK_NUDGE_TICKS and the
- * window is not empty, and when ZK_EMPTY_CLAIMS interrupts in a row found
- * nothing new (the card interrupts only while it holds frames).  With the
- * backlog empty a release does nothing on the card.  When a nudge moves the
- * window to a frame the serial rule would not take, that frame is taken
- * anyway: the card has just shown it, so it is unread (a resync).
+ * THE TWO FIRMWARE LINES (docs/facts.md F12), told apart at load by the
+ * firmware version and the capability word at ZK_REG_ETH_CFG:
+ *   MNT   the window is not cleared when the backlog empties: it then shows
+ *         an older frame again, which the serial rule keeps from being taken
+ *         twice.
+ *   2.8   (2.8.0 and later) a released slot is cleared, so a frame shown is
+ *         always unread.  The firmware restarts its receive side now and then
+ *         (a send that takes over 1 ms, a new station address), and its
+ *         serials then start again at 2: the rule would call every new frame
+ *         old.  A frame shown that the rule does not take is taken all the
+ *         same once it has shown ZK_RESYNC_TICKS ticks unchanged, and the rule
+ *         restarts from it (a resync).  The wait is because a 2.8.x card can
+ *         answer a header read with a copy a few milliseconds old.
  *
+ * THE WATCHDOG, MNT line only.  A window whose frame is not new while the
+ * card still holds frames would stop receive for good: the card shows the
+ * next frame only after a release.  The driver cannot read the card's
+ * backlog, so it releases (a "nudge") when it has taken nothing for
+ * ZK_NUDGE_TICKS and the window shows a frame, and when ZK_EMPTY_CLAIMS
+ * interrupts in a row found nothing new (the card interrupts only while it
+ * holds frames) and the window shows a frame.  With the backlog empty a
+ * release does nothing on the card.  When a nudge moves the window to a
+ * frame the serial rule would not take, that frame is taken anyway: the
+ * card has just shown it, so it is unread (a resync).  On the 2.8 line the
+ * driver never releases a frame it has not read: there a release takes
+ * whatever is shown, also a frame that arrived just before.
+
  * Context: every entry point but zk_find_boards, zk_unmap and zk_mac_parse
  * runs at IPL 4 (splzk(), zz9knet.c), or in the level-6 handler (zk_config
  * and zk_pending only).
@@ -190,69 +207,106 @@ unsigned char *mac;
  * receive
  * --------------------------------------------------------------------- */
 
+/*
+ * The header: one longword on Zorro III, as the 2.8 line writes it (so the
+ * length and serial are of one frame), two words on Zorro II.  `word' is
+ * the length word as the card wrote it, flag bits and all.
+ */
 static void
-zk_head(b, len, serial)
+zk_head(b, word, serial)
 zk_board_t *b;
-unsigned int *len, *serial;
+unsigned int *word, *serial;
 {
-    *len = RD16(b, ZK_RX_WIN);
+    zk_u32 h;
+
+    if (b->wide) {
+	h = RD32(b, ZK_RX_WIN);
+	*word = (unsigned int)(h >> 16) & 0xffff;
+	*serial = (unsigned int)h & 0xffff;
+	return;
+    }
+    *word = RD16(b, ZK_RX_WIN) & 0xffff;
     *serial = RD16(b, ZK_RX_WIN + 2) & 0xffff;
 }
 
 /* the serial rule: 1..ZK_SERIAL_AHEAD ahead of the frame taken last */
 static int
-zk_is_new(b, len, serial)
+zk_is_new(b, word, serial)
 zk_board_t *b;
-unsigned int len, serial;
+unsigned int word, serial;
 {
     unsigned int d = (serial - b->last) & 0xffff;
 
-    if (len == 0)
+    if (word == 0)
 	return 0;
-    if (!b->primed)			/* the first frame after an empty window */
+    if (!b->primed)			/* the first frame after the start */
 	return 1;
     return d >= 1 && d <= ZK_SERIAL_AHEAD;
+}
+
+/*
+ * The 2.8 line: a frame shown that the serial rule does not take, and the
+ * same length and serial seen ZK_RESYNC_TICKS ticks before.  1 = take it.
+ */
+static int
+zk_resync_due(b, word, serial)
+zk_board_t *b;
+unsigned int word, serial;
+{
+    if (!b->clears || word == 0) {
+	b->held = 0;
+	return 0;
+    }
+    if (b->held && b->held_len == word && b->held_serial == serial)
+	return lbolt - b->held_at >= ZK_RESYNC_TICKS;
+    b->held = 1;
+    b->held_len = word;
+    b->held_serial = serial;
+    b->held_at = lbolt;
+    return 0;
 }
 
 int
 zk_frame_waiting(b)
 zk_board_t *b;
 {
-    unsigned int len, serial;
+    unsigned int word, serial;
 
-    zk_head(b, &len, &serial);
-    return zk_is_new(b, len, serial);
+    zk_head(b, &word, &serial);
+    return zk_is_new(b, word, serial);
 }
 
-/* the window shows a frame, and it is not new: what the watchdog releases */
+/* MNT line: the window shows a frame, and it is not new: what the watchdog releases */
 int
 zk_showing_old(b)
 zk_board_t *b;
 {
-    unsigned int len, serial;
+    unsigned int word, serial;
 
-    zk_head(b, &len, &serial);
-    return len != 0 && !zk_is_new(b, len, serial);
+    if (b->clears)
+	return 0;
+    zk_head(b, &word, &serial);
+    return word != 0 && !zk_is_new(b, word, serial);
 }
 
-/* `len' bytes of the frame shown, into zk_rxbuf: longwords on Zorro III, words on Zorro II */
+/* `n' bytes from the frame's first byte (ZK_RX_WIN + 4) into zk_rxbuf: longwords on Zorro III, words on Zorro II */
 static void
-zk_copy_in(b, len)
+zk_copy_in(b, n)
 zk_board_t *b;
-unsigned int len;
+unsigned int n;
 {
     unsigned long off = ZK_RX_WIN + 4;
-    unsigned int i, n, w;
+    unsigned int i, w;
     unsigned short *h;
 
     if (b->wide) {
-	n = (len + 3) / 4;
+	n = (n + 3) / 4;
 	for (i = 0; i < n; i++, off += 4)
 	    zk_rxbuf[i] = RD32(b, off);
 	return;
     }
     h = (unsigned short *)zk_rxbuf;
-    n = (len + 1) / 2;
+    n = (n + 1) / 2;
     for (i = 0; i < n; i++, off += 2) {
 	w = RD16(b, off);
 	h[i] = (unsigned short)w;
@@ -260,38 +314,55 @@ unsigned int len;
 }
 
 /*
- * Take every new frame the card shows, up to ZK_RX_FRAMES: each delivered
- * (zz9knet.c) or, at a length outside 14..1518, counted and released
- * unread.  Returns the frames taken.
+ * Take every frame the card shows that is new (or, on the 2.8 line, due a
+ * resync), up to ZK_RX_FRAMES: each released with its serial, then
+ * delivered (zz9knet.c), or at a length outside 14..1518 counted and
+ * released unread.  Returns the frames taken.
  */
 int
 zk_drain(b)
 zk_board_t *b;
 {
-    unsigned int len, serial, d;
-    int n;
+    unsigned int word, serial, len, off, gap;
+    int n, good;
 
     for (n = 0; n < ZK_RX_FRAMES; n++) {
-	zk_head(b, &len, &serial);
-	if (!zk_is_new(b, len, serial))
+	zk_head(b, &word, &serial);
+	if (zk_is_new(b, word, serial)) {
+	    if (b->primed) {
+		gap = ((serial - b->last) & 0xffff) - 1;
+		/* the 2.8 line never gives the serials 0 and 1 */
+		if (b->clears && serial < b->last && gap >= 2)
+		    gap -= 2;
+		b->st.rx_gap += gap;
+	    }
+	} else if (zk_resync_due(b, word, serial))
+	    b->st.rx_resyncs++;
+	else
 	    break;
-	d = (serial - b->last) & 0xffff;
-	if (b->primed)
-	    b->st.rx_gap += d - 1;
+	b->held = 0;
 	b->primed = 1;
-	if (len < ZK_ETHERHDR || len > ZK_ETHERMAX) {
-	    b->st.rx_bad_size++;
-	    b->ifs.ifs_ierrors++;
-	} else {
-	    zk_copy_in(b, len);
+	len = word;
+	off = 0;
+	if (b->clears && (word & ZK_LEN_OFFSET2)) {
+	    len = word & ~ZK_LEN_OFFSET2;
+	    off = 2;
+	    b->st.rx_offset2++;
+	}
+	good = len >= ZK_ETHERHDR && len <= ZK_ETHERMAX;
+	if (good) {
+	    zk_copy_in(b, len + off);
 	    b->st.rx_frames++;
 	    b->ifs.ifs_ipackets++;
+	} else {
+	    b->st.rx_bad_size++;
+	    b->ifs.ifs_ierrors++;
 	}
 	b->last = (unsigned short)serial;
 	b->st.rx_last_serial = serial;
-	WR16(b, ZK_REG_ETH_RX, 1);
-	if (len >= ZK_ETHERHDR && len <= ZK_ETHERMAX)
-	    zk_deliver(b, (unsigned char *)zk_rxbuf, (int)len);
+	WR16(b, ZK_REG_ETH_RX, serial);
+	if (good)
+	    zk_deliver(b, (unsigned char *)zk_rxbuf + off, (int)len);
     }
     if (n) {
 	b->quiet = 0;
@@ -301,10 +372,13 @@ zk_board_t *b;
 }
 
 /*
- * The watchdog's release (see the top of this file): the frame shown is
- * released whatever it is.  When the window then shows another frame that
- * the serial rule would not take, it is unread all the same: the serial
- * rule restarts from it.
+ * The watchdog's release, MNT line only (see the top of this file): the
+ * frame shown is released when it is not new; an empty window, or a frame
+ * that arrived since the caller looked, is left alone.
+ * When the window then shows another frame that the serial rule would not
+ * take, it is unread all the same: the serial rule restarts from it.  On
+ * the 2.8 line nothing is written: a frame shown there is unread, and
+ * zk_drain takes it.
  */
 void
 zk_nudge(b)
@@ -312,11 +386,15 @@ zk_board_t *b;
 {
     unsigned int len0, ser0, len, serial;
 
-    zk_head(b, &len0, &ser0);
-    WR16(b, ZK_REG_ETH_RX, 1);
-    b->st.rx_nudges++;
     b->quiet = 0;
     b->empty = 0;
+    if (b->clears)
+	return;
+    zk_head(b, &len0, &ser0);
+    if (len0 == 0 || zk_is_new(b, len0, ser0))
+	return;				/* nothing held, or a frame zk_drain takes */
+    WR16(b, ZK_REG_ETH_RX, ser0);
+    b->st.rx_nudges++;
     zk_head(b, &len, &serial);
     if (len != 0 && (serial != ser0 || len != len0) && !zk_is_new(b, len, serial)) {
 	b->last = (unsigned short)(serial - 1);
@@ -326,25 +404,61 @@ zk_board_t *b;
 }
 
 /*
- * The receive state when the board starts: a frame the window already shows
- * is from before the driver and is released, its serial the one taken last.
- * After an empty window (a card just powered on; the emulator) the first
+ * The receive state when the board starts.  MNT line: a frame the window
+ * already shows may be one shown before (F7), so it is released and its
+ * serial is the one taken last.  2.8 line, or an empty window: the first
  * frame shown is taken whatever its serial, and the rule starts from it.
  */
 void
 zk_start(b)
 zk_board_t *b;
 {
-    unsigned int len, serial;
+    unsigned int word, serial;
 
-    zk_head(b, &len, &serial);
-    b->last = len ? (unsigned short)serial : 0;
-    b->primed = len != 0;
+    zk_head(b, &word, &serial);
+    b->held = 0;
+    if (word != 0 && !b->clears) {
+	b->last = (unsigned short)serial;
+	b->primed = 1;
+	WR16(b, ZK_REG_ETH_RX, serial);
+    } else {
+	b->last = 0;
+	b->primed = 0;
+    }
     b->st.rx_last_serial = b->last;
-    if (len)
-	WR16(b, ZK_REG_ETH_RX, 1);
     b->quiet = 0;
     b->empty = 0;
+}
+
+/*
+ * Which receive rules the board follows: ZZ9KNET_LINE_MNT or
+ * ZZ9KNET_LINE_28.  Set at load, before zk_start.
+ */
+void
+zk_set_line(b, line)
+zk_board_t *b;
+int line;
+{
+    b->clears = line == ZZ9KNET_LINE_28;
+    b->st.fw_line = line;
+}
+
+/*
+ * The link, where the card has it (the 2.8 line from 2.8.1 on): the
+ * status record's link from ETH_CFG bit 8.  1 when it changed.
+ */
+int
+zk_link(b)
+zk_board_t *b;
+{
+    unsigned int was = b->st.link;
+
+    if (!(b->caps & ZK_CAP_LINK))
+	b->st.link = ZZ9KNET_LINK_UNKNOWN;
+    else
+	b->st.link = (RD16(b, ZK_REG_ETH_CFG) & ZK_LINK_READY) ?
+	    ZZ9KNET_LINK_UP : ZZ9KNET_LINK_WAITING;
+    return b->st.link != was;
 }
 
 /* ------------------------------------------------------------------------
@@ -439,8 +553,8 @@ static unsigned long zk_ids[] = { ZK_ID_Z2, ZK_ID_Z3, 0 };
 
 /*
  * Every ZZ9000 AutoConfig gives, Zorro II boards first, up to ZK_MAXBOARDS:
- * mapped, answering at its firmware register, its interrupt off and its
- * station address read.  A board refused says why on the console and leaves
+ * mapped, answering at its firmware register, its interrupt off, its
+ * station address read and its firmware line known.  A board refused says why on the console and leaves
  * nothing behind.  Returns how many are set up.
  */
 int
@@ -448,7 +562,7 @@ zk_find_boards()
 {
     zk_board_t *b;
     long addr, size;
-    unsigned int fw;
+    unsigned int fw, caps;
     int k, i;
 
     zk_nboards = 0;
@@ -486,6 +600,17 @@ zk_find_boards()
 	    b->st.fw_version = fw;
 	    zk_mac_read(b, b->mac);
 	    bcopy((caddr_t)b->mac, (caddr_t)b->st.card_mac, ZK_ETHERADDRL);
+	    /*
+	     * The firmware line: 2.8 and later report a version of 2.8 or
+	     * more and set the multicast capability at ETH_CFG; MNT's
+	     * firmware (1.x) does neither, and its ETH_CFG reads 0.
+	     */
+	    caps = RD16(b, ZK_REG_ETH_CFG) & 0xffff;
+	    b->caps = caps & 0xff;
+	    b->st.eth_caps = caps;
+	    zk_set_line(b, (fw >= ZK_FW_LINE28 || (caps & ZK_CAP_MCAST)) ?
+		ZZ9KNET_LINE_28 : ZZ9KNET_LINE_MNT);
+	    (void)zk_link(b);
 	    zk_nboards++;
 	}
     }

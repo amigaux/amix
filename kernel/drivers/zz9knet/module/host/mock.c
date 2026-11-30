@@ -6,16 +6,24 @@
  * and Paula's software requests, the interface list and the console.
  *
  * The card: a model of the ZZ9000's ethernet as docs/facts.md describes it,
- * in two flavours.  FW (the firmware): a 32-slot backlog whose slots keep
- * their last frame, a serial that counts every frame received (dropped
- * ones too), the window back at slot 0 when the backlog empties, any write
- * to ETH_RX releasing, and an interrupt latch the firmware sets on every
- * pass while the backlog holds a frame and the enable is on.  EMU (the
- * emulator): a 128-frame queue, serials for queued frames only, an empty
- * window reading zero, and ETH_RX taking only the frame's serial or 1.
+ * in three kinds.  K_MNT (MNT's firmware 1.13): a 32-slot backlog whose
+ * slots keep their last frame, a serial that counts every frame received
+ * (dropped ones too), the window back at slot 0 when the backlog empties,
+ * any write to ETH_RX releasing, 0x8A reading 0, and an interrupt latch the
+ * firmware sets on every pass while the backlog holds a frame and the
+ * enable is on.  K_FW28 (the 2.8 line, as 2.9.1): a 128-frame backlog, a
+ * released slot cleared (an empty window reads zero), serials that count
+ * drops and skip 0 and 1, ETH_RX taking the frame's serial or 1 (0 and
+ * others refused), the capability word and link at 0x8A, the 2-byte frame
+ * offset on demand, and a receive side that restarts (backlog cleared,
+ * serials from 2 again) on a write to MAC_LO or on demand.  K_EMU (the
+ * emulator): a 128-frame queue, serials for queued frames only from 2, an
+ * empty window reading zero, ETH_RX taking only the frame's serial or 1,
+ * and 0x8A reading 0.
  * Faults on demand: a frame whose serial was overwritten with the one the
- * driver took last (the wedge), a card that raises the other line, a card
- * whose interrupt never comes, a transmit that fails, a bus error.
+ * driver took last (the wedge), a frame that arrives just after the driver
+ * read an empty header, a card that raises the other line, a card whose
+ * interrupt never comes, a transmit that fails, a bus error.
  *
  * Written for these tests from the facts, not from any implementation.
  *
@@ -422,7 +430,7 @@ bprobe(caddr_t addr, int size)
 
 /* ---------------- the card ---------------- */
 void
-card_new(int i, unsigned long id, unsigned long phys, int emu)
+card_new(int i, unsigned long id, unsigned long phys, int kind)
 {
     struct card *c = &cards[i];
 
@@ -430,21 +438,19 @@ card_new(int i, unsigned long id, unsigned long phys, int emu)
     c->id = id;
     c->phys = phys;
     c->size = id == ZK_ID_Z3 ? 0x08000000 : 0x00400000;
-    c->emu = emu;
-    c->fw = 0x0208;
+    c->kind = kind;
+    c->fw = kind == K_MNT ? 0x010d : kind == K_EMU ? 0x0208 : 0x0209;
+    c->caps = kind == K_FW28 ? 0x0007 : 0;
+    c->link = kind == K_FW28;
     c->line = 6;			/* the card's default */
     c->mac[0] = 0x68; c->mac[1] = 0x82; c->mac[2] = 0xf2;
     c->mac[3] = 0x00; c->mac[4] = 0x01; c->mac[5] = 0x00;
-    c->serial = emu ? 1 : 0;		/* the emulator's first serial is 2 */
+    c->serial = kind == K_MNT ? 0 : 1;	/* the first serial is 1, or 2 */
     if (i >= ncards)
 	ncards = i + 1;
 }
 
-static int
-card_cap(struct card *c)
-{
-    return c->emu ? EMU_CAP : FW_SLOTS;
-}
+#define RING(c)	((c)->kind != K_MNT)	/* a queue whose empty window reads zero */
 
 /* a frame from the wire */
 void
@@ -452,35 +458,48 @@ card_receive(struct card *c, unsigned char *frame, int len)
 {
     struct slot *s;
 
-    if (c->emu) {
+    if (c->kind == K_EMU) {
 	if (c->n >= EMU_CAP) {
 	    c->dropped++;
 	    return;
 	}
-	c->serial++;
-	if (c->serial == 0 || c->serial == 1)
-	    c->serial = 2;
-    } else {
-	c->serial++;
-	if (c->n >= FW_SLOTS) {
-	    c->dropped++;
-	    return;
-	}
     }
-    s = &c->slot[c->n % card_cap(c)];
-    if (c->emu)
+    c->serial = (c->serial + 1) & 0xffff;
+    if (c->kind != K_MNT && c->serial < 2)
+	c->serial = 2;
+    if (c->n >= (RING(c) ? EMU_CAP : FW_SLOTS)) {
+	c->dropped++;
+	return;
+    }
+    if (RING(c))
 	s = &c->slot[(c->r + c->n) % EMU_CAP];
+    else
+	s = &c->slot[c->n];
     s->len = len;
     s->serial = c->serial;
-    memcpy(s->bytes, frame, len);
+    memset(s->bytes, 0, 4);
+    if (c->kind == K_FW28 && c->offset2) {
+	s->len |= ZK_LEN_OFFSET2;
+	memcpy(s->bytes + 2, frame, len);
+    } else
+	memcpy(s->bytes, frame, len);
     c->n++;
 }
 
-/* the frame the window shows, or NULL (the emulator's empty window) */
+/* the 2.8 line's receive-side restart: the backlog cleared, serials from 2 again */
+void
+card_restart(struct card *c)
+{
+    c->n = c->r = 0;
+    c->serial = 1;
+    c->restarts++;
+}
+
+/* the frame the window shows, or NULL (an empty window that reads zero) */
 static struct slot *
 card_shown(struct card *c)
 {
-    if (c->emu)
+    if (RING(c))
 	return c->n ? &c->slot[c->r % EMU_CAP] : NULL;
     return &c->slot[c->r];
 }
@@ -491,8 +510,19 @@ card_release(struct card *c, unsigned int v)
     struct slot *s = card_shown(c);
 
     c->releases++;
-    if (c->emu) {
-	if (s == NULL || (v != 1 && v != s->serial)) {
+    if (v == 1)
+	c->bare_releases++;
+    if (s == NULL || v != (s->serial & 0xffff))
+	c->odd_releases++;
+    if (RING(c)) {
+	if (s == NULL) {
+	    if (c->kind == K_EMU)
+		c->refused_releases++;
+	    else
+		c->empty_releases++;
+	    return;
+	}
+	if (v == 0 || (v != 1 && v != s->serial)) {
 	    c->refused_releases++;
 	    return;
 	}
@@ -543,6 +573,12 @@ card_rd16(struct card *c, unsigned long off)
     if (off >= ZK_RX_WIN && off < 0x6000) {
 	unsigned long o = off - ZK_RX_WIN;
 	s = card_shown(c);
+	if (o == 2 && c->land_len && (s == NULL || s->len == 0)) {
+	    /* the header read empty; a frame arrives right after */
+	    card_receive(c, c->land, c->land_len);
+	    c->land_len = 0;
+	    return 0;
+	}
 	if (s == NULL)
 	    return 0;
 	if (o == 0)
@@ -573,6 +609,8 @@ card_rd16(struct card *c, unsigned long off)
 	return (c->mac[2] << 8) | c->mac[3];
     case ZK_REG_MAC_LO:
 	return (c->mac[4] << 8) | c->mac[5];
+    case ZK_REG_ETH_CFG:
+	return c->kind == K_FW28 ? c->caps | (c->link ? ZK_LINK_READY : 0) : 0;
     case ZK_REG_FW:
 	return c->fw;
     }
@@ -630,6 +668,8 @@ card_wr16(struct card *c, unsigned long off, unsigned int v)
 	    c->mac[4] = v >> 8; c->mac[5] = v & 0xff;
 	} else
 	    memcpy(c->mac, c->mac_was, 6);
+	if (c->kind == K_FW28)
+	    card_restart(c);
 	return;
     }
 }
@@ -654,7 +694,12 @@ host_rd32(zk_board_t *b, unsigned long off)
 	memcpy(&l, w, 4);
 	return l;
     }
-    return (card_rd16(c, off) << 16) | card_rd16(c, off + 2);
+    if (off == ZK_RX_WIN)
+	c->hdr_long_reads++;
+    {
+	unsigned int hi = card_rd16(c, off);
+	return (hi << 16) | card_rd16(c, off + 2);
+    }
 }
 
 void
