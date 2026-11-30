@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30 — the installer counts memory on a RAM-disk boot as next does (dbad0548)
+
+The same change as next's 508bc988: on the RAM-disk boot that installs, the installer adds the RAM disk back to what the kernel reports and rounds, so 8, 16 and 32 MB machines get the swap default and ceiling of their real memory (a 32 MB machine was counted below 32; with the 107 MB step a 16 MB 68030 would have been held to 107). With it setup.sh, install.sh and the installer self-test are byte-identical to next's, the kinfo test block and its 8 MiB case included.
+
 ## 2026-11-30 — 1.1.4: the netinstall RAM disks remade, release notes, the 8 MB swap ceiling, on the release line (18c90bf6..29a44064)
 
 The same changes as next's c430623a..511fb271; the installer self-test's kinfo case for an 8 MiB region is next's alone, since the release line has no kinfo test block. The netinstall RAM disks are remade from the 1.1.4 build of record and pinned as media-ramdisk-1.1.4/ni-k46-1.1.4.img (3da6059b, 6656 KiB, built with --fp-patch) and ni-k30-1.1.4.img (e9a2f8ac, 6144 KiB); the k46 disk grew to 6.5 MiB for libsockfix, and build-netinstall's recipe says so and takes the full stage. They carry amix-base 1.0-40, kbootset -48, apkg 0.3.18, dropbear 2026.94-7 and libsockfix; both network-install rows pass 10 of 10, and the installed systems show "amigaux 1.1.4" and zz9knet 1.1.0-1. The installer's own network is still zen0 or an X-Surf; the installed system gets zz9knet. Installer: on a 68030 with under 16 MB of memory the swap question warns past 107 MB (setup.sh, install.sh, self-test cases). Release notes for 1.1.4: zz9knet 1.1.0-1 with both firmware lines and the credit to pete02a, kbootset -48 and its netstat fix, apkg 0.3.18, dropbear 2026.94-7 (the new PATH from the next start of the machine), the swap bullet, and known issues for the CDE File Manager and for netstat after moving a disk.
