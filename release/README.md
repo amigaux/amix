@@ -135,6 +135,25 @@ published files are kept byte for byte. Its lock:
   1.1.3 tree. Its `previous` line is the digest of 1.1.3's catalog, and it has
   no lines for the media.
 
+## A point release: 1.1.4
+
+1.1.4 is built the same way, at amix 2a4ea2ab (the tag `1.1.4`), on the
+published tree as served after the 2026-11-29 update (catalog md5
+`b58d588cb8be8768735a72256dca69b7`). Against it, it adds amix-base 1.0-40,
+APKG 0.3.18, dropbear 2026.94-7, kbootset 1.1.0.261130-48, and zz9knet-k30 and
+zz9knet-k46 1.1.0-1: 6 new files. The versions they replace move to the older
+block, and the other 182 published files are kept byte for byte. Its lock:
+
+- `amix-1.1.4-published.lock` (sha256 `47bb2d82d20192a6182ed31400f01b4bd9e2ec1316024a86643c284a7cdf24d8`):
+  the record of what `http://pkg.amigaux.org/1.1` holds with 1.1.4 (catalog md5
+  `17c5890b48a66096706d4aa2b06cca15`), the build on the published 2026-11-29
+  tree. Its `previous` line is the digest of the 2026-11-29 catalog.
+
+1.1.4 also has new install media, published as the release `1.1.4` of
+`amigaux/amix-media`. The lock has no lines for the media themselves; it
+names the network installer's RAM-disk images they start from (the
+`media-ramdisk-1.1.4` distfiles).
+
 ## The format
 
 Text, one item per line, fields separated by single spaces. The first line

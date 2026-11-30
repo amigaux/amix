@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30 — 1.1.4 notes marked released (dabb4cb2)
+
+The 1.1.4 release notes say released 2026-11-30 and link the amix-media release.
+
 ## 2026-11-30 — 1.1.4 notes marked released (7254b5be)
 
 The 1.1.4 release notes say released 2026-11-30 and link the amix-media release.

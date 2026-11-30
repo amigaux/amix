@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30 — 1.1.4 published lock (7eb1f132)
+
+amix-1.1.4-published.lock records 1.1.4 as served at pkg.amigaux.org/1.1 (catalog md5 17c5890b, lock sha256 47bb2d82), built at 2a4ea2ab on the 2026-11-29 tree: six new files, 182 kept; README gains the 1.1.4 section.
+
 ## 2026-11-30 — carried-1.1 on next keeps the 12 versions next moved past (093f5f75)
 
 carried-1.1 on next keeps the 12 published versions next has moved past (a4091, a4kt710, gayle, z3660eth, z3660scsi on both lines, kern30m -78, kern46m -68).
