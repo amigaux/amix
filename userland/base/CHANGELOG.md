@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30 — test-ntp no longer fails at second :55 (0c7d7c61)
+
+net/test-ntp.sh no longer fails when the host clock reads :55, where ntpsync's wait for the next minute before setclk is "sleep 5". It counts the boot waits before rdate, and a fake clock covers seconds :20, :00 and :55. Tests only, no package change.
+
 ## 2026-11-30 — amix-base 1.0-40: /etc/amigaux-release (22e27ad3, 9aee7249)
 
 /etc/amigaux-release names the installed release on one line ("amigaux 1.1.4"), written at package time from media/VERSION, with page amigaux-release(4). Not a conffile, so every release and point release brings a new amix-base revision. interfaces(4) names zzn0, the MNT ZZ9000's Ethernet. SOURCE_EPOCH is pinned to the build of record (md5 460dc011fb9d612a30b14b830ebca50a). An upgrade from 1.0-38 passes on k30 and k46 with the conffiles untouched; the other four base packages keep their published bytes.
