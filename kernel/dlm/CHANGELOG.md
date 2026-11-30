@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30 — C2-2 version 9: #kdesc, a kernel-space entry's description (bac08f8b)
+
+C2-2 version 9 (§1.3): an entry's description is a #kdesc <name> <text> line right after its #kpkg line, not a key, since #kpkg values are split at blanks and every apkg up to 0.3.17 skips other # lines inside the block. gen-catalog writes one for each module row; apkg 0.3.18 shows and searches it.
+
 ## 2026-11-30 — C2-2 version 9: #kdesc, a kernel-space entry's description (a53312b9)
 
 C2-2 version 9 (§1.3): an entry's description is a #kdesc <name> <text> line right after its #kpkg line, not a key, since #kpkg values are split at blanks and every apkg up to 0.3.17 skips other # lines inside the block. gen-catalog writes one for each module row; apkg 0.3.18 shows and searches it.
