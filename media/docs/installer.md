@@ -5347,8 +5347,10 @@ netinstall images' gate in `build-netinstall.sh`) demands the medium table byte 
 
 ## The network installation in two stages
 
-The netinstall medium boots a 6 MiB RAM disk (5.5 MiB until libcfix and ftpdfix joined the base packages
-the image carries, 5 MiB before the SSH server) and reads its packages over HTTP. A set beyond minimal
+The netinstall medium boots a RAM disk of 6.5 MiB on the 68040/68060 line and 6 MiB on the 68030 line
+(6 MiB on both until libsockfix joined the base packages the image carries, 5.5 MiB before libcfix and
+ftpdfix, 5 MiB before the SSH server) and reads its packages over HTTP. Its own network is the Z3660's
+ethernet or an X-Surf; the system it installs gets every driver of its kernel line, zz9knet among them. A set beyond minimal
 is installed in two stages:
 
 1. **From the RAM disk.** The interview offers the repository's sets (minimal, standard, full) as
