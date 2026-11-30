@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-30 — 1.1.4 media of record; notes final (061771e0)
+
+1.1.4 media of record from amix 2a4ea2ab: the install CD, netinstall CD, boot floppies, Z3660 boot disk and six ready images. The release notes are final and say what was tested, all in emulation: every medium, apkg updates from 1.1.1 and 1.1.3, CDE on both lines, ZZ9000.
+
+
 ## 2026-11-30 — 1.1.4 media of record; notes final (297a4cd8)
 
 1.1.4 media of record from amix 2a4ea2ab: the install CD, netinstall CD, boot floppies, Z3660 boot disk and six ready images, with zz9knet 1.1.0-1, libsockfix, amix-base 1.0-40, kbootset -48, apkg 0.3.18 and dropbear 2026.94-7. The notes are final and say what was tested, all in emulation: every medium, apkg updates from 1.1.1 and 1.1.3, CDE on both lines, ZZ9000.
