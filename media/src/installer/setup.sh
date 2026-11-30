@@ -1407,8 +1407,8 @@ kinfo_fast_mb()
 # swap_by_ram DISK_MB -- DEFSWAP and SWAPBOUND for a 1.1 install. The default grows with the memory: 64 MB
 # below 32 MB of it, 128 MB from 32 MB, never more than a quarter of the disk nor less than MINSWAP (30 on
 # the 68040/68060). SWAPBOUND is what one swap area this kernel takes at this memory (measured on the final
-# kernels; the RAM-disk miniroot's 68030 takes 128 MB at 16 MB): the dialog warns past it. Unknown memory
-# counts as 16 MB.
+# kernels; the RAM-disk miniroot's 68030 takes 128 MB at 16 MB, and at 8 MB its built-in 10 MB and 98 MB of the
+# slice): the dialog warns past it. Unknown memory counts as 16 MB.
 swap_by_ram()
 {
 	kinfo_fast_mb; _ram="$KINFO_MB"
@@ -1420,7 +1420,9 @@ swap_by_ram()
 			elif [ "$_ram" -ge 64 ]; then SWAPBOUND=1955
 			elif [ "$_ram" -ge 32 ]; then SWAPBOUND=948
 			else SWAPBOUND=445; fi ;;
-		*)	if [ "$_ram" -ge 32 ]; then SWAPBOUND=384; else SWAPBOUND=128; fi ;;
+		*)	if [ "$_ram" -ge 32 ]; then SWAPBOUND=384
+			elif [ "$_ram" -ge 16 ]; then SWAPBOUND=128
+			else SWAPBOUND=107; fi ;;
 	esac
 	_q=`expr "$1" / 4`
 	[ "$DEFSWAP" -le "$_q" ] || DEFSWAP="$_q"

@@ -115,6 +115,9 @@ The installer lays the 1.1 system down from packages; it writes only what no pac
   Without the key, 30 MiB on the 68030 line and the whole slice on the 68040/68060 line. The
   same list goes to /etc/rc.conf as `swap_add=` for the boot swap step.
   `swap -l` shows what is in use.
+  The interview's swap answer follows the memory: it warns past what one swap area of the kernel
+  takes at that memory, on the 68030 384 MB from 32 MB, 128 MB from 16 MB and 107 MB below (an
+  8 MB A3000 adds its built-in 10 MB and 98 MB of the slice), and offers that size instead.
 - **The CD probe.** The miniroot finds the install CD on the cards the running kernel
   registered: each card's units by one bounded `kbootset` inquiry (the units that answer as CD
   drives; the A3000's WD, which takes no inquiry, by mounting each unit once), else every unit
