@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30 — 1.1.4 notes marked released (7254b5be)
+
+The 1.1.4 release notes say released 2026-11-30 and link the amix-media release.
+
 ## 2026-11-30 — 1.1.4 media of record; notes final (061771e0)
 
 1.1.4 media of record from amix 2a4ea2ab: the install CD, netinstall CD, boot floppies, Z3660 boot disk and six ready images. The release notes are final and say what was tested, all in emulation: every medium, apkg updates from 1.1.1 and 1.1.3, CDE on both lines, ZZ9000.
