@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30 — carried-1.1 keeps the six files 1.1.4 replaces (da268a4d)
+
+carried-1.1 keeps APKG 0.3.15, amix-base 1.0-38 and dropbear 2026.94-6 (the build at tag 1.1.3) and kbootset 1.1.0.261128-47, zz9knet-k30/-k46 1.0.0-1 (the 2026-11-29 update at 86dd17fb), which 1.1.4 moves to the older block.
+
 ## 2026-11-29 — the lock of the 2026-11-29 package update (639807c8)
 
 amix-1.1-2026-11-29-published.lock (sha256 645176bd), the build at amix 86dd17fb on the served 1.1.3 tree (catalog 13364d8e), catalog md5 b58d588c: kbootset 1.1.0.261128-47, zz9knet-k30/-k46 1.0.0-1 and libsockfix 1.0-1, with no release number and no tag; WHAT'S-NEW lists zz9knet (emulation only) and libsockfix (0a740097).
