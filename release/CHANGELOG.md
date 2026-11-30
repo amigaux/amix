@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30 — carried-1.1 on next keeps the 12 versions next moved past (093f5f75)
+
+carried-1.1 on next keeps the 12 published versions next has moved past (a4091, a4kt710, gayle, z3660eth, z3660scsi on both lines, kern30m -78, kern46m -68).
+
 ## 2026-11-30 — carried-1.1 keeps the six files 1.1.4 replaces (da268a4d)
 
 carried-1.1 keeps APKG 0.3.15, amix-base 1.0-38 and dropbear 2026.94-6 (the build at tag 1.1.3) and kbootset 1.1.0.261128-47, zz9knet-k30/-k46 1.0.0-1 (the 2026-11-29 update at 86dd17fb), which 1.1.4 moves to the older block.

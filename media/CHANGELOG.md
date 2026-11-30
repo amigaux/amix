@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30 — 1.1.4: the netinstall RAM disks remade, release notes, the 8 MB swap ceiling (c430623a..511fb271)
+
+The netinstall RAM disks are remade from the 1.1.4 build of record and pinned as media-ramdisk-1.1.4/ni-k46-1.1.4.img (3da6059b, 6656 KiB, built with --fp-patch) and ni-k30-1.1.4.img (e9a2f8ac, 6144 KiB); the k46 disk grew to 6.5 MiB for libsockfix, and build-netinstall's recipe says so and takes the full stage. They carry amix-base 1.0-40, kbootset -48, apkg 0.3.18, dropbear 2026.94-7 and libsockfix; both network-install rows pass 10 of 10, and the installed systems show "amigaux 1.1.4" and zz9knet 1.1.0-1. The installer's own network is still zen0 or an X-Surf; the installed system gets zz9knet. Installer: on a 68030 with under 16 MB of memory the swap question warns past 107 MB (setup.sh, install.sh, self-test cases). Release notes for 1.1.4: zz9knet 1.1.0-1 with both firmware lines and the credit to pete02a, kbootset -48 and its netstat fix, apkg 0.3.18, dropbear 2026.94-7 (the new PATH from the next start of the machine), the swap bullet, and known issues for the CDE File Manager and for netstat after moving a disk.
+
 ## 2026-11-29 — 1.1.4 in preparation on the release line: VERSION, libsockfix on every install, release notes (a84882ed..bc3d0ef0)
 
 The same changes as next's c29f76c3..f4ea043f. VERSION is 1.1.4. libsockfix is among the base packages, after libcfix, so the CD, the netinstall and the images lay it at install (shown on trial netinstalls of both lines). docs/releases/1.1.4.md replaces the ZZ9000 draft and is marked in preparation; it carries the apkg 0.3.17 line. The netinstall RAM disks are not remade yet.

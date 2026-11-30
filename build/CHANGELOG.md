@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30 — the carried lists are checked before a build (ab93be68, a0f03ff4)
+
+check-packages refuses a published package file the recipes no longer build when release/carried-<rel> lacks its line with the published sha256 (pkgmeta carried: the published locks' release lines against package.sh, the kernel pin.sh files and pkgtools' APKG/APKGENG versions; reads files only, about 0.2 s), and a carried line for a file still built or never published; each missing line is printed in full. mklock names every carried-list problem in one run, then fails with the count. A version bump of a published package now fails at its own commit, not at the lock step of a full make dist.
+
 ## 2026-11-28 — catalogs names every kernel-space package (91979638)
 
 make dist's catalogs step fails when a kernel-space row (#kpkg) has no line in kernel/conf/names.conf, naming the package and the line to add, and leaves no kernel-space catalog; before, such a package was listed by its bare instance (zz9knet30, not zz9knet-k30). BUILDING.md's catalogs row says so. test-dist 137/137.
