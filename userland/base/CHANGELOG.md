@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30 — amix-base 1.0-40: /etc/amigaux-release (22e27ad3, 9aee7249)
+
+/etc/amigaux-release names the installed release on one line ("amigaux 1.1.4"), written at package time from media/VERSION, with page amigaux-release(4). Not a conffile, so every release and point release brings a new amix-base revision. interfaces(4) names zzn0, the MNT ZZ9000's Ethernet. SOURCE_EPOCH is pinned to the build of record (md5 460dc011fb9d612a30b14b830ebca50a). An upgrade from 1.0-38 passes on k30 and k46 with the conffiles untouched; the other four base packages keep their published bytes.
+
 ## 2026-11-27 — five published base packages pin SOURCE_EPOCH (1e57613e)
 
 amix-base 1.0-38, amixrt 1.0-5, cxxrt 1.0-1, dhcp-client 1.0-10 and syslog 1.0-2 pin SOURCE_EPOCH to their published builds (bytes unchanged, proven by rebuild against the 1.1 catalog), so a later docs commit leaves their bytes unchanged.
