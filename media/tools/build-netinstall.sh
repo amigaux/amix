@@ -15,11 +15,13 @@
 #   2. this tool, --boot-mods DIR: each line's boot- and demand-class module objects at DIR/<line>/<name>
 #        -- every `module NAME boot` record of the line's generation, the exact bytes: z3660eth, xsurf
 #        and, since catalog b1f564f4, the kernel package's ufs on k30 (s5 is the root)
-#   3. tools/build-ramdisk-miniroot.sh --line k46|k30 --kb 6144 [--fp-patch] --net
-#        (6 MiB: the first stage installs the base packages from the image, dropbear among them;
-#        k46 is the tight one against build-ramdisk-miniroot's 20 % room gate: 16 % free at 5 MiB, and
-#        19.9 % at 5888 KiB once libcfix, ftpdfix and a larger amix-base and dhcp-client joined them)
-#        --install STAGE --apkg-http work/l11/apkg/apkg-http --kbootset work/l11/dlm/build/box/kbootset
+#   3. tools/build-ramdisk-miniroot.sh --line k46 --kb 6656 --fp-patch | --line k30 --kb 6144, --net
+#        (the first stage installs the base packages from the image, dropbear among them; k46 is the
+#        tight one against build-ramdisk-miniroot's 20 % room gate: 16 % free at 5 MiB, 19.9 % at
+#        5888 KiB once libcfix, ftpdfix and a larger amix-base and dhcp-client joined them, and
+#        18.5 % at 6 MiB once libsockfix did, so 6.5 MiB: 24.8 %; k30 has 23.0 % at 6 MiB)
+#        --install STAGE (step 1's full stage: the tool reads its order.full)
+#        --apkg-http work/l11/apkg/apkg-http --kbootset work/l11/dlm/build/box/kbootset
 #        --mod NAME=DIR/<line>/NAME (each)   (the universal interview reads the cards with it)
 #        ...   (one image per line)
 #   4. this tool, with the two images
