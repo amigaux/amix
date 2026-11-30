@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30 — the netinstall RAM disks of 1.1.4 with the 8 MB swap step on the release line (742ea8a4)
+
+The netinstall RAM disks are remade from the release line once it carried the installer's swap step and memory count, so every 1.1.4 medium has the same installer: ni-k46-1.1.4.img d219344b (6656 KiB), ni-k30-1.1.4.img 468efb73 (6144 KiB), same names, the first remake's pins replaced (nothing was uploaded under them). Network-install rows pass 10 of 10 on k46 and on k30 at 64, 32 and 16 MB; the installer's log shows 16 MB with a 128 MB ceiling and 32 MB with 384 MB.
+
 ## 2026-11-30 — the netinstall RAM disks of 1.1.4 with the 8 MB swap step (10f8d719)
 
 The netinstall RAM disks are remade from the release line once it carried the installer's swap step and memory count, so every 1.1.4 medium has the same installer: ni-k46-1.1.4.img d219344b (6656 KiB), ni-k30-1.1.4.img 468efb73 (6144 KiB), same names, the first remake's pins replaced (nothing was uploaded under them). Network-install rows pass 10 of 10 on k46 and on k30 at 64, 32 and 16 MB; the installer's log shows 16 MB with a 128 MB ceiling and 32 MB with 384 MB.
