@@ -2235,9 +2235,10 @@ python3 "$GEN" "$S26/stg" >"$WORK/t26.out" 2>"$WORK/t26.err"
 check "gen-catalog takes a staging root with a module package (rc 0, nothing skipped)" \
     bash -c "[ $? -eq 0 ] && ! grep -q SKIP '$WORK/t26.err'"
 ML="#kpkg z3660eth-k46 1.0.0-1 role=module line=k46 kabi=k46.1.0 pin=$MPIN size=$(wc -c < "$M26" | tr -d ' ') sha256=$(sha256sum "$M26" | cut -c1-64) file=base/zeth46-1.0.0-1.pkg pkginst=zeth46"
-check "the block is exactly the module's C2-2 row (name from names.conf, version from pkginfo)" \
+check "the block is exactly the module's C2-2 row and its #kdesc line (C2-2 v9; NAME, no APKG_DESC)" \
     test "$(sed -n '/^#ext kpkg 1$/,/^#end kpkg$/p' "$S26/stg/catalog")" = "#ext kpkg 1
 $ML
+#kdesc z3660eth-k46 z3660eth-k46 test module
 #end kpkg"
 check "no depend= key on the row, though the object and deps.conf name dependencies" \
     bash -c "! grep '^#kpkg z3660eth-k46 ' '$S26/stg/catalog' | grep -q 'depend'"
@@ -2352,6 +2353,35 @@ t26bad "a /dev/dsk/ram0 b entry in a kernel package is refused" "not pure files.
     "DIR /stand" "DIR /stand/k46" "FILE /stand/k46/unix u" "FILE /stand/k46/kabi k" \
     "DIR /dev" "DIR /dev/dsk" "BDEV /dev/dsk/ram0 20 0"
 
+# a module's #kdesc line (C2-2 v9 section 1.3): the text an ordinary row's
+# description would carry -- descs.conf, else APKG_DESC, else NAME -- right
+# after its #kpkg line; the #kpkg line is as before; a kernel row gets none
+t26kd() {   # t26kd <dir> <directives...>: a staging of one module (zbad46)
+    rm -rf "${1:?}"; mkdir -p "$1"; local d=$1; shift
+    printf '%s\n' "COPY /etc/conf/mod.d/zbad $S26/src/good.o" "$@" | python3 "$MKDS" "$d/zbad46-1.0.pkg" zbad46 1.0
+}
+t26kd "$S26/kd1" "PKGINFO APKG_DESC=Zbad  ethernet|driver module, k46 line"
+python3 "$GEN" "$S26/kd1" >/dev/null 2>"$WORK/t26kd.err"
+check "#kdesc carries APKG_DESC over NAME, cleaned as a description field is" \
+    bash -c "[ $? -eq 0 ] && grep -A1 '^#kpkg zbad46 1.0 role=module ' '$S26/kd1/catalog' | tail -1 | grep -qx '#kdesc zbad46 Zbad ethernet/driver module, k46 line'"
+check "  ... and the #kpkg line holds no description" \
+    bash -c "! grep '^#kpkg zbad46 ' '$S26/kd1/catalog' | grep -qi 'ethernet'"
+printf 'zbad46: Overridden in descs.conf\n' > "$S26/kd1/descs.conf"
+python3 "$GEN" "$S26/kd1" >/dev/null 2>&1
+check "descs.conf (by pkginst) wins over APKG_DESC on #kdesc" \
+    grep -qx '#kdesc zbad46 Overridden in descs.conf' "$S26/kd1/catalog"
+printf 'zbad46: a | in it\n' > "$S26/kd1/descs.conf"; rm -f "${S26:?}/kd1/catalog"
+python3 "$GEN" "$S26/kd1" >/dev/null 2>"$WORK/t26kd.err"
+check "a descs.conf text with '|' is refused for a module too (SKIP)" \
+    grep -qF "SKIP zbad46-1.0.pkg: descs.conf: description for zbad46 contains '|'" "$WORK/t26kd.err"
+check "  ... and no catalog is written" test ! -e "$S26/kd1/catalog"
+t26kd "$S26/kd2" "PKGINFO APKG_DESC=$(printf 'x%.0s' $(seq 1 2040))"
+python3 "$GEN" "$S26/kd2" >/dev/null 2>"$WORK/t26kd.err"
+check "a #kdesc line over the 2046-byte bound: FATAL, no catalog written (Gate 8)" \
+    bash -c "[ $? -eq 2 ] && grep -q 'FATAL zbad46-1.0.pkg: #kdesc line is' '$WORK/t26kd.err' && [ ! -e '$S26/kd2/catalog' ]"
+check "a kernel and a loader row get no #kdesc line (T25's staging)" \
+    bash -c "grep -q '^#kpkg kernel-kd060a ' '$S25/stg/catalog' && ! grep -q '^#kdesc' '$S25/stg/catalog'"
+
 # the round trip through the client: update counts it, info shows the
 # .moddata's kabi and pin, download verifies its sha256
 if [ -x "$APKG25" ]; then
@@ -2365,6 +2395,8 @@ if [ -x "$APKG25" ]; then
     OUT26=$(A26 info z3660eth-k46 2>&1)
     check "apkg info z3660eth-k46: a module, kabi and pin from .moddata, not refused" \
         bash -c "echo \"\$0\" | grep -qx 'Kernel-space: module, line k46' && echo \"\$0\" | grep -qx 'Kabi:        k46.1.0' && echo \"\$0\" | grep -qx 'Pin:         $MPIN' && ! echo \"\$0\" | grep -q '^Refused'" "$OUT26"
+    check "apkg info z3660eth-k46: the description is the #kdesc text" \
+        bash -c "echo \"\$0\" | grep -qx 'Description: z3660eth-k46 test module'" "$OUT26"
     A26 download z3660eth-k46 >/dev/null 2>&1
     check "apkg download verifies the module datastream by sha256 (rc 0)" test $? -eq 0
 else
@@ -3109,6 +3141,50 @@ raise SystemExit(0 if v(b + '62.1', b + '62') == 1 and v(b + '62', b + '62.1') =
     ar34 "$S34/outb/1.1" --previous "$S34/flrc/1.1" >"$WORK/t34.b" 2>&1
     check "a published kernel line with kbootset= the build leaves out: kept" \
         bash -c "test $? -eq 0 && grep '^#kpkg kmod-k46 1.0 ' '$S34/outb/1.1/catalog' | grep -q ' kbootset=1.1.0.261114-45 '"
+    cp "$S34/ks.cat" "$S34/ks/catalog"; cp "$S34/ks.md5" "$S34/ks/catalog.md5"
+    # a module's #kdesc line (C2-2 v9): it goes with its #kpkg line, and a
+    # published module line without one takes the build's
+    kd34() {    # kd34 <#kdesc line(s) after the kmod-k46 line, printf form>
+        awk -v a="$1" '{ print } /^#kpkg kmod-k46 / { printf a }' "$S34/ks.cat" > "$S34/ks/catalog"; kmd5
+    }
+    kd34 '#kdesc kmod-k46 Quux ethernet module, k46 line\n'
+    ar34 "$S34/outk1/1.1" --previous "$S34/out3/1.1" >"$WORK/t34.k1" 2>&1
+    CK1="$S34/outk1/1.1/catalog"
+    check "a published module line without #kdesc: this build's follows it, and said" \
+        bash -c "test $? -eq 0 && grep -A1 '^#kpkg kmod-k46 1.0 ' '$CK1' | tail -1 | grep -qx '#kdesc kmod-k46 Quux ethernet module, k46 line' && grep -q 'kmod-k46 1.0 (kspace): the published line has no #kdesc line; this build.s is carried' '$WORK/t34.k1'"
+    check "  ... no 'differs' note, the #kpkg line and every other line as published" \
+        bash -c "! grep -q 'differs from the published row' '$WORK/t34.k1' && diff <(grep -v '^#kdesc ' '$CK1') '$S34/out3/1.1/catalog' >/dev/null"
+    check "  ... apkg reads the tree with the same counts" \
+        grep -q "apkg reads the tree: catalog updated: 6 packages, 1 kernel-space" "$WORK/t34.k1"
+    ar34 "$S34/outk2/1.1" --previous "$S34/outk1/1.1" >"$WORK/t34.k2" 2>&1
+    check "  ... the next assembly over that tree: the same catalog, nothing carried" \
+        bash -c "test $? -eq 0 && cmp -s '$CK1' '$S34/outk2/1.1/catalog' && ! grep -q 'no #kdesc line' '$WORK/t34.k2'"
+    kd34 '#kdesc kmod-k46 Another text\n'
+    ar34 "$S34/outk3/1.1" --previous "$S34/outk1/1.1" >"$WORK/t34.k3" 2>&1
+    check "a published #kdesc that the build words otherwise: kept, and noted as a difference" \
+        bash -c "test $? -eq 0 && cmp -s '$CK1' '$S34/outk3/1.1/catalog' && grep -q 'kmod-k46 1.0 (kspace) differs from the published row in: the #kdesc line' '$WORK/t34.k3'"
+    rm -rf "${S34:?}/ks2"; mkdir -p "$S34/ks2/pkgs"; toy34 kmod46 2.0 "$S34/ks2/pkgs/kmod46-2.0.pkg"
+    cp "$S34/ks/pkgs/ktool-1.0.pkg" "$S34/ks2/pkgs/"
+    {   grep -v '^#kpkg \|^#kdesc ' "$S34/ks.cat" | grep -v '^#end kpkg$'
+        echo "#kpkg kmod-k46 2.0 role=module line=k46 kabi=k46.1.0 pin=gcc-x size=$(wc -c < "$S34/ks2/pkgs/kmod46-2.0.pkg") sha256=$(sha256sum < "$S34/ks2/pkgs/kmod46-2.0.pkg" | cut -c1-64) file=kmod46-2.0.pkg pkginst=kmod46"
+        echo "#kdesc kmod-k46 Quux ethernet module 2.0, k46 line"
+        echo "#end kpkg"; } > "$S34/ks2/catalog"
+    printf '%s  catalog\n' "$(md5sum < "$S34/ks2/catalog" | cut -c1-32)" > "$S34/ks2/catalog.md5"
+    ar34 "$S34/outk4/1.1" --previous "$S34/outk1/1.1" --kspace "$S34/ks2" >"$WORK/t34.k4" 2>&1
+    CK4="$S34/outk4/1.1/catalog"
+    check "a newer module: live 2.0 with its #kdesc, the older line followed by its own" \
+        bash -c "test $? -eq 0 && grep -A1 '^#kpkg kmod-k46 2.0 ' '$CK4' | tail -1 | grep -qx '#kdesc kmod-k46 Quux ethernet module 2.0, k46 line' && grep -A1 '^#old #kpkg kmod-k46 1.0 ' '$CK4' | tail -1 | grep -qx '#old #kdesc kmod-k46 Quux ethernet module, k46 line'"
+    ar34 "$S34/outk5/1.1" --previous "$S34/outk4/1.1" --kspace "$S34/ks2" >/dev/null 2>&1
+    check "  ... and an assembly over that tree reads the #old #kdesc line back: same catalog" \
+        bash -c "test $? -eq 0 && cmp -s '$CK4' '$S34/outk5/1.1/catalog'"
+    kd34 '#kdesc ktool Not a kernel-space line\n'
+    t34no 1 "a #kdesc naming another entry: refused" "#kdesc does not follow its own #kpkg line"
+    kd34 '#kdesc kmod-k46 One\n#kdesc kmod-k46 Two\n'
+    t34no 1 "a second #kdesc for a module: refused" "#kdesc does not follow its own #kpkg line"
+    kd34 '#kdesc kmod-k46\n'
+    t34no 1 "a #kdesc without a text: refused" "a #kdesc line without a text"
+    { sed -n '1,/^#ext kpkg 1$/p' "$S34/ks.cat"; echo "#kdesc kmod-k46 Before its line"; sed -n '/^#ext kpkg 1$/,$p' "$S34/ks.cat" | sed 1d; } > "$S34/ks/catalog"; kmd5
+    t34no 1 "a #kdesc before its #kpkg line: refused" "#kdesc does not follow its own #kpkg line"
     cp "$S34/ks.cat" "$S34/ks/catalog"; cp "$S34/ks.md5" "$S34/ks/catalog.md5"
     toy34 zlibt 1.0 "$S34/ul2/pkgs/zlibt-1.0.pkg" "other bytes"; rm -f "${S34:?}/ul2/pkgs/deps.conf"; cp "$HERE/../deps.conf" "$S34/ul2/pkgs/"
     python3 "$GEN" --packages-conf none -o "$S34/ul2" "$S34/ul2/pkgs" >/dev/null 2>&1

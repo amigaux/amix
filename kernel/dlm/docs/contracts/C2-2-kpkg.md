@@ -1,6 +1,6 @@
-# C2-2 — kernel-space catalog entries and apkg's install record, version 8
+# C2-2 — kernel-space catalog entries and apkg's install record, version 9
 
-- **Status:** agreed 2026-10-25; version 2 (2026-10-26): the optional `pkginst=` and `offset=` keys (§1); version 3 (2026-10-26): the keys required per role, and the loader's (§1.1); version 4 (2026-10-26): the record is named by the pkginst (§2); version 5 (2026-10-26): one kernel package per line, and how an install replaces the other (§2.1); version 6 (2026-11-01): `kbootset=`, the oldest kbootset a kernel can be composed with (§1.2); version 7 (2026-11-15): `kbootset=` on a module row too, and apkg acts on it at install as at upgrade (§1.1, §1.2); corrected the same day to what gen-catalog implements: a major of 1.1 asks for no floor; version 8 (2026-11-17): the module-floor base, at or below which a module row carries no `kbootset=` (§1.2). Other repositories build against this text; a change from here is a contract change with a version bump.
+- **Status:** agreed 2026-10-25; version 2 (2026-10-26): the optional `pkginst=` and `offset=` keys (§1); version 3 (2026-10-26): the keys required per role, and the loader's (§1.1); version 4 (2026-10-26): the record is named by the pkginst (§2); version 5 (2026-10-26): one kernel package per line, and how an install replaces the other (§2.1); version 6 (2026-11-01): `kbootset=`, the oldest kbootset a kernel can be composed with (§1.2); version 7 (2026-11-15): `kbootset=` on a module row too, and apkg acts on it at install as at upgrade (§1.1, §1.2); corrected the same day to what gen-catalog implements: a major of 1.1 asks for no floor; version 8 (2026-11-17): the module-floor base, at or below which a module row carries no `kbootset=` (§1.2); version 9 (2026-11-30): `#kdesc`, an entry's description on a line of its own (§1.3). Other repositories build against this text; a change from here is a contract change with a version bump.
 - **Implements:** `docs/spec/60-signing-and-publishing.md` §3–§4 (as changed for 1.1: SHA-256, no signature, the hook), `40-generations-and-composer.md` §3.1 gate 1 and §6
 - **Written by:** amix-packagemanager (`gen-catalog.py` writes the block; apkg 0.3 writes the records)
 - **Read by:** apkg 0.3, `kbootset` gate 1, the installer
@@ -15,6 +15,7 @@ whole.
 #ext kpkg 1
 #kpkg <name> <version> role=<kernel|module> line=<k30|k46> kabi=<tag> pin=<compiler pin> size=<bytes> sha256=<64 hex> file=<datastream>
 #kpkg <name> <version> role=loader line=any loader=<n> size=<bytes> sha256=<64 hex> file=<datastream>
+#kdesc <name> <text>
 #ksig <key-id> <file>
 #end kpkg
 ```
@@ -200,6 +201,43 @@ refused (§1.1). Without the key the package sets no floor.
   #kpkg xsurf-k46 1.0.0-4 role=module line=k46 ... file=...
   ```
 
+### 1.3 The description line (version 9)
+
+An entry's description is a line of its own, right after its `#kpkg`
+line:
+
+```
+#kpkg zz9knet-k46 1.0.0-1 role=module line=k46 ... file=...
+#kdesc zz9knet-k46 MNT ZZ9000 ethernet (zzn0, STREAMS/DLPI) as a boot-class kernel module ...
+```
+
+- **The text** runs from after the name to the end of the line, blanks
+  around it trimmed. It is what an ordinary entry's description field
+  would carry for the same package: the catalog's override
+  (`descs.conf`), else pkginfo `APKG_DESC`, else `NAME`. It may change
+  without new package bytes, as an ordinary description may.
+- **Why a line, not a key:** values on a `#kpkg` line are split at blanks,
+  and a word without `=` refuses the entry, so a text in a key would make
+  every apkg up to 0.3.17 refuse the entry. Those versions skip any other
+  `#` line inside the block, so they read a catalog with `#kdesc` lines
+  as they read it without.
+- **Who writes it:** `gen-catalog.py` writes one for each `module` row.
+  A `kernel` or `loader` row may carry one by the same rule; none does
+  yet.
+- **apkg** (0.3.18 on): `info`, `list` and `search` show and match the
+  text in place of the description made up from the row ("kernel-space
+  module, line k46, kabi k46.1.2"), which stays for an entry without
+  one. The line is text to show: one that names no entry read before
+  it, a second one for an entry, or one without a text is skipped,
+  never a refusal of the entry or the catalog.
+- **A published row** keeps its bytes and its `#kpkg` line. When it was
+  published without a `#kdesc` line, the next release tree carries the
+  one its build writes; a published `#kdesc` line stays as published. A
+  row that moves to the release tree's block of older versions takes
+  its `#kdesc` line with it.
+- Nothing on the box but apkg reads it: `kbootset` reads the install
+  record (§2), and the installer reads `#kpkg` lines only.
+
 ## 2. The install record `/var/apkg/kpkg/<pkginst>`
 
 apkg 0.3 writes it once the package is installed.
@@ -308,3 +346,7 @@ A package of the same pkginst is an upgrade, as before. apkg 0.3.1
   the same bytes, as the `kbootset.conf` lines of version 7 add one: apkg
   acts on the row's version and verifies the same `sha256=` and `size=`,
   and nothing on the box reads `APKG_KBOOTSET`.
+- Version 9 (2026-11-30): the description is a line of its own, not a
+  key, so that the apkg on every released system reads the catalog as
+  before; the text follows the ordinary entries' rule, so a module
+  package states its description once, in its pkginfo.
