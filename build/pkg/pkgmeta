@@ -40,6 +40,18 @@ Commands:
                             (otherwise in the ROOTs' order); with --for, only
                             those packages and what they need; refused on a
                             name that is no package, or on a cycle
+  carried ROOT... --release DIR --kernel DIR --apkg FILE
+                            the carried lists: every package file of a
+                            DIR/amix-*-published.lock's pkg release/<rel>
+                            lines (but stock/) that the recipes no longer
+                            build (the ROOTs' package.sh, both variants; the
+                            pin.sh files under the --kernel DIR; the
+                            VER_APKG and VER_ENG of --apkg, pkgtools'
+                            build-packages.sh) needs a DIR/carried-<rel> line
+                            with the published sha256, and a carried line
+                            must be such a file; each missing line is
+                            printed in full. Reads files only: no build, no
+                            git history
   epochs ROOT... --release DIR [--lock FILE]...
                             the published versions' epochs: a recipe whose
                             NAME and VERSION-PKGREV (either variant) is
@@ -70,6 +82,7 @@ Exit status: 0 good, 1 refused (each reason on stderr), 2 usage error.
 import argparse
 import hashlib
 import os
+import glob
 import re
 import subprocess
 import sys
@@ -1234,6 +1247,172 @@ def published_files(release, locks=()):
     return found
 
 
+# a literal assignment of a shell file: NAME=value, NAME="value", NAME='value'
+ASSIGN_RE = re.compile(r"""^([A-Z][A-Z0-9_]*)=(?:"([^"$`\\]*)"|'([^']*)'|([^\s"'$`\;#]*))(?=\s|;|#|$)""")
+
+
+def shell_values(path):
+    """{name: value} of PATH's literal assignments, the last of each; read as
+    text, never run.  An assignment that expands anything is left out."""
+    values = {}
+    with open(path, errors="replace") as fp:
+        for line in fp:
+            m = ASSIGN_RE.match(line)
+            if m:
+                values[m.group(1)] = next(g for g in m.groups()[1:] if g is not None)
+    return values
+
+
+def kspace_builds(kernel):
+    """([(instance, test, what it builds, pin.sh)], problems): the version each
+    kernel-space recipe builds, from its pin.sh.  TEST takes a version and
+    says whether it is the one built."""
+    builds, problems = [], []
+    pins = sorted(set(glob.glob(os.path.join(kernel, "*", "pkg", "pin.sh")) +
+                      glob.glob(os.path.join(kernel, "*", "pkg", "*", "pin.sh")) +
+                      glob.glob(os.path.join(kernel, "*", "*", "pkg", "pin.sh")) +
+                      glob.glob(os.path.join(kernel, "*", "*", "pkg", "*", "pin.sh"))))
+    for pin in pins:
+        v = shell_values(pin)
+        got = []
+        if v.get("KM_SHORT") and (v.get("KM_PKG_VERSION") or v.get("KM_VERSION")):
+            ver = v.get("KM_PKG_VERSION") or v["KM_VERSION"]
+            got = [(v["KM_SHORT"] + d, ver) for d in ("30", "46")]
+        elif v.get("DK_DATE") and v.get("DK_REV") and v.get("DK_DLM_COMMIT"):
+            # dlmkit<line>-<kabi>.<date>-<rev>.<commit>: the kabi is the kit's
+            tail = ".%s-%s.%s" % (v["DK_DATE"], v["DK_REV"], v["DK_DLM_COMMIT"])
+            got = [("dlmkit" + d, "*" + tail) for d in ("30", "46")]
+        else:
+            for pkg, ver in (("K30M_PKG", "K30M_VERSION"), ("K46M_PKG", "K46M_VERSION"),
+                             ("LDR_PKG", "LDR_PKG_VERSION")):
+                if v.get(pkg) and v.get(ver):
+                    got.append((v[pkg], v[ver]))
+            if not got and v.get("KB_VERSION"):
+                got = [("kbootset", v["KB_VERSION"])]
+            if not got and v.get("MT_VERSION"):
+                got = [("modtools", v["MT_VERSION"])]
+        if not got:
+            problems.append("%s: cannot tell which package and version it builds (no "
+                            "KM_SHORT and KM_VERSION, nor another known pair)" % pin)
+        for inst, ver in got:
+            if ver.startswith("*"):
+                test = (lambda t: lambda x: x.endswith(t))(ver[1:])
+                what = "%s-<kabi>%s" % (inst, ver[1:])
+            else:
+                test = (lambda t: lambda x: x == t)(ver)
+                what = "%s-%s" % (inst, ver)
+            builds.append((inst, test, what, pin))
+    return builds, problems
+
+
+def published_locks(release):
+    """[(lock, amix commit, {rel: {file: sha256}}, {file built})] of
+    RELEASE's *-published.lock files: what each published tree held, and the
+    package files that lock's own run built (pkg kspace/userland/apkg)."""
+    out = []
+    for f in sorted(os.listdir(release)):
+        if not re.match(r"^amix-.*-published\.lock$", f):
+            continue
+        commit, files, made = "", {}, set()
+        with open(os.path.join(release, f), errors="replace") as fp:
+            for line in fp:
+                w = line.split()
+                if len(w) >= 2 and w[0] == "amix":
+                    commit = w[1]
+                elif len(w) >= 5 and w[0] == "pkg" and w[1].startswith("release/"):
+                    files.setdefault(w[1][len("release/"):], {})[w[2]] = w[4]
+                elif len(w) >= 3 and w[0] == "pkg" and w[1] in ("kspace", "userland", "apkg"):
+                    made.add(w[2])
+        out.append((f, commit, files, made))
+    return out
+
+
+def carried_problems(loaded, kernel, apkg_script, release):
+    """(problems, count): every package file a published tree holds that the
+    recipes no longer build must have a carried-<rel> line with the published
+    sha256; a carried line must name a published file the recipes no longer
+    build.  Stock packages (stock/) are not built and are passed over."""
+    locks = published_locks(release)
+    if not locks:
+        raise Refused("carried: %s holds no amix-*-published.lock: nothing to check "
+                      "against" % release)
+    built = set()
+    for r, m in loaded:
+        for variant in VARIANTS if has_shared(r) else ("static",):
+            vv = variant_view(r, m, variant)
+            built.add("%s-%s.pkg" % (vv["PKG"], pkgversion(vv)))
+    av = shell_values(apkg_script)
+    for name, key in (("APKG", "VER_APKG"), ("APKGENG", "VER_ENG")):
+        if not av.get(key):
+            raise Refused("carried: %s sets no %s: cannot tell which %s it builds"
+                          % (apkg_script, key, name))
+        built.add("base/%s-%s.pkg" % (name, av[key]))
+    kbuilds, problems = kspace_builds(kernel)
+    by_inst = {}
+    for inst, test, what, pin in kbuilds:
+        by_inst.setdefault(inst, []).append((test, what))
+
+    def builds(f):
+        if f in built:
+            return True
+        if "/" in f or "-" not in f or not f.endswith(".pkg"):
+            return False
+        inst, ver = f[:-4].split("-", 1)
+        return any(test(ver) for test, _ in by_inst.get(inst, []))
+
+    count = 0
+    for rel in sorted(set(r for _, _, files, _ in locks for r in files)):
+        published, first, made_at = {}, {}, {}
+        # trees only grow: the smallest that holds a file is the first that
+        # published it, and the smallest whose run built it names the commit
+        # that builds it
+        for lock, commit, files, made in sorted(locks, key=lambda l: len(l[2].get(rel, {}))):
+            for f, sha in files.get(rel, {}).items():
+                if f.startswith("stock/"):
+                    continue
+                if f in published and published[f] != sha:
+                    problems.append("%s: %s and %s publish it with other bytes (sha256 %s, "
+                                    "%s); a published version never changes"
+                                    % (f, first[f][0], lock, published[f][:12], sha[:12]))
+                published.setdefault(f, sha)
+                first.setdefault(f, (lock, commit))
+                if os.path.basename(f) in made:
+                    made_at.setdefault(f, commit)
+        carried, path = {}, os.path.join(release, "carried-" + rel)
+        if os.path.isfile(path):
+            with open(path, errors="replace") as fp:
+                for line in fp:
+                    w = line.split()
+                    if w and not line.startswith("#"):
+                        carried[w[0]] = w[1] if len(w) > 1 else ""
+        for f in sorted(published):
+            if builds(f):
+                continue
+            count += 1
+            if f in made_at:
+                line = "`%s %s %s`" % (f, published[f], made_at[f])
+                at = "the commit of the first published lock whose run built it"
+            else:
+                line = "`%s %s <commit>`" % (f, published[f])
+                at = "no published lock's run built it: name the commit whose make dist rebuilds it"
+            if f not in carried:
+                problems.append("%s: published (%s), the recipes no longer build it, and "
+                                "release/carried-%s has no line for it; add %s (%s)"
+                                % (f, first[f][0], rel, line, at))
+            elif carried[f] != published[f]:
+                problems.append("%s: release/carried-%s gives sha256 %s, and %s published "
+                                "%s; the line should be %s" % (f, rel, carried[f][:12],
+                                                               first[f][0], published[f][:12], line))
+        for f in sorted(set(carried) - set(published)):
+            problems.append("%s: release/carried-%s names it, and no published lock holds "
+                            "it" % (f, rel))
+        for f in sorted(set(carried) & set(published)):
+            if builds(f):
+                problems.append("%s: release/carried-%s names it, and the recipes still "
+                                "build it" % (f, rel))
+    return problems, count
+
+
 def git_out(where, *args):
     p = subprocess.run(["git", "-C", where] + list(args), stdout=subprocess.PIPE,
                        stderr=subprocess.PIPE, universal_newlines=True)
@@ -1331,6 +1510,11 @@ def main(argv):
     p.add_argument("roots", nargs="+")
     p.add_argument("--for", dest="names", action="append")
     p.add_argument("--variant", choices=VARIANTS, default="shared")
+    p = sub.add_parser("carried")
+    p.add_argument("roots", nargs="+")
+    p.add_argument("--release", required=True)
+    p.add_argument("--kernel", required=True)
+    p.add_argument("--apkg", required=True)
     p = sub.add_parser("epochs")
     p.add_argument("roots", nargs="+")
     p.add_argument("--release", required=True)
@@ -1417,6 +1601,12 @@ def main(argv):
         else:
             with open(out, "w") as fp:
                 fp.write(text)
+    elif a.cmd == "carried":
+        bad, count = carried_problems(load_roots(a.roots), a.kernel, a.apkg, a.release)
+        if bad:
+            raise Refused("\n".join(bad))
+        print("pkgmeta: %d published version(s) the recipes no longer build, each in "
+              "its carried-* list with the published sha256" % count)
     elif a.cmd == "epochs":
         published = published_files(a.release, a.locks)
         loaded = load_roots(a.roots)

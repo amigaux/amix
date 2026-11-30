@@ -8,6 +8,7 @@
 # one fault per check in a temporary tree and expects a refusal, next to a
 # clean control. Prints "N/N passed"; exits non-zero on any failure.
 
+import hashlib
 import os
 import re
 import shutil
@@ -897,6 +898,104 @@ try:
         del os.environ["CHECK_PACKAGES_RELEASE"]
     check("check-packages: CHECK_PACKAGES_RELEASE checks the published epochs",
           rc == 1 and "shv-1.0-1.s.pkg is published" in out, out)
+
+    # --- carried: a published version the recipes no longer build is carried -----------
+    ca = os.path.join(tmp, "carried")
+    croot, crel = os.path.join(ca, "userland", "packages"), os.path.join(ca, "release")
+    ckern, capkg = os.path.join(ca, "kernel"), os.path.join(ca, "build-packages.sh")
+    recipe(croot, "pubd", PKG="pubd", VERSION="1.0", PKGREV="3")
+    recipe(croot, "unpub", PKG="unpub", VERSION="1.0", PKGREV="1")
+    write(os.path.join(ckern, "drivers", "xdrv", "pkg", "pin.sh"),
+          "# the driver\nKM_NAME=xdrv\nKM_SHORT=xdrv\nKM_VERSION=1.0.0-2\n")
+    write(os.path.join(ckern, "dlm", "pkg", "kbootset", "pin.sh"), 'KB_VERSION="1.1.0.261130-48"\n')
+    write(os.path.join(ckern, "dlm", "pkg", "dlmkit", "pin.sh"),
+          "DK_DATE=261103\nDK_REV=20\nDK_DLM_COMMIT=18102d7   # the kit\n")
+    k30pin = os.path.join(ckern, "k30", "pkg", "kernel-k30-m", "pin.sh")
+    write(k30pin, 'K30M_SRC="${K30M_SRC:-$AMIX_TOP/x}"\nK30M_PKG=kern30m\nK30M_VERSION=k30.1.6.261123-79\n')
+    write(capkg, 'VER_APKG="0.3.18"\nVER_ENG="1.12.10"\nVERSION=$VER_APKG\n')
+    sh = lambda f: hashlib.sha256(f.encode()).hexdigest()
+    first = ["pubd-1.0-2.pkg", "xdrv30-1.0.0-1.pkg", "xdrv46-1.0.0-1.pkg", "kbootset-1.1.0.261128-47.pkg",
+             "base/APKG-0.3.15.pkg", "base/APKGENG-1.12.10.pkg", "stock/foo-1.pkg",
+             "dlmkit30-k30.1.4.261103-20.18102d7.pkg", "kern30m-k30.1.6.261123-79.pkg"]
+    later = first + ["pubd-1.0-3.pkg", "xdrv30-1.0.0-2.pkg", "xdrv46-1.0.0-2.pkg",
+                     "kbootset-1.1.0.261130-48.pkg", "base/APKG-0.3.18.pkg"]
+
+    def lock(name, commit, files, made):
+        write(os.path.join(crel, name), "#amix-lock 1\namix %s\n" % commit
+              + "".join("pkg release/1.1 %s 10 %s\n" % (f, sh(f)) for f in files)
+              + "".join("pkg kspace %s 10 %s\n" % (f, sh(f)) for f in made))
+
+    lock("amix-1.1-published.lock", "a" * 40, first, ["pubd-1.0-2.pkg", "xdrv30-1.0.0-1.pkg"])
+    lock("amix-1.1.1-published.lock", "b" * 40, later, ["pubd-1.0-3.pkg"])
+    write(os.path.join(crel, "amix-1.1.1.lock"), "#amix-lock 1\npkg release/1.1 gone-1.pkg 1 %s\n" % sh("x"))
+    old = ["pubd-1.0-2.pkg", "xdrv30-1.0.0-1.pkg", "xdrv46-1.0.0-1.pkg", "kbootset-1.1.0.261128-47.pkg",
+           "base/APKG-0.3.15.pkg"]
+    full = "# older versions\n" + "".join("%s %s %s\n" % (f, sh(f), "c" * 40) for f in old)
+    write(os.path.join(crel, "carried-1.1"), full)
+
+    def carried():
+        return run("carried", croot, "--release", crel, "--kernel", ckern, "--apkg", capkg)
+
+    rc, out, err = carried()
+    check("carried: every published version not built is carried with its sha256: passed, counted",
+          rc == 0 and "5 published version(s) the recipes no longer build" in out, err or out)
+    write(os.path.join(crel, "carried-1.1"), full.replace("pubd-1.0-2.pkg %s %s\n" % (sh("pubd-1.0-2.pkg"), "c" * 40), ""))
+    rc, out, err = carried()
+    check("carried: a missing line is refused, printed in full with the commit of the run that built it",
+          rc == 1 and "pubd-1.0-2.pkg: published (amix-1.1-published.lock), the recipes no longer build it, "
+          "and release/carried-1.1 has no line for it; add `pubd-1.0-2.pkg %s %s`" % (sh("pubd-1.0-2.pkg"), "a" * 40) in err
+          and err.count("pkgmeta: ") == 1, err)
+    write(os.path.join(crel, "carried-1.1"), full.replace(
+        "xdrv46-1.0.0-1.pkg %s %s\n" % (sh("xdrv46-1.0.0-1.pkg"), "c" * 40), "").replace(
+        "kbootset-1.1.0.261128-47.pkg %s %s\n" % (sh("kbootset-1.1.0.261128-47.pkg"), "c" * 40), ""))
+    rc, out, err = carried()
+    check("carried: every missing line in one run; one no published run built gets <commit>",
+          rc == 1 and "add `xdrv46-1.0.0-1.pkg %s <commit>` (no published lock's run built it" % sh("xdrv46-1.0.0-1.pkg") in err
+          and "add `kbootset-1.1.0.261128-47.pkg %s <commit>`" % sh("kbootset-1.1.0.261128-47.pkg") in err, err)
+    write(os.path.join(crel, "carried-1.1"), full)
+    write(k30pin, read(k30pin).replace("261123-79", "261130-80"))
+    rc, out, err = carried()
+    check("carried: a version bump of a published package, with no carried line, is refused at that commit",
+          rc == 1 and "kern30m-k30.1.6.261123-79.pkg: published (amix-1.1-published.lock), the recipes no "
+          "longer build it" in err, err)
+    write(k30pin, read(k30pin).replace("261130-80", "261123-79"))
+    write(os.path.join(crel, "carried-1.1"), full.replace(sh("base/APKG-0.3.15.pkg"), "0" * 64))
+    refused("carried: a carried line with other bytes than the published ones is refused",
+            ("carried", croot, "--release", crel, "--kernel", ckern, "--apkg", capkg),
+            "base/APKG-0.3.15.pkg: release/carried-1.1 gives sha256 000000000000")
+    write(os.path.join(crel, "carried-1.1"), full + "pubd-1.0-3.pkg %s %s\nnever-1.pkg %s %s\n"
+          % (sh("pubd-1.0-3.pkg"), "c" * 40, sh("n"), "c" * 40))
+    rc, out, err = carried()
+    check("carried: a line for a version still built, or never published, is refused",
+          rc == 1 and "pubd-1.0-3.pkg: release/carried-1.1 names it, and the recipes still build it" in err
+          and "never-1.pkg: release/carried-1.1 names it, and no published lock holds it" in err, err)
+    write(os.path.join(crel, "carried-1.1"), full)
+    lock("amix-1.1.2-published.lock", "d" * 40, later + ["unpub-1.0-1.pkg"], [])
+    rc, out, err = carried()
+    check("carried: the current version of a published recipe needs no line (unpub 1.0-1 published)",
+          rc == 0 and "5 published version(s)" in out, err or out)
+    write(os.path.join(crel, "amix-1.1.2-published.lock"), read(os.path.join(crel, "amix-1.1.2-published.lock"))
+          .replace(sh("pubd-1.0-2.pkg"), "1" * 64))
+    refused("carried: two published locks with other bytes for one file are refused",
+            ("carried", croot, "--release", crel, "--kernel", ckern, "--apkg", capkg),
+            "pubd-1.0-2.pkg: amix-1.1-published.lock and amix-1.1.2-published.lock publish it with other bytes")
+    os.remove(os.path.join(crel, "amix-1.1.2-published.lock"))
+    write(os.path.join(ckern, "modules", "odd", "pkg", "pin.sh"), "ODD_VERSION=1\n")
+    refused("carried: a pin.sh that says no package and version is refused",
+            ("carried", croot, "--release", crel, "--kernel", ckern, "--apkg", capkg),
+            "modules/odd/pkg/pin.sh: cannot tell which package and version it builds")
+    os.remove(os.path.join(ckern, "modules", "odd", "pkg", "pin.sh"))
+    write(capkg, 'VER_ENG="1.12.10"\n')
+    refused("carried: no VER_APKG in pkgtools' build-packages.sh is refused",
+            ("carried", croot, "--release", crel, "--kernel", ckern, "--apkg", capkg),
+            "sets no VER_APKG: cannot tell which APKG it builds")
+    write(capkg, 'VER_APKG="0.3.18"\nVER_ENG="1.12.10"\n')
+    for f in os.listdir(crel):
+        if f.endswith("-published.lock"):
+            os.remove(os.path.join(crel, f))
+    refused("carried: a release directory with no published lock is refused",
+            ("carried", croot, "--release", crel, "--kernel", ckern, "--apkg", capkg),
+            "holds no amix-*-published.lock: nothing to check against")
 
     # --- several roots, one catalog (userland/packages and userland/base/pkg) ----------
     pk, bp = os.path.join(tmp, "multi", "packages"), os.path.join(tmp, "multi", "base", "pkg")

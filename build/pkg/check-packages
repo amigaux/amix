@@ -22,6 +22,13 @@
 # commit moves the epoch and a rebuild is no longer the published bytes. It
 # reads the git history, so a shallow clone is refused (CI fetches it whole).
 # Checked without arguments, or against CHECK_PACKAGES_RELEASE=<release dir>.
+#
+# The carried lists (pkgmeta carried, without arguments): every package file
+# a release/*-published.lock holds (but the stock ones) that the recipes no
+# longer build (userland's package.sh, the kernel-space pin.sh files, pkgtools'
+# APKG and APKGENG) has a release/carried-<release> line with the published
+# sha256, and every carried line is such a file. So a version bump of a
+# published package fails here, at its own commit, until its line is added.
 set -e
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -54,3 +61,5 @@ pkgmeta build-order --variant static "$@" >/dev/null
 pkgmeta index "$@" -o "$out/INDEX.md" --check
 pkgmeta fragments "$@" -o "$out/conf" --check
 [ -z "$release" ] || pkgmeta epochs "$@" --release "$release"
+[ -z "$kspace" ] || pkgmeta carried "$@" --release "$release" --kernel "$kspace" \
+	--apkg "$top/userland/pkgtools/tools/repo/build-packages.sh"
