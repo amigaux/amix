@@ -395,7 +395,9 @@ though the gate and acceptance scripts are Bourne sh precisely so they *can* be 
   free-space check sizes a network install as it sizes the CD. A `#kpkg` entry gets none, as
   in gen-catalog. An input's own `#isize` line must agree. gen-catalog's per-name blocks
   (`#ext fstype 1`, `#ext isize 1`) are carried with the row they describe. The live ones follow the entries in gen-catalog's order. An older row keeps its own
-  as `#old #fstype …` after it.
+  as `#old #fstype …` after it. A module's `#kdesc` line (C2-2 v9) stays right after its `#kpkg`
+  line, live or `#old`; a published module line without one takes this build's, as a published
+  row without `#fstype` does.
 
   The tool refuses, and writes nothing, when:
   - a catalog.md5, size or hash differs;
@@ -436,7 +438,10 @@ though the gate and acceptance scripts are Bourne sh precisely so they *can* be 
   `role=loader line=any loader=<n>` from its ldrinfo and no `kabi=`/`pin=` (C2-2 v3, C2-3 v2); the
   kbootset package is an ordinary entry. A module package (stage 3; one object in
   `/etc/conf/mod.d/`) gets `role=module line= kabi= pin=` from that object's `.moddata` (C3-1: the
-  type-13 section, keys `kabi=` and `cc=`; `line=` is kabi's family), no `depend=`. apkg names
+  type-13 section, keys `kabi=` and `cc=`; `line=` is kabi's family), no `depend=`, and a
+  `#kdesc <name> <text>` line after it (C2-2 v9 §1.3): the text an ordinary row's description
+  would carry (descs.conf, else `APKG_DESC`, else `NAME`), which apkg 0.3.18 shows and searches;
+  a `#kpkg` value cannot hold a blank, and every apkg up to 0.3.17 skips the line. apkg names
   each install record `/var/apkg/kpkg/<pkginst>` (C2-2 v4) and keeps one kernel package per line
   (C2-2 v5 §2.1, apkg 0.3.1). A kernel row may carry `kbootset=<version>` (C2-2 v6 §1.2), the
   lowest kbootset that composes a generation with it: from the sidecar's `kbootset-min=` (C2-3

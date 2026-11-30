@@ -2592,6 +2592,59 @@ echo "$OUT" | grep -q "Refused" \
     && bad "an unknown plain key refused the entry (must be ignored)" "$OUT" \
     || ok "an unknown plain key is ignored"
 
+# --- #kdesc, a kernel-space entry's description (C2-2 v9 §1.3) ---
+KD=$WORK/kdescrepo; mkdir -p "$KD"
+mkkconf "$WORK/conf-kdesc" "file://$KD"
+{
+    cat "$WORK/repo/catalog"
+    echo "#ext kpkg 1"
+    echo "#kdesc modk30 Read before its entry, so skipped"
+    kline modbad 1.0 module k46 k46.1.4 $PIN kernel/modbad-1.0.pkg
+    printf '#kdesc modbad  Quuxnet Ethernet driver module, k46 line  \t\n'
+    echo "#kdesc modbad A second one, skipped"
+    kline modk30 1.0 module k30 k30.1.0 $PIN kernel/modk30-1.0.pkg
+    kline modpin 1.0 module k46 k46.1.0 $PIN kernel/modpin-1.0.pkg
+    echo "#kdesc modpin"
+    echo "#kdesc foo Not a kernel-space entry, skipped"
+    echo "#kdesc nosuch No such entry, skipped"
+    echo "#end kpkg"
+} > "$KD/catalog"
+"$APKG" -c "$WORK/conf-kdesc" update > "$WORK/kd.out" 2>&1; rc=$?
+[ $rc -eq 0 ] && grep -q "catalog updated: 15 packages, 3 kernel-space" "$WORK/kd.out" \
+    && ok "#kdesc lines leave the entry counts as they are" \
+    || bad "a catalog with #kdesc lines not read as expected (rc=$rc)" "$(cat "$WORK/kd.out")"
+OUT=$("$APKG" -c "$WORK/conf-kdesc" info modbad 2>&1)
+echo "$OUT" | grep -q "^Description: Quuxnet Ethernet driver module, k46 line$" && \
+echo "$OUT" | grep -q "^Kernel-space: module, line k46$" && \
+echo "$OUT" | grep -q "^Kabi:        k46.1.4$" \
+    && ok "info shows the #kdesc text, trimmed, beside role, line and kabi" \
+    || bad "info does not show the #kdesc text" "$OUT"
+OUT=$("$APKG" -c "$WORK/conf-kdesc" info modk30 2>&1)
+echo "$OUT" | grep -q "^Description: kernel-space module, line k30, kabi k30.1.0$" \
+    && ok "a #kdesc read before its entry is skipped: the made-up text stays" \
+    || bad "a #kdesc before its #kpkg line was used" "$OUT"
+OUT=$("$APKG" -c "$WORK/conf-kdesc" info modpin 2>&1)
+echo "$OUT" | grep -q "^Description: kernel-space module, line k46, kabi k46.1.0$" \
+    && ok "a #kdesc without a text is skipped" \
+    || bad "an empty #kdesc changed the description" "$OUT"
+OUT=$("$APKG" -c "$WORK/conf-kdesc" info foo 2>&1)
+echo "$OUT" | grep -q "^Description: Foo base library$" \
+    && ok "a #kdesc naming an ordinary entry is skipped" \
+    || bad "a #kdesc changed an ordinary entry's description" "$OUT"
+OUT=$("$APKG" -c "$WORK/conf-kdesc" list 2>&1)
+echo "$OUT" | grep -q "^modbad .*module .*Quuxnet Ethernet driver" && \
+echo "$OUT" | grep -q "^modk30 .*module .*kernel-space module, line k30" \
+    && ok "list shows the #kdesc text, and the made-up text without one" \
+    || bad "list does not show kernel-space descriptions as expected" "$OUT"
+OUT=$("$APKG" -c "$WORK/conf-kdesc" search ethernet 2>&1)
+[ "$(echo "$OUT" | grep -c .)" = 1 ] && echo "$OUT" | grep -q "^modbad " \
+    && ok "search matches the #kdesc text, case-insensitively" \
+    || bad "search ethernet did not find exactly the module" "$OUT"
+OUT=$("$APKG" -c "$WORK/conf-kdesc" search skipped 2>&1)
+[ -z "$OUT" ] \
+    && ok "a skipped #kdesc text is not searched" \
+    || bad "a skipped #kdesc text was matched" "$OUT"
+
 # structural errors refuse the whole catalog, as an unsafe filename does
 KBAD=$WORK/kbadrepo; mkdir -p "$KBAD"
 mkkconf "$WORK/conf-kbad" "file://$KBAD"

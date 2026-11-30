@@ -47,6 +47,11 @@
 #   #old #kpkg <name> ...        a kernel-space line
 #   #end older
 #
+# A module's #kdesc line (C2-2 v9: its description, right after its #kpkg
+# line) goes with that line wherever it goes.  A published module line
+# without one takes this build's: the text is the catalog's, not the
+# package's, and every apkg up to 0.3.17 skips it.
+#
 # A published name and version keeps its published row whatever this build
 # says of it, with one exception: a live module #kpkg line that this build
 # writes without its kbootset= and otherwise the same (gen-catalog leaves out
@@ -265,6 +270,8 @@ def read_catalog(tree, src, previous=False):
                 block = None
             elif line.startswith("#kpkg "):
                 live.append(Entry("kpkg", line, src, pkgs))
+            elif line.startswith(KDESC):
+                kdesc_to(live, line, where)
             else:
                 raise Refused("%s: unexpected line in the kpkg block: %s"
                               % (where, line[:60]))
@@ -274,6 +281,8 @@ def read_catalog(tree, src, previous=False):
                 block = None
             elif line.startswith("#old #kpkg "):
                 older.append(Entry("kpkg", line[5:], src, pkgs))
+            elif line.startswith("#old " + KDESC):
+                kdesc_to(older, line[5:], where)
             elif any(line.startswith("#old " + pre) for pre in ANN.values()):
                 kind = [k for k, pre in ANN.items() if line.startswith("#old " + pre)][0]
                 nm = ann_name(line[5:], where)
@@ -310,6 +319,25 @@ def read_catalog(tree, src, previous=False):
             raise Refused("%s: a second #%s line for %s" % (where, kind, nm))
         e.ann[kind] = line
     return live, older
+
+
+KDESC = "#kdesc "
+
+
+def kdesc_to(entries, line, where):
+    """A #kdesc line onto the #kpkg entry just read: it must be that
+    entry's own, and its first."""
+    t = line.split(None, 2)
+    e = entries[-1] if entries else None
+    if len(t) != 3:
+        raise Refused("%s: a #kdesc line without a text: %s"
+                      % (where, line[:60]))
+    if e is None or e.kind != "kpkg" or e.name != t[1] or "kdesc" in e.ann:
+        raise Refused("%s: #kdesc does not follow its own #kpkg line: %s"
+                      % (where, line[:60]))
+    if len(line) + 5 > LINE_MAX:
+        raise Refused("%s: #kdesc %s: line too long for apkg" % (where, t[1]))
+    e.ann["kdesc"] = line
 
 
 # the per-name blocks gen-catalog writes after the entries, in its order:
@@ -422,7 +450,7 @@ def row_differences(p, e):
                     if a != b]
         else:
             out.append("the #kpkg line")
-    for kind in ANN:
+    for kind in tuple(ANN) + ("kdesc",):
         a, b = p.ann.get(kind), e.ann.get(kind)
         if a != b and not (kind == "isize" and (a is None or b is None)):
             out.append("the #%s line" % kind)
@@ -479,6 +507,12 @@ def merge(inputs, prev_live, prev_older):
             if "fstype" in e.ann and "fstype" not in p.ann:
                 p.ann["fstype"] = e.ann["fstype"]
                 notes.append("%s: the published row has no #fstype line; this "
+                             "build's is carried" % e.who())
+            # The same for a module's description (C2-2 v9): text of the
+            # catalog's, for the same bytes.
+            if "kdesc" in e.ann and "kdesc" not in p.ann:
+                p.ann["kdesc"] = e.ann["kdesc"]
+                notes.append("%s: the published line has no #kdesc line; this "
                              "build's is carried" % e.who())
             what = row_differences(p, e)
             if live.get(e.name) is p and floor_dropped(p, e):
@@ -582,13 +616,17 @@ def render(live, older):
         if lines:
             out += ["#ext %s 1" % kind] + lines
     if kp:
-        out += ["#ext kpkg 1"] + [e.line for e in kp] + ["#end kpkg"]
+        out += ["#ext kpkg 1"]
+        for e in kp:
+            out += [e.line] + ([e.ann["kdesc"]] if "kdesc" in e.ann else [])
+        out += ["#end kpkg"]
     if older:
         old = sorted(older, key=lambda e: (e.name, _vkey(e.version), e.version))
         out += ["#ext older 1"]
         for e in old:
             out.append("#old " + e.line)
-            out += ["#old " + e.ann[k] for k in ANN if k in e.ann]
+            out += ["#old " + e.ann[k] for k in ("kdesc",) + tuple(ANN)
+                    if k in e.ann]
         out += ["#end older"]
     return ("\n".join(out) + "\n").encode("utf-8")
 
