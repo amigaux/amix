@@ -100,13 +100,23 @@ def check_carried(top, out, rel):
                 f = line.split()
                 if f and not line.startswith("#"):
                     table[f[0]] = f[1]
+    # every problem, so that one run names them all
+    problems = []
     for name in older:
         if name not in table:
-            raise LockError("%s: an older version not in release/carried-%s" % (name, rel))
-        if sha256(os.path.join(tree, "pkgs", name)) != table[name]:
-            raise LockError("%s: not the bytes release/carried-%s names" % (name, rel))
+            problems.append("%s: an older version not in release/carried-%s (its line: %s %s <commit>)"
+                            % (name, rel, name, sha256(os.path.join(tree, "pkgs", name))))
+        elif sha256(os.path.join(tree, "pkgs", name)) != table[name]:
+            problems.append("%s: not the bytes release/carried-%s names" % (name, rel))
     for name in sorted(set(table) - set(older)):
-        raise LockError("%s: release/carried-%s names it, and the tree does not have it" % (name, rel))
+        problems.append("%s: release/carried-%s names it, and the tree does not have it" % (name, rel))
+    if len(problems) == 1:
+        raise LockError(problems[0])
+    if problems:
+        for p in problems:
+            sys.stderr.write("[FAIL] mklock: %s\n" % p)
+        raise LockError("release/carried-%s: %d problems, each named above"
+                        % (rel, len(problems)))
 
 
 def lock(top, out):

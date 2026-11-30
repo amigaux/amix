@@ -108,6 +108,7 @@ build/pkg/pkgmeta stock-pages <stock /usr/share/man/whatis>
 build/pkg/pkgmeta guard <catalog>|<directory of .pkg>...
 build/pkg/pkgmeta dirs <prototype>|<tree>...
 build/pkg/pkgmeta epochs <packages dir>... --release <release dir> [--lock <lock>]...
+build/pkg/pkgmeta carried <packages dir>... --release <release dir> --kernel <kernel dir> --apkg <build-packages.sh>
 ```
 
 - `check` also reads the prototype. It refuses an object outside `PREFIX`,
@@ -165,6 +166,18 @@ build/pkg/pkgmeta epochs <packages dir>... --release <release dir> [--lock <lock
   epoch of the commit that set the version (the published package's md5
   decides). It reads the git history and refuses a shallow clone or a tree
   outside a checkout rather than pass. `check-packages` runs it.
+- `carried` keeps `release/carried-<release>` whole. Every package file
+  that a `release/amix-*-published.lock` holds under `release/<release>`
+  (but the stock packages) and that the recipes no longer build needs a
+  carried line with the published sha256. The recipes are the packages
+  directories' `package.sh` (both variants), the kernel-space `pin.sh`
+  files under `--kernel` (read as text, never run), and pkgtools'
+  `VER_APKG` and `VER_ENG`. A carried line for a file still built, or never
+  published, is refused too. Each missing line is printed in full; its
+  commit is that of the first published lock whose own run built the file.
+  So a version bump of a published package fails at its own commit, not at
+  the end of a make dist on the published tree. It reads files only, in a
+  fraction of a second. `check-packages` runs it.
 - `pkginfo` is what the roll packs.
 - `catalog` prints the package's catalog v1 line, the one
   amix-packagemanager's `gen-catalog.py` writes for the rolled package:
@@ -185,7 +198,8 @@ build/pkg/pkgmeta epochs <packages dir>... --release <release dir> [--lock <lock
   `INDEX.md` and `conf/` (the fragments) are current. A directory that does
   not exist is a failure, and so is no `package.sh` in any of them: nothing
   was checked. It also refuses a published version whose epoch has moved
-  (`pkgmeta epochs`, below).
+  (`pkgmeta epochs`, below), and a carried list that is not every published
+  version the recipes no longer build (`pkgmeta carried`).
 
 ## One version per name
 
