@@ -115,6 +115,9 @@ The installer lays the 1.1 system down from packages; it writes only what no pac
   Without the key, 30 MiB on the 68030 line and the whole slice on the 68040/68060 line. The
   same list goes to /etc/rc.conf as `swap_add=` for the boot swap step.
   `swap -l` shows what is in use.
+  The interview's swap answer follows the memory: it warns past what one swap area of the kernel
+  takes at that memory, on the 68030 384 MB from 32 MB, 128 MB from 16 MB and 107 MB below (an
+  8 MB A3000 adds its built-in 10 MB and 98 MB of the slice), and offers that size instead.
 - **The CD probe.** The miniroot finds the install CD on the cards the running kernel
   registered: each card's units by one bounded `kbootset` inquiry (the units that answer as CD
   drives; the A3000's WD, which takes no inquiry, by mounting each unit once), else every unit
@@ -5344,8 +5347,10 @@ netinstall images' gate in `build-netinstall.sh`) demands the medium table byte 
 
 ## The network installation in two stages
 
-The netinstall medium boots a 6 MiB RAM disk (5.5 MiB until libcfix and ftpdfix joined the base packages
-the image carries, 5 MiB before the SSH server) and reads its packages over HTTP. A set beyond minimal
+The netinstall medium boots a RAM disk of 6.5 MiB on the 68040/68060 line and 6 MiB on the 68030 line
+(6 MiB on both until libsockfix joined the base packages the image carries, 5.5 MiB before libcfix and
+ftpdfix, 5 MiB before the SSH server) and reads its packages over HTTP. Its own network is the Z3660's
+ethernet or an X-Surf; the system it installs gets every driver of its kernel line, zz9knet among them. A set beyond minimal
 is installed in two stages:
 
 1. **From the RAM disk.** The interview offers the repository's sets (minimal, standard, full) as
