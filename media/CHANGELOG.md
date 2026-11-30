@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30 — the netinstall RAM disks of 1.1.4 with the 8 MB swap step (10f8d719)
+
+The netinstall RAM disks are remade from the release line once it carried the installer's swap step and memory count, so every 1.1.4 medium has the same installer: ni-k46-1.1.4.img d219344b (6656 KiB), ni-k30-1.1.4.img 468efb73 (6144 KiB), same names, the first remake's pins replaced (nothing was uploaded under them). Network-install rows pass 10 of 10 on k46 and on k30 at 64, 32 and 16 MB; the installer's log shows 16 MB with a 128 MB ceiling and 32 MB with 384 MB.
+
 ## 2026-11-30 — the installer counts memory on a RAM-disk boot as next does (dbad0548)
 
 The same change as next's 508bc988: on the RAM-disk boot that installs, the installer adds the RAM disk back to what the kernel reports and rounds, so 8, 16 and 32 MB machines get the swap default and ceiling of their real memory (a 32 MB machine was counted below 32; with the 107 MB step a 16 MB 68030 would have been held to 107). With it setup.sh, install.sh and the installer self-test are byte-identical to next's, the kinfo test block and its 8 MiB case included.
