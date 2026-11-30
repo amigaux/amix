@@ -2405,14 +2405,18 @@ fi
 
 # against amix-packages' stage-3 mint, when that tree is there (read only,
 # copied; $AMIX_PACKAGES, default the standalone clone beside the amix
-# checkout): every #kpkg row, the four module rows among them, must be
-# the one its round trip wrote (build/kspace/repo/catalog)
+# checkout): every #kpkg row must be the one its round trip wrote with the
+# same files (build/kspace/rt/repo: catalog and pkgs/; build/kspace/repo's
+# catalog is of an earlier mint), and each module row is followed by its
+# #kdesc line (C2-2 v9), a kernel or loader row by none
 REF26="${AMIX_PACKAGES:-$HERE/../../../../../../amix-packages}/build/kspace"
-if [ -f "$REF26/repo/catalog" ] && [ -d "$REF26/rt/repo/pkgs" ]; then
+if [ -f "$REF26/rt/repo/catalog" ] && [ -d "$REF26/rt/repo/pkgs" ]; then
     cp -r "$REF26/rt/repo/pkgs" "$S26/ref"; mkdir -p "$S26/refout"
     python3 "$GEN" -o "$S26/refout" "$S26/ref" >/dev/null 2>&1
-    check "amix-packages' stage-3 mint: the generated #kpkg rows equal its catalog's ($(grep -c '^#kpkg .* role=module ' "$REF26/repo/catalog") module rows)" \
-        test "$(grep '^#kpkg ' "$S26/refout/catalog" 2>/dev/null)" = "$(grep '^#kpkg ' "$REF26/repo/catalog")"
+    check "amix-packages' stage-3 mint: the generated #kpkg rows equal its round trip's catalog ($(grep -c '^#kpkg .* role=module ' "$REF26/rt/repo/catalog") module rows)" \
+        test "$(grep '^#kpkg ' "$S26/refout/catalog" 2>/dev/null)" = "$(grep '^#kpkg ' "$REF26/rt/repo/catalog")"
+    check "  ... each module row followed by its #kdesc line, no other #kdesc line" \
+        test "$(awk '$1 == "#kpkg" && / role=module / { n = $2; next } $1 == "#kdesc" { if ($2 != n) print "stray " $2; k++ } { n = "" } END { print k + 0 }' "$S26/refout/catalog" 2>/dev/null)" = "$(grep -c '^#kpkg .* role=module ' "$REF26/rt/repo/catalog")"
 else
     echo "  skip- amix-packages build/kspace absent: no comparison with its mint"
 fi
