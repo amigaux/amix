@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-30 — dropbear 2026.94-7: a remote command's PATH in the stock order (59e7920a, 03e95124, 84c7779c, 8ceb5568)
+
+A command run with `ssh box command`, and the scp or rsync an ssh starts, gets a login's PATH order: stock /etc/profile's directories, /usr/amix/bin before /usr/bin, and /opt/amix/bin last. -6 put /opt/amix/bin first, so the packages' GNU tar, grep and ls won over the stock ones, and man, cc and make were wrong or missing. A server that is already running keeps the old list until `/etc/init.d/dropbear stop` and `start`, or a reboot (README, dropbear(8)). SOURCE_EPOCH is pinned to the -7 build: 408064 bytes, md5 3f568dd3. Rows on 1.1.3, k30 and k46: upgrade from -6, keys untouched, PATH and tools as a login, scp and rsync over ssh.
+
 ## 2026-11-28 — libsockfix 1.0-1 (60917820)
 
 New package, set base: the stock libsockhost.so and libsockdns.so with _s_alloc_bufs freeing the buffer of a reused descriptor's link (55 bytes each). The stock library lost about 200 bytes per INET socket, accept or lookup and 4.4 KB per UNIX-domain socket until the program exited. postinstall re-links libsocket.so to the fixed file of its variant; removal rebuilds the stock bytes and link. Tested on both kernel lines with DNS on and off (20,000-operation soaks: no growth; CDE login; removal equal to the amix-system files). libsockfx-1.0-1.pkg md5 8da44c3da6188e59242cd03d76cdfea9.

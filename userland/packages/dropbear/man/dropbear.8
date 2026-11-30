@@ -419,8 +419,35 @@ A session gets
 .BR HOME ,
 .BR SHELL ,
 .B PATH
-(\fB/opt/amix/bin:/usr/bin:/usr/ucb\fP, for root
-\fB/opt/amix/bin:/usr/sbin:/usr/bin:/sbin:/etc\fP),
+in the order a login gets from
+.BR profile (4),
+so that a command run with
+.B "ssh host command"
+finds the same programs as one typed at a login:
+.PP
+.nf
+.ft CW
+/usr/local/bin:/usr/amix/bin:/usr/bin:/usr/ccs/bin:
+/sbin:/usr/sbin:/etc:/usr/ucb:/usr/amiga/bin:
+/usr/public/bin:/usr/hosts:/usr/games:/opt/amix/bin
+.ft R
+.fi
+.PP
+(shown on three lines; for root without
+.BR /usr/games ).
+The stock commands come first and the packages'
+.B /opt/amix/bin
+last; a login shell sets
+.B PATH
+again from
+.BR /etc/profile .
+The list is built into the server: after the package is upgraded, a
+server that is already running keeps the old one until it is restarted
+.RB ( "sh /etc/init.d/dropbear stop" ,
+then
+.BR start )
+or the system is rebooted.
+A session also gets
 .B TERM
 when it has a terminal, and:
 .TP
