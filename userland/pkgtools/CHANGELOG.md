@@ -1,3 +1,7 @@
+## 2026-12-01 — apkg tests: a kernel's kbootset floor at its boundary (a0f5a000)
+
+Two cases on the kset-k fixture: a kernel whose kbootset floor is one revision above the installed kbootset is refused (exit 5, naming the floor and the installed version, nothing run), and it is accepted when exactly the floor is installed and no kbootset joins the call. Tests only; run-tests.sh 791 passed, 0 failed.
+
 ## 2026-11-30 — apkg 0.3.18 on the release line: kernel-space packages described by their own text (438cc65e)
 
 The same bytes as next's 64f5e1be; APKG-0.3.18.pkg is identical from both lines (md5 8cbbfd05). gen-catalog writes a #kdesc line after each module's #kpkg line (C2-2 version 9) with the text an ordinary row would carry (descs.conf, else APKG_DESC, else NAME); the #kpkg line is unchanged. apkg's info, list and search show and match it, so `apkg search ethernet` finds the xsurf, z3660eth and zz9knet modules; an entry without one keeps the made-up "kernel-space module, line <line>, kabi <kabi>". assemble-release keeps the line with its #kpkg line, live or older, and carries it onto a published module line that has none. apkg 0.3.6 to 0.3.17 read a catalog with the lines exactly as without them. APKG-0.3.18.pkg md5 8cbbfd05; the catalog grows by about 11 KB.
