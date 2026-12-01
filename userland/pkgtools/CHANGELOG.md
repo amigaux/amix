@@ -1,3 +1,7 @@
+## 2026-12-01 — apkg 0.3.19: the compose check (07c839af, 2b5f6327)
+
+Before the first pkgadd of a kernel-space install, upgrade or remove, kbootset composes the planned set in a shadow root (`build --check` when the kbootset that will compose has it, asked with `--has build-check`; else a plain build). A refusal installs nothing: exit 7 with kbootset's own line. When the check cannot run, the transaction goes on with one line saying so. A refusal after the install (the commit-only gates a plain build cannot see) writes /var/apkg/kspace.pending, shown by every command with the generation that still boots and the next step; `apkg recover` builds again and a successful commit clears it. The shadow is removed on every exit path, a signal included. run-tests.sh 823 passed, 0 failed; kbootset-consumer.sh with the real kbootset 19 of 19; on a 16 MiB 68030 system in emulation the check took 7 to 8 s and at most 2.4 MB of disk. APKG-0.3.19.pkg md5 afa16814.
+
 ## 2026-12-01 — apkg tests: a kernel's kbootset floor at its boundary (a0f5a000)
 
 Two cases on the kset-k fixture: a kernel whose kbootset floor is one revision above the installed kbootset is refused (exit 5, naming the floor and the installed version, nothing run), and it is accepted when exactly the floor is installed and no kbootset joins the call. Tests only; run-tests.sh 791 passed, 0 failed.
