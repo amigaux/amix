@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-01 — lock of the amix-base 1.0-41 package update (e71733da, 8f910034)
+
+amix-1.1-2026-12-01-published.lock records the 1.1 repository with amix-base 1.0-41 added (catalog md5 67435a06a6900860af5042f90bd60287), built at 87fe018e on the 1.1.4 tree and published 2026-12-01; no version number, no tag, no media. carried-1.1 keeps amxbase-1.0-40 (first published by 1.1.4 at 2a4ea2ab), which 1.0-41 moves to the older block.
 ## 2026-12-01 — carried-1.1 carries amix-base 1.0-40 and APKG 0.3.18 (3c62151e)
 
 Both were published in 1.1.4 and the recipes on this line no longer build them (amix-base is 1.0-42, apkg 0.3.19); check-packages passes again.
