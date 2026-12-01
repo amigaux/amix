@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-01 — notes for the amix-base 1.0-41 package update (ce2ae0cf)
+
+release/README.md describes the 2026-12-01 update: amix-base 1.0-41 on the 1.1.4 tree, its lock and served catalog md5 67435a06.
+
 ## 2026-12-01 — lock of the amix-base 1.0-41 package update (e71733da, 8f910034)
 
 amix-1.1-2026-12-01-published.lock records the 1.1 repository with amix-base 1.0-41 added (catalog md5 67435a06a6900860af5042f90bd60287), built at 87fe018e on the 1.1.4 tree and published 2026-12-01; no version number, no tag, no media. carried-1.1 keeps amxbase-1.0-40 (first published by 1.1.4 at 2a4ea2ab), which 1.0-41 moves to the older block.

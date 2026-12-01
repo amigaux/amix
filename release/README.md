@@ -154,6 +154,22 @@ block, and the other 182 published files are kept byte for byte. Its lock:
 names the network installer's RAM-disk images they start from (the
 `media-ramdisk-1.1.4` distfiles).
 
+## A package update: 2026-12-01
+
+Packages added to the 1.1 repository, with no release number and no tag. The
+update is built the same way, at amix 87fe018e, on the published 1.1.4 tree
+(catalog md5 `17c5890b48a66096706d4aa2b06cca15`). It adds amix-base 1.0-41,
+whose `xstart` refuses a start by an ordinary user on an RTG card and says
+why: 1 new file. amix-base 1.0-40 moves to the older block, and the 188
+published files are kept byte for byte. The lock is written at amix e71733da,
+whose `carried-1.1` names amix-base 1.0-40. Its lock:
+
+- `amix-1.1-2026-12-01-published.lock` (sha256 `93d4b0e331b696a66e7d437c99242ddea9957c8705c7f30c3f5b0af8114d7c46`):
+  the record of what `http://pkg.amigaux.org/1.1` holds with this update
+  (catalog md5 `67435a06a6900860af5042f90bd60287`), the build on the published
+  1.1.4 tree. Its `previous` line is the digest of 1.1.4's catalog, and it has
+  no lines for the media.
+
 ## The format
 
 Text, one item per line, fields separated by single spaces. The first line
