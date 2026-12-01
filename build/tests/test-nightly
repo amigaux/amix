@@ -6,7 +6,8 @@
 # real steps would (a catalog, a lock, a recipe's log) and fails on the step
 # FAIL_STEP names. Checked: a green night, a night with no new commit, a red
 # one naming its step, recipe and log tail, a gap, the caches carried to the
-# next night, and old results reduced to their logs. Prints "N/N passed";
+# next night, old results reduced to their logs, and the first step, carried
+# (build/pkg/check-carried: not there, passing, and stopping the line). Prints "N/N passed";
 # exits non-zero on any failure.
 
 import datetime
@@ -92,6 +93,16 @@ esac
 exit 0
 '''
 
+CHECK_CARRIED = r'''#!/bin/sh
+# a stand-in for build/pkg/check-carried
+if [ -n "${CARRIED_FAIL:-}" ]; then
+	echo "[FAIL] carried: foo-1.0-40.pkg: published (amix-1.1.4-published.lock), the recipes no longer build it, and release/carried-1.1 has no line for it; add \`foo-1.0-40.pkg 00 aa\`" >&2
+	echo "pkgmeta: carried: 1 problem(s), each named above" >&2
+	exit 1
+fi
+echo "carried lists in place"
+'''
+
 tmp = tempfile.mkdtemp(prefix="test-nightly.")
 try:
     repo = os.path.join(tmp, "amix")
@@ -106,7 +117,7 @@ try:
     today = datetime.date.today().isoformat()
     base = {k: v for k, v in os.environ.items()
             if not k.startswith(("NIGHTLY_", "AMIX_", "DIST_", "GIT_"))
-            and k not in ("SYSTEM", "STOCK", "RELEASE_PREVIOUS", "RELEASE_PUBLIC", "FAIL_STEP", "GAP_STEP", "LOCK_FAIL", "REFUSE_STEP", "STALE_FAIL")}
+            and k not in ("SYSTEM", "STOCK", "RELEASE_PREVIOUS", "RELEASE_PUBLIC", "FAIL_STEP", "GAP_STEP", "LOCK_FAIL", "REFUSE_STEP", "STALE_FAIL", "CARRIED_FAIL")}
 
     def run(*lines, **env):
         e = dict(base, NIGHTLY_REPO=repo, NIGHTLY_ROOT=root, SYSTEM=sysdir)
@@ -142,7 +153,11 @@ try:
           and r.get("lock_sha256") == subprocess.run(
               ["sha256sum"], input=b"lock\n", stdout=subprocess.PIPE).stdout.decode()[:64]
           and r.get("rc") == "0" and r.get("seconds", "").isdigit()
-          and r.get("steps", "").startswith("kit:0:"), read(os.path.join(d1, "result")))
+          and r.get("steps", "").startswith("carried:0:") and " kit:0:" in r.get("steps", ""),
+          read(os.path.join(d1, "result")))
+    check("a commit with no build/pkg/check-carried passes the carried step, said in dist.log",
+          "carried: this commit has no build/pkg/check-carried; not checked" in read(os.path.join(d1, "dist.log")),
+          read(os.path.join(d1, "dist.log"))[:2000])
     check("the status file is one line: GREEN <commit> <date>",
           read(os.path.join(root, "status-master")) == "GREEN %s %s\n" % (c1, today),
           read(os.path.join(root, "status-master")))
@@ -247,6 +262,26 @@ try:
     check("a line name with - and .: its variable has _ for them",
           read(os.path.join(root, "%s-release-1.1" % today, "out", "release-env")).strip().startswith("previous=%s " % prev), out)
 
+    # the carried step, once the line has build/pkg/check-carried
+    write(os.path.join(repo, "build", "pkg", "check-carried"), CHECK_CARRIED, 0o755)
+    git("add", ".", cwd=repo)
+    git("commit", "-q", "-m", "check-carried", cwd=repo)
+    rc, out = run("master", NIGHTLY_FORCE="1")
+    r = result(d1 + "-r10")
+    check("check-carried passing: the line goes on, carried first in the steps",
+          rc == 0 and r.get("status") == "GREEN" and r.get("steps", "").startswith("carried:0:")
+          and "carried lists in place" in read(os.path.join(d1 + "-r10", "dist.log")),
+          out + read(os.path.join(d1 + "-r10", "result")))
+    rc, out = run("master", NIGHTLY_FORCE="1", CARRIED_FAIL="1")
+    r = result(d1 + "-r11")
+    check("a missing carried line: RED at carried, the package named, no make dist step run",
+          rc == 1 and r.get("failed_step") == "carried" and r.get("failed_recipe") == "foo-1.0-40.pkg"
+          and read(os.path.join(d1 + "-r11", "fail.txt")).startswith(
+              "carried: [FAIL] carried: foo-1.0-40.pkg: published")
+          and not os.path.exists(os.path.join(d1 + "-r11", "out", "steps-run"))
+          and "stopped at carried: foo-1.0-40.pkg" in read(os.path.join(root, "summary")),
+          out + read(os.path.join(d1 + "-r11", "result")) + read(os.path.join(d1 + "-r11", "fail.txt")))
+
     rc, out = run("nosuch")
     check("a line the repository does not have: RED, exit 1", rc == 1 and "nosuch: RED" in out, out)
     rc, out = run()
@@ -257,7 +292,7 @@ try:
         time.sleep(0.5)
         rc, out = run("master", NIGHTLY_FORCE="1")
         check("a run already going: exit 1, nothing built", rc == 1 and "already going" in out
-              and not os.path.exists(d1 + "-r10"), out)
+              and not os.path.exists(d1 + "-r12"), out)
     finally:
         lk.kill()
         lk.wait()

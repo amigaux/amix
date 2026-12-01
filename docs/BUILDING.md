@@ -197,7 +197,10 @@ the `drivers` step built.
 
 A change that moves a build-wide default is proven by the whole build, not by
 one recipe. `build/nightly-dist master next` builds each line in turn from a
-fresh clone at its head (`NIGHTLY_REPO`), through the lock step. The release
+fresh clone at its head (`NIGHTLY_REPO`), through the lock step. Its first
+step is `build/pkg/check-carried`, the carried lists against the versions the
+recipes declare, so a missing line stops the line in seconds rather than at
+the lock (a commit without the script passes it, and dist.log says so). The release
 step of a line that ships point releases is built on the published tree, as
 a point release is built: `NIGHTLY_PREVIOUS_master=<tree>`. A line that is
 not a point release of it, such as `next`, builds a fresh release tree:
