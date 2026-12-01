@@ -908,8 +908,11 @@ int compose_check(const struct conf *cf, const struct txn *t)
         argv[1] = (char *)"--has";
         argv[2] = (char *)"build-check";
         argv[3] = NULL;
-        check = quiet_run(argv, 0, lines, sizeof(lines), last,
-                          sizeof(last)) == 0;
+        /* the probe (C2-4 v33): exit 0 and a build-check line; an older
+         * kbootset's usage text is not shown, -v or not */
+        check = quiet_run(argv, 1, lines, sizeof(lines), last,
+                          sizeof(last)) == 0 &&
+                strstr(lines, "build-check") != NULL;
         journal = cat2(S, "/var/kbootset/journal");
         argv[1] = (char *)"-R";
         argv[2] = S;
@@ -933,8 +936,10 @@ int compose_check(const struct conf *cf, const struct txn *t)
     sh_unguard();
     rc = EX_OK;
     if (st == 3 || st == 4) {
-        fputs(lines, stdout);
-        fflush(stdout);
+        if (!opt_verbose) {         /* -v passed them through already */
+            fputs(lines, stdout);
+            fflush(stdout);
+        }
         warnx2("the compose check refused this set (kbootset build%s, "
                "status %d): nothing was installed", check ? " --check" : "",
                st);

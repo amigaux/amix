@@ -2974,6 +2974,12 @@ run 0 "the check passes: the set installs as before" "$APKG" -c "$KCONF" -f inst
 grep -q "build --check$" "$KCHK" && grep -q '^pkgadd' "$SHIMLOG" && [ "$(grep -c . "$KLOG")" -eq 2 ] && noshadow \
     && ok "... check, pkgadd, then the trigger's build and commit; no shadow left" \
     || bad "passing check" "$(cat "$KCHK" "$SHIMLOG" "$KLOG")"
+kreset
+run 0 "-v with a kbootset that has no build --check" "$APKG" -v -c "$KCONF" -f install z3660scsi-k46
+! echo "$OUT" | grep -q "usage: kbootset" && echo "$OUT" | grep -q "^apkg: compose check: .* build$" && \
+echo "$OUT" | grep -q "^apkg: compose check: status 0 in [0-9]* s; the shadow held [0-9]* bytes of its own and [0-9]* files linked" \
+    && ok "... the probe's usage text is not shown; -v names the call, its time and the shadow's size" \
+    || bad "-v compose lines" "$OUT"
 kreset; echo build=1 > "$WORK/kc.mode"
 run 0 "the check cannot run (status 1): one line, and the transaction goes on" "$APKG" -c "$KCONF" -f install z3660scsi-k46
 echo "$OUT" | grep -q "the compose check could not run (kbootset status 1: build failed); the transaction goes on without it" && \
