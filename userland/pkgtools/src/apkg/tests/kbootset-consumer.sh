@@ -142,18 +142,25 @@ sed -n 's/^COPY //p' $F | while read p h; do
     echo "$p f none 0644 root sys $(wc -c < $T$p) 1 1 $I" >> $C; done
 EOF
 # kbootset as the box would see it, plus the host-build facts: apkg calls
-# "<this> -R <t> --journal <j> build|commit"
+# "<this> -R <t> --journal <j> build|commit", and for the compose check
+# (0.3.19) "<this> --has build-check", then "<this> -R <shadow> --journal
+# <j> build [--check]"
 cat > "$WORK/bin/kbootset" <<EOF
 #!/bin/sh
-n=\$#; i=0; opts=
-for a; do i=\$((i + 1)); if [ \$i -eq \$n ]; then cmd=\$a; else opts="\$opts \$a"; fi; done
-echo "kbootset\$opts \$cmd" >> $WORK/kb.log
+echo "kbootset \$*" >> $WORK/kb.log
+[ "\$1" = --has ] && exec $KB "\$@"
+opts=; cmd=; rest=
+for a; do
+    if [ -z "\$cmd" ]; then
+        case "\$a" in build|commit|status|check|collect) cmd=\$a ;; *) opts="\$opts \$a" ;; esac
+    else rest="\$rest \$a"; fi
+done
 if [ "\$cmd" = build ]; then
-    exec $KB \$opts --image $IMG --offset 65536 build --line 46 \
+    exec $KB \$opts --image $IMG --offset 65536 build \$rest --line 46 \
         --bootdev zorro:0202:54 --rootdev zorro:0202:54 --rootfs ufs --mem 16777216 \
         --root "sd id=02025400 base=00000000 unit=6 slice=1"
 fi
-exec $KB \$opts --image $IMG --offset 65536 \$cmd
+exec $KB \$opts --image $IMG --offset 65536 \$cmd \$rest
 EOF
 chmod +x "$WORK/bin/pkgadd" "$WORK/bin/kbootset"
 cat > "$WORK/apkg.conf" <<EOF
@@ -191,13 +198,35 @@ grep -q "^pin $(sed -n 's/^pin=//p' "$T/stand/k46/kabi")$" "$T/var/apkg/kpkg/KER
     || bad "record kabi/pin differ from the sidecar" "$(cat "$T/var/apkg/kpkg/KERNKD60")"
 
 # gate 2: a catalog NOT made from the sidecar (kabi=static) against a
-# sidecar that says k46.1.0 -> status 4, apkg exit 7, the gate's line on
+# sidecar that says k46.1.0 -> status 4.  Since apkg 0.3.19 the compose
+# check meets it first, on a shadow root: apkg exit 7, the gate's line on,
+# and nothing installed -- the target tree byte-identical before and after
 badcat 1.1.1; A update >/dev/null 2>&1
+manifest() { ( cd "$T" && find . -type f | LC_ALL=C sort | xargs sha256sum ); }
+manifest > "$WORK/man.before"
+: > "$WORK/kb.log"
 OUT=$(A upgrade kernel-kd060a 2>&1); rc=$?
-[ $rc -eq 7 ] && echo "$OUT" | grep -q "refused at a gate (status 4): .*gate 2" && \
-echo "$OUT" | grep -q "the committed generation is unchanged" \
-    && ok "a real gate 2 refusal maps to apkg exit 7 and passes the gate's line on" \
-    || bad "gate-2 mapping (rc=$rc)" "$OUT"
+[ $rc -eq 7 ] && echo "$OUT" | grep -q "^kbootset: .*gate 2" && \
+echo "$OUT" | grep -q "the compose check refused this set (kbootset build.*, status 4): nothing was installed" \
+    && ok "a real gate 2 refusal, met by the compose check: apkg exit 7, the gate's line on" \
+    || bad "gate-2 compose refusal (rc=$rc)" "$OUT"
+grep -q "^kbootset -R $T/var/apkg/shadow\.[0-9]* --journal $T/var/apkg/shadow\.[0-9]*/var/kbootset/journal build" "$WORK/kb.log" && \
+! grep -q "^kbootset -R $T --journal" "$WORK/kb.log" \
+    && ok "the real kbootset built on the shadow root, and the trigger never ran: $(grep -c . "$WORK/kb.log") calls" \
+    || bad "kbootset calls" "$(cat "$WORK/kb.log")"
+if "$KB" --has build-check >/dev/null 2>&1; then
+    grep -q " build --check\$" "$WORK/kb.log" && ok "this kbootset has build --check, and apkg asked for it" \
+        || bad "build --check not used" "$(cat "$WORK/kb.log")"
+else
+    grep -q " build\$" "$WORK/kb.log" && ok "this kbootset has no build --check: apkg fell back to a plain build" \
+        || bad "plain build not used" "$(cat "$WORK/kb.log")"
+fi
+manifest > "$WORK/man.after"
+cmp -s "$WORK/man.before" "$WORK/man.after" \
+    && ok "the refused set left the installed tree byte-identical ($(grep -c . "$WORK/man.after") files)" \
+    || bad "the target tree changed" "$(diff "$WORK/man.before" "$WORK/man.after")"
+ls -d "$T"/var/apkg/shadow.* >/dev/null 2>&1 && bad "a shadow root was left" "$(ls -d "$T"/var/apkg/shadow.*)" \
+    || ok "no shadow root left"
 "$KB" --image "$IMG" --offset 65536 status > "$WORK/st2" 2>&1
 cmp -s "$WORK/st1" "$WORK/st2" && ok "the refused build left the store as it was" \
     || bad "store changed after a refusal" "$(diff "$WORK/st1" "$WORK/st2")"
@@ -211,6 +240,41 @@ OUT=$("$WORK/bin/kbootset" -R "$T" --journal "$T/var/kbootset/journal" build 2>&
 [ $rc -eq 4 ] && echo "$OUT" | grep -q "gate 1" \
     && ok "kbootset gate 1 refuses a member that no longer matches apkg's record" \
     || bad "gate 1 against a hand-changed member (rc=$rc)" "$OUT"
+
+# gate 5, store space, a refusal only commit makes: a kernel bigger than
+# the 8 MiB store.  A kbootset with build --check refuses it before the
+# install; one without builds it, so the set installs and commit refuses:
+# the pending note says so, and every command shows it until a commit works
+mkdir -p "$WORK/st/1.1.3"; echo "KERNKD60: kernel-kd060a" > "$WORK/st/1.1.3/names.conf"
+mkkernel "$WORK/k4" static
+head -c 7500000 /dev/urandom > "$WORK/k4/unix"
+sed -i -e "s/^size=.*/size=$(size "$WORK/k4/unix")/" -e "s/^sha256=.*/sha256=$(sha "$WORK/k4/unix")/" "$WORK/k4/kabi"
+mkds "$WORK/st/1.1.3/kernel/kernel-kd060a-1.1.3.pkg" KERNKD60 1.1.3 "$WORK/k4"
+mkcat 1.1.3; A update >/dev/null 2>&1
+manifest > "$WORK/man.before"
+OUT=$(A upgrade kernel-kd060a 2>&1); rc=$?
+if "$KB" --has build-check >/dev/null 2>&1; then
+    manifest > "$WORK/man.after"
+    [ $rc -eq 7 ] && echo "$OUT" | grep -q "^kbootset: .*gate 5" && \
+    echo "$OUT" | grep -q "(kbootset build --check, status 4): nothing was installed" && \
+    cmp -s "$WORK/man.before" "$WORK/man.after" && [ ! -f "$T/var/apkg/kspace.pending" ] \
+        && ok "gate 5 (commit's own) refused by build --check before the install; the tree byte-identical" \
+        || bad "gate 5 under build --check (rc=$rc)" "$OUT"
+else
+    [ $rc -eq 7 ] && echo "$OUT" | grep -q "refused at a gate (status 4): .*gate 5" && \
+    grep -q "^gate .*gate 5" "$T/var/apkg/kspace.pending" 2>/dev/null && \
+    echo "$OUT" | grep -q "kernel space: a package is installed that no boot generation holds" && \
+    echo "$OUT" | grep -q "the generations committed before still boot: the next boot tries generation 2 (on trial), and generation 1 is the default" \
+        && ok "gate 5 is commit's: a plain build cannot see it, the set installs and the pending note says so" \
+        || bad "gate 5 after the install (rc=$rc)" "$OUT $(cat "$T/var/apkg/kspace.pending" 2>&1)"
+    OUT=$(A list 2>&1)
+    echo "$OUT" | grep -q "no boot generation holds" && ok "... the next command shows the note" \
+        || bad "note not shown" "$OUT"
+    OUT=$(A recover 2>&1); rc=$?
+    [ $rc -eq 7 ] && [ -f "$T/var/apkg/kspace.pending" ] \
+        && ok "... apkg recover tries again, is refused again, and the note stays" \
+        || bad "recover with the note (rc=$rc)" "$OUT"
+fi
 
 echo
 echo "== kbootset consumer: $PASS passed, $FAIL failed =="

@@ -2321,7 +2321,7 @@ echo "== building the sha256 driver =="
 SHADRV=$WORK/sha256-driver
 ( cd "$SRC" && gcc -std=gnu89 -O2 -Wall -Wextra -o "$SHADRV" \
     tests/sha256-driver.c util.c conf.c vercmp.c catalog.c md5.c http.c \
-    dns.c install.c source.c kspace.c txn.c sha256.c fsreq.c conffile.c ) 2>"$WORK/shadrv.err" \
+    dns.c install.c source.c kspace.c txn.c sha256.c fsreq.c conffile.c compose.c ) 2>"$WORK/shadrv.err" \
     && [ ! -s "$WORK/shadrv.err" ] \
     && ok "the sha256 driver builds clean (-Wall -Wextra)" \
     || bad "sha256 driver build failed or warned" "$(cat "$WORK/shadrv.err")"
@@ -2358,7 +2358,7 @@ $WANT"
 
 # --- fixtures: kernel-space datastreams, shims, the kbootset mock ---
 KR=$WORK/krepo
-KLOG=$WORK/kbootset.log
+KLOG=$WORK/kbootset.log; KCHK=$WORK/kcheck.log; KSTAT=$WORK/kstatus.log
 mkdir -p "$KR/pkgs/kernel"
 cp -r "$WORK/repo/pkgs/." "$KR/pkgs/"
 # a fake datastream: a real SVR4 header and a real first cpio archive
@@ -2517,11 +2517,45 @@ awk -v i="\$I" '{ keep = 1
 rm -rf \${R:?}/var/sadm/pkg/\${I:?}
 exit 0
 EOF
-# the kbootset mock (C2-4): the mode file says which call answers what
+# the kbootset mock (C2-4): the mode file says which call answers what.
+# The compose check's calls (0.3.19) -- the probe, and a build on a shadow
+# root -- go to KCHK with their own modes: kc.has (yes = it has build
+# --check) and kc.mode (build=N, check=N, check=hang); status (the pending
+# note's default generation) goes to KSTAT.  The trigger's calls stay in
+# KLOG as before.
 cat > "$WORK/bin/kbootset-mock" <<EOF
 #!/bin/sh
-echo "kbootset \$*" >> $KLOG
+case "\$1 \$*" in
+--has*)
+    echo "kbootset \$*" >> $KCHK
+    if [ "\$(cat $WORK/kc.has 2>/dev/null)" = yes ]; then echo build-check; exit 0; fi
+    echo "usage: kbootset [options] command" >&2; exit 2 ;;
+*/var/apkg/shadow.*)
+    echo "kbootset \$*" >> $KCHK
+    S=\$2
+    ls "\$S/var/apkg/kpkg" > $WORK/kc.records 2>/dev/null
+    (cd "\$S" && find . -type f | sort) > $WORK/kc.files
+    k=build; for a; do [ "\$a" = --check ] && k=check; done
+    mode=\$(cat $WORK/kc.mode 2>/dev/null)
+    case "\$mode" in
+    "\$k"=hang) echo \$\$ > $WORK/kc.pid; exec sleep 30 ;;
+    "\$k"=*) st=\${mode#*=}
+        case \$st in
+        3) echo "kbootset: refused: the boot store is read-only" ;;
+        4) echo "kbootset: gate 0 refused: 33 module parameter records, at most 32" ;;
+        *) echo "kbootset: \$k failed" ;;
+        esac
+        exit \$st ;;
+    esac
+    mkdir -p "\$S/stand/gen/8"; echo built > "\$S/stand/gen/8/build"
+    echo "kbootset: generation 8 built in /stand/gen/8"; exit 0 ;;
+esac
 for cmd; do :; done
+if [ "\$cmd" = status ]; then
+    echo "kbootset \$*" >> $KSTAT
+    echo "control seq 4: default 5, trial 0, next boot 5, last id 7"; exit 0
+fi
+echo "kbootset \$*" >> $KLOG
 mode=\$(cat $WORK/kb.mode 2>/dev/null)
 case "\$mode" in
 "\$cmd"=*) st=\${mode#*=}
@@ -2553,7 +2587,8 @@ KCONF=$WORK/conf-kspace
 mkkconf "$KCONF" "file://$KR"
 REC=$ROOT/var/apkg/kpkg
 TXN=$ROOT/var/apkg/txn
-kreset() { : > "${SHIMLOG:?}"; : > "${KLOG:?}"; rm -f "${WORK:?}/kb.mode" "${WORK:?}/kshim.die"; }
+kreset() { : > "${SHIMLOG:?}"; : > "${KLOG:?}"; : > "${KCHK:?}"; : > "${KSTAT:?}"
+    rm -f "${WORK:?}/kb.mode" "${WORK:?}/kshim.die" "${WORK:?}/kc.mode" "${WORK:?}/kc.has"; }
 kreset
 
 # --- the parser ---
@@ -2898,6 +2933,100 @@ grep -q "^state built$" "$TXN" 2>/dev/null && ok "the journal says the build was
 kreset
 run 0 "recover after a failed commit builds and commits again" "$APKG" -c "$KCONF" recover
 [ ! -f "$TXN" ] && ok "journal cleared by recover" || bad "journal left"
+
+# --- the compose check (0.3.19): kbootset composes the set in a shadow
+# root before the first pkgadd; a refusal there installs nothing ---
+PEND=$ROOT/var/apkg/kspace.pending
+noshadow() { ! ls -d "$ROOT"/var/apkg/shadow.* >/dev/null 2>&1; }
+manifest() { ( cd "$ROOT" && find . -path ./var/apkg/cache -prune -o -type f -print \
+    | LC_ALL=C sort | xargs sha256sum ); }
+mkdir -p "$ROOT/etc/conf/modreg.d" "$ROOT/etc/conf/modreg.local.d"
+echo "param n=1" > "$ROOT/etc/conf/modreg.d/z3660scsi"
+echo "param n=2" > "$ROOT/etc/conf/modreg.local.d/z3660scsi"
+kreset; echo build=4 > "$WORK/kc.mode"
+manifest > "$WORK/man.before"
+run 7 "the compose check refuses the set: exit 7" "$APKG" -c "$KCONF" -f install z3660scsi-k46
+echo "$OUT" | grep -qx "kbootset: gate 0 refused: 33 module parameter records, at most 32" && \
+echo "$OUT" | grep -q "the compose check refused this set (kbootset build, status 4): nothing was installed" \
+    && ok "... with kbootset's own line, and 'nothing was installed'" || bad "compose refusal message" "$OUT"
+[ ! -s "$SHIMLOG" ] && [ ! -s "$KLOG" ] && [ ! -f "$TXN" ] && [ ! -f "$PEND" ] \
+    && ok "... no pkgadd, no trigger, no journal, no pending note" \
+    || bad "a refused compose check ran something" "$(cat "$SHIMLOG" "$KLOG"; ls "$ROOT/var/apkg")"
+manifest > "$WORK/man.after"
+cmp -s "$WORK/man.before" "$WORK/man.after" && ok "... the installed tree is byte-identical (a manifest before and after)" \
+    || bad "the tree changed under a refused check" "$(diff "$WORK/man.before" "$WORK/man.after")"
+noshadow && ok "... and the shadow root is gone" || bad "shadow left" "$(ls -d "$ROOT"/var/apkg/shadow.*)"
+sed -n 1p "$KCHK" | grep -qx "kbootset --has build-check" && \
+sed -n 2p "$KCHK" | grep -qx "kbootset -R $ROOT/var/apkg/shadow\.[0-9]* --journal $ROOT/var/apkg/shadow\.[0-9]*/var/kbootset/journal build" \
+    && ok "the probe first, then a plain build on the shadow (no build-check)" || bad "check calls" "$(cat "$KCHK")"
+grep -qx "./stand/k46/z3660scsi" "$WORK/kc.files" && grep -qx "./stand/k46/z3660scsi.kabi" "$WORK/kc.files" && \
+grep -qx "./etc/conf/modreg.d/z3660scsi" "$WORK/kc.files" && grep -qx "./etc/conf/modreg.local.d/z3660scsi" "$WORK/kc.files" && \
+grep -qx "./var/apkg/kpkg/z3660scsi-k46" "$WORK/kc.files" \
+    && ok "the shadow held the payload, its record and both parameter directories" \
+    || bad "shadow content" "$(cat "$WORK/kc.files")"
+kreset; echo yes > "$WORK/kc.has"; echo check=3 > "$WORK/kc.mode"
+run 7 "a kbootset with build --check: the check is asked for, and refuses" "$APKG" -c "$KCONF" -f install z3660scsi-k46
+grep -q "^kbootset -R .*/shadow\.[0-9]* --journal .* build --check$" "$KCHK" && \
+echo "$OUT" | grep -q "(kbootset build --check, status 3): nothing was installed" && [ ! -s "$SHIMLOG" ] \
+    && ok "... 'build --check' on the shadow, status 3 refused, nothing installed" || bad "build --check" "$(cat "$KCHK"; echo "$OUT")"
+kreset; echo yes > "$WORK/kc.has"
+run 0 "the check passes: the set installs as before" "$APKG" -c "$KCONF" -f install z3660scsi-k46
+grep -q "build --check$" "$KCHK" && grep -q '^pkgadd' "$SHIMLOG" && [ "$(grep -c . "$KLOG")" -eq 2 ] && noshadow \
+    && ok "... check, pkgadd, then the trigger's build and commit; no shadow left" \
+    || bad "passing check" "$(cat "$KCHK" "$SHIMLOG" "$KLOG")"
+kreset; echo build=1 > "$WORK/kc.mode"
+run 0 "the check cannot run (status 1): one line, and the transaction goes on" "$APKG" -c "$KCONF" -f install z3660scsi-k46
+echo "$OUT" | grep -q "the compose check could not run (kbootset status 1: build failed); the transaction goes on without it" && \
+grep -q '^pkgadd' "$SHIMLOG" && [ "$(grep -c . "$KLOG")" -eq 2 ] \
+    && ok "... said in one line, then pkgadd and the trigger" || bad "check status 1" "$OUT"
+# a shadow whose apkg is gone (SIGKILL, a power cut) goes with the next check
+mkdir -p "$ROOT/var/apkg/shadow.4000000/stand/k46"; echo x > "$ROOT/var/apkg/shadow.4000000/stand/k46/unix"
+kreset
+run 0 "a stale shadow of a dead apkg" "$APKG" -c "$KCONF" -f install z3660scsi-k46
+noshadow && ok "... is removed by the next check" || bad "stale shadow kept" "$(ls -d "$ROOT"/var/apkg/shadow.*)"
+# a signal during the check: the kbootset child is stopped, the shadow removed
+kreset; echo build=hang > "$WORK/kc.mode"; rm -f "$WORK/kc.pid"
+"$APKG" -c "$KCONF" -f install z3660scsi-k46 > "$WORK/sig.out" 2>&1 &
+AP=$!
+n=0; while [ ! -s "$WORK/kc.pid" ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
+kill -TERM $AP 2>/dev/null; wait $AP; rc=$?
+KP=$(cat "$WORK/kc.pid" 2>/dev/null)
+[ $rc -eq 143 ] && noshadow && [ ! -s "$SHIMLOG" ] && [ ! -f "$TXN" ] && \
+{ [ -z "$KP" ] || ! kill -0 "$KP" 2>/dev/null; } \
+    && ok "SIGTERM during the check: apkg dies by it, the shadow is gone, kbootset stopped, nothing installed" \
+    || bad "signal during the check (rc=$rc, kbootset $KP)" "$(cat "$WORK/sig.out"; ls -d "$ROOT"/var/apkg/shadow.* 2>&1)"
+rm -f "$WORK/kc.mode"
+
+# --- the pending note: refused after the install (gate 5 at commit, say) ---
+kreset; echo commit=4 > "$WORK/kb.mode"
+run 7 "the trigger's commit refused after the install: exit 7" "$APKG" -c "$KCONF" -f install z3660scsi-k46
+[ -f "$PEND" ] && grep -q "^gate gate 1 refused: /stand/k46/unix differs from its record$" "$PEND" && \
+grep -q "^pkg z3660scsi-k46 1.0$" "$PEND" \
+    && ok "... the pending note records kbootset's line and the set" || bad "pending note" "$(cat "$PEND" 2>&1)"
+echo "$OUT" | grep -q "kernel space: a package is installed that no boot generation holds" && \
+echo "$OUT" | grep -q "the set: z3660scsi-k46 1.0" && \
+echo "$OUT" | grep -q "kbootset refused it: gate 1 refused: /stand/k46/unix differs from its record" && \
+echo "$OUT" | grep -q "the generation committed before still boots: generation 5" && \
+echo "$OUT" | grep -q "next: remove or replace what kbootset's line names" \
+    && ok "... and says it in plain words: the set, the line, generation 5 still boots, the next step" \
+    || bad "pending note words" "$OUT"
+grep -q " status$" "$KSTAT" && ok "... the default generation read from 'kbootset status'" || bad "status call" "$(cat "$KSTAT")"
+: > "$KSTAT"
+run 0 "every command shows the note: apkg list" "$APKG" -c "$KCONF" list
+echo "$OUT" | grep -q "no boot generation holds" && echo "$OUT" | grep -q "still boots: generation 5" && [ ! -s "$KSTAT" ] \
+    && ok "... it does, from the note alone (no kbootset status run again)" || bad "note not shown by list" "$OUT $(cat "$KSTAT")"
+kreset; echo commit=4 > "$WORK/kb.mode"
+run 7 "apkg recover with the note, refused again" "$APKG" -c "$KCONF" recover
+[ -f "$PEND" ] && grep -q "^pkg z3660scsi-k46 1.0$" "$PEND" && [ ! -s "$SHIMLOG" ] \
+    && ok "... the note stays, with its set; nothing installed again" || bad "recover refused" "$(cat "$PEND" 2>&1)"
+kreset
+run 0 "apkg recover composes the installed set again" "$APKG" -c "$KCONF" recover
+[ ! -f "$PEND" ] && [ "$(cat "$KLOG")" = "kbootset --journal /var/kbootset/journal build
+kbootset --journal /var/kbootset/journal commit" ] && echo "$OUT" | grep -q "the pending kernel-space note is cleared" \
+    && ok "... build and commit, and the note is cleared" || bad "recover with the note" "$OUT $(cat "$KLOG")"
+run 0 "after that, apkg list says nothing of it" "$APKG" -c "$KCONF" list
+echo "$OUT" | grep -q "no boot generation holds" && bad "note still shown" "$OUT" || ok "... the note is gone"
+rm -rf "${ROOT:?}/etc/conf/modreg.d" "${ROOT:?}/etc/conf/modreg.local.d"
 
 # kbootset not there (today's boxes) / bootset=manual / -n / -R / --journal
 mkkconf "$WORK/conf-nokb" "file://$KR"
@@ -3815,6 +3944,31 @@ sed -n 's/^pkgadd .* \([A-Za-z]*\)$/\1/p' "$SHIMLOG" | tail -1 | grep -qx KSETK 
 grep -qx "version 2.0" "$XR/var/apkg/kpkg/kset-k" && grep -q "^VERSION=$KB49" "$XR/var/sadm/pkg/kbootset/pkginfo" \
     && ok "installed == floor is enough: no kbootset in the call, kset-k 2.0 taken" \
     || bad "kbootset floor -49 against -49" "$OUT $(cat "$SHIMLOG")"
+
+# the compose check runs the kbootset that will compose: here the set's own
+# (it joins the call, being newer), not the installed or configured one
+KBOWN=1.1.0.261202-50
+{
+    echo '#!/bin/sh'
+    echo "echo \"own \$*\" >> $KCHK"
+    echo '[ "$1" = --has ] && exit 2'
+    echo "echo \"kbootset: gate 0 refused: the set's own kbootset says no\""
+    echo 'exit 4'
+} > "$WORK/own-kb.sh"
+printf 'DIR /sbin\nCOPY /sbin/kbootset %s\n' "$WORK/own-kb.sh" \
+    | python3 "$TESTS/mkds.py" "$XP/kbootset-$KBOWN.pkg" kbootset $KBOWN
+xcat "$XS/repoO" "$KBOWN" "$K49" "$(xmods 2.0 k46.2.0 $NEWPIN 'a b c d')" 4
+mkkconf "$XS/confO" "file://$XS/repoO"
+sed -i -e "s|^cachedir=.*|cachedir=$XR/var/apkg/cache|" -e "s|^admin=.*|admin=$XR/var/apkg/admin|" "$XS/confO"
+xreset
+xa -c "$XS/confO" update >/dev/null 2>&1
+kreset
+run 7 "kbootset in the set: its own binary runs the check, and refuses" xa -c "$XS/confO" upgrade kset-k
+grep -qx "own --has build-check" "$KCHK" && grep -q "^own -R $XR/var/apkg/shadow\.[0-9]* --journal .* build$" "$KCHK" && \
+! grep -q "^kbootset " "$KCHK" && echo "$OUT" | grep -q "the set's own kbootset says no" && \
+[ ! -s "$SHIMLOG" ] && grep -qx "version 1.0" "$XR/var/apkg/kpkg/kset-k" \
+    && ok "... the set's kbootset $KBOWN was asked (not the installed one); nothing installed" \
+    || bad "own kbootset check" "$(cat "$KCHK"; echo "$OUT")"
 
 # no names: every newer package, one transaction; then nothing to do
 xreset

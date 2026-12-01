@@ -1708,7 +1708,7 @@ int kspace_replaces(const struct conf *cf, struct pkgent **todo, int nt,
  * when the file or the key is absent: the default), 0 = manual.  An
  * unknown value is taken as manual -- never write a boot store on a
  * setting we cannot read. */
-static int bootset_auto(const struct conf *cf)
+int bootset_auto(const struct conf *cf)
 {
     FILE *fp;
     char line[256];
@@ -1750,8 +1750,8 @@ static int bootset_auto(const struct conf *cf)
 
 /* the argv of one kbootset call: kbootset [-R t] --journal J <cmd>;
  * returns the index of <cmd> */
-static int kb_argv(const struct conf *cf, const char *cmd, char **argv,
-                    char **journal)
+int kb_argv(const struct conf *cf, const char *cmd, char **argv,
+            char **journal)
 {
     int a;
 
@@ -1961,8 +1961,10 @@ int kspace_trigger(const struct conf *cf, struct txn *t)
         return EX_BOOTSET;
     }
     rc = kb_call(cf, "build", last, sizeof(last));
-    if (rc == EX_BOOTGATE)
+    if (rc == EX_BOOTGATE) {
         kspace_diagnose(cf);
+        kspace_pending_write(cf, t, last);
+    }
     if (rc != EX_OK)
         return rc;
     /* between the two calls the built generation can be inspected
@@ -1975,9 +1977,12 @@ int kspace_trigger(const struct conf *cf, struct txn *t)
     if (rc != EX_OK) {
         warnx2("the generation was built but not committed: the next "
                "boot is unchanged");
+        if (rc == EX_BOOTGATE)
+            kspace_pending_write(cf, t, last);
         return rc;
     }
     printf("apkg: %s\n", last[0] != '\0' ? last :
            "kbootset commit done; power-cycle to boot it");
+    kspace_pending_clear(cf);
     return EX_OK;
 }

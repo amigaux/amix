@@ -29,7 +29,7 @@
 
 #include <stdio.h>
 
-#define APKG_VERSION "0.3.18"
+#define APKG_VERSION "0.3.19"
 
 /*
  * Built-in defaults for every knob on the fetch path.  All seven are
@@ -611,6 +611,27 @@ extern int kspace_replaces(const struct conf *cf, struct pkgent **todo,
  * printed). */
 struct txn;
 extern int kspace_trigger(const struct conf *cf, struct txn *t);
+/* bootset= of the target: 1 auto, 0 manual (kspace.c) */
+extern int bootset_auto(const struct conf *cf);
+/* the argv of one kbootset call: kbootset [-R t] --journal J <cmd>;
+ * *journal is xmalloc'd; returns the index of <cmd> (kspace.c) */
+extern int kb_argv(const struct conf *cf, const char *cmd, char **argv,
+                   char **journal);
+
+/* -------- the compose check and the pending note (compose.c) -------- */
+
+/* Before the first pkgadd of a transaction that runs the kbootset
+ * trigger: kbootset composes the set in a shadow root.  EX_OK (it
+ * composes, or the check could not run: said in one line) or EX_BOOTGATE
+ * (refused: nothing is installed) */
+extern int compose_check(const struct conf *cf, const struct txn *t);
+/* <target>/var/apkg/kspace.pending: written after a refused trigger,
+ * shown by every command, cleared by a commit that succeeds */
+extern void kspace_pending_write(const struct conf *cf, const struct txn *t,
+                                 const char *gate);
+extern void kspace_pending_show(const struct conf *cf);
+extern void kspace_pending_clear(const struct conf *cf);
+extern int kspace_pending_exists(const struct conf *cf);
 
 /* -------- util.c -------- */
 

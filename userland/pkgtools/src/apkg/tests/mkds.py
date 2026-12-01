@@ -28,9 +28,9 @@
 # sed); apkg and gen-catalog read the header and the cpio archives.
 import sys
 
-def newc(name, data):
+def newc(name, data, mode=0o100644):
     name_b = name.encode() + b"\0"
-    hdr = "070701" + "%08X" * 13 % (0, 0o100644, 0, 0, 1, 0, len(data),
+    hdr = "070701" + "%08X" * 13 % (0, mode, 0, 0, 1, 0, len(data),
                                      0, 0, 0, 0, len(name_b), 0)
     out = hdr.encode() + name_b
     out += b"\0" * ((4 - len(out) % 4) % 4)
@@ -78,7 +78,7 @@ for d in directives:
     if not t or t[0] in ("PKGMAP", "PKGINFO", "CDEV", "BDEV"):
         continue
     if t[0] == "DIR":
-        pay += newc("root" + t[1], b"")
+        pay += newc("root" + t[1], b"", 0o40755)
     elif t[0] == "COPY":
         pay += newc("root" + t[1], open(t[2], "rb").read())
     elif t[0] in ("FILE", "SHARED"):

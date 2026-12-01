@@ -1,6 +1,6 @@
 .\" apkg.1 - manual page for apkg, the Amix remote package client.
 .\" Copyright (c) 2026 Jussi Alanärä.  MIT license - see LICENSE.
-.TH APKG 1 "November 2026" "apkg 0.3.18" "Amix User Commands"
+.TH APKG 1 "December 2026" "apkg 0.3.19" "Amix User Commands"
 .SH NAME
 apkg \- remote package client for Amiga Unix (SVR4)
 .SH SYNOPSIS
@@ -307,7 +307,11 @@ first (see
 .BR "INTERRUPTED INSTALLS" ).
 With no journal,
 .B recover
-installs again, from the catalog, every package an install left partial.
+installs again, from the catalog, every package an install left partial;
+and while the pending note of a refused kernel-space set is there (see
+.BR "KERNEL SPACE" ),
+it runs the kbootset build and commit again, and a commit that succeeds
+clears the note.
 .TP
 .B version
 Print the client version.
@@ -838,6 +842,81 @@ cannot run, exits 6 and keeps the journal, so
 .B apkg recover
 runs the build and commit again.  A failure after a good build leaves
 the built generation uncommitted.
+.SS "The compose check"
+Before the first pkgadd of a transaction that will run that build and
+commit (from apkg 0.3.19, with
+.BR bootset=auto ,
+and not under
+.BR \-n ),
+apkg asks kbootset whether the set would compose, on the files as they
+would be after the transaction, and installs nothing when it would not.
+It lays a shadow root,
+.BI /var/apkg/shadow. pid\fR:
+the line directories
+.BI /stand/k NN /
+and
+.B /etc/conf/mod.d/
+(hard links where the filesystem allows; kbootset only reads them), and
+copies of
+.BR /etc/conf/modreg.d/ ,
+.BR /etc/conf/modreg.local.d/ ,
+the install records and
+.BR /etc/default/bootset .
+The files of a package the transaction replaces or removes leave it,
+and each kernel-space package's payload and the record apkg would write
+for it take their place.  Then the kbootset that will compose runs on
+it: the transaction's own when kbootset is in the set, else the
+installed one.
+.B "kbootset \-\-has build\-check"
+asks it whether it has
+.BR "build \-\-check" ;
+when it does, apkg runs
+.B "kbootset \-R"
+.I shadow
+.B \-\-journal
+.IB shadow /var/kbootset/journal
+.BR "build \-\-check" ,
+which runs build's gates and commit's planning and writes nothing;
+otherwise the same without
+.BR \-\-check ,
+a plain build, which writes only below the shadow.
+.PP
+kbootset status 3 or 4 refuses the transaction: apkg passes kbootset's
+lines on, says "nothing was installed" and exits 7, and the installed
+tree, the journal and the boot store are as they were.  When the check
+cannot be laid or run (no kbootset, too little space, kbootset status 1
+or 2) apkg says so in one line and the transaction goes on as it did
+before the check existed.  The shadow is removed on every way out,
+SIGINT, SIGTERM, SIGHUP and SIGQUIT included (the kbootset it runs is
+stopped first); a shadow left by an apkg that is gone (SIGKILL, a power
+cut) is removed by the next check.  With
+.B \-v
+apkg names the call, the time it took and the shadow's size.
+.PP
+A plain build does not see the refusals only
+.B "kbootset commit"
+makes: a read-only boot store; a full control block (it needs
+.BR "kbootset collect" );
+a generation with too many members; a manifest too long, or one the
+loader's parser refuses; the arena (gate 4: the manifest and the
+root-class modules against the kernel's arena); store space (gate 5).
+.B "build \-\-check"
+sees them all.  Without it such a set is installed and then refused at
+commit, and the pending note below says so.
+.SS "The pending note"
+When kbootset refuses the build or the commit after the packages are
+installed (status 3 or 4), the installed set is one no boot generation
+holds; the generation committed before still boots.  apkg writes
+.B /var/apkg/kspace.pending
+with kbootset's line, the set and the generations
+.B "kbootset status"
+names, and every apkg command shows it, in plain words, until a commit
+succeeds: what is installed, kbootset's line verbatim, the generation
+that still boots (and the one on trial, when there is one), and the next
+step: remove or replace what the line names, or fix it, then
+.BR "apkg recover" ,
+which runs the build and commit again.  Any later transaction that
+composes and commits clears it as well.
 .SH OPTIONS
 .TP
 .B \-n
@@ -1448,7 +1527,10 @@ kbootset could not run, failed (status 1) or rejected its arguments
 .TP
 .B 7
 kbootset refused the build or commit by a rule (status 3) or at a gate
-(status 4); the committed generation is unchanged.
+(status 4); the committed generation is unchanged.  When the compose check
+refused, nothing was installed; when the trigger refused after the
+install, the pending note says what is installed (see
+.BR "KERNEL SPACE" ).
 .SH FILES
 .PD 0
 .TP 24
@@ -1509,6 +1591,16 @@ apkg's install records of kernel-space packages; kbootset reads them
 .TP
 .B /var/apkg/txn
 the transaction journal
+.TP
+.BI /var/apkg/shadow. pid
+the compose check's shadow root, while the check runs
+.TP
+.B /var/apkg/kspace.pending
+the pending note of a kernel-space set kbootset refused after the install
+.TP
+.B /dev/kinfo
+the kernel facts kbootset reads; kbootset makes the node (c 53 0) when it
+is missing, during the compose check as at the trigger
 .TP
 .B /etc/default/bootset
 .B bootset=auto

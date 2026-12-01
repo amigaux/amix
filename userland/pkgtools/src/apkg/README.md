@@ -129,6 +129,20 @@ NOTES.md 2026-10-25 is the record of what was built and how it was tested.
   statuses 0–4 map to apkg's 0/6/7.  `bootset=manual` in
   `/etc/default/bootset` prints the commands.  `kbootset=` and
   `kbootset_journal=` in apkg.conf move the binary and the journal.
+- **Compose check** (0.3.19, [compose.c](compose.c)).  Before the first
+  pkgadd of a transaction that will run the trigger, kbootset composes the
+  set in a shadow root, `/var/apkg/shadow.<pid>`: the line directories and
+  modules linked, parameters, records and bootset copied, the transaction's
+  payloads and records laid over them.  The kbootset that will compose runs
+  on it (the set's own when kbootset is in it): `build --check` when
+  `kbootset --has build-check` says so (C2-4 v33), else a plain build.
+  Status 3/4 refuses with exit 7 and nothing installed; a check that cannot
+  run is one line and the transaction goes on.  The shadow goes on every
+  exit, the four catchable signals included.
+- **Pending note.**  A trigger refused after the install writes
+  `/var/apkg/kspace.pending` (kbootset's line, the set, the generations
+  `kbootset status` names); every command shows it until a commit succeeds,
+  and `apkg recover` with no journal runs the build and commit again.
 - **Journal.** `/var/apkg/txn` from "all staged and verified" to "done";
   kept only when `apkg recover` has work left (an interruption, a failed
   pkgadd in a kernel-space transaction, an owed trigger).  A pending journal
@@ -522,7 +536,11 @@ the amix checkout this directory is in, and without it says SKIP and exits 77) b
 real kbootset with the kit's Makefile, has `tools/repo/gen-catalog.py`
 describe a kernel package from its own sidecar, and lets apkg install it
 and trigger it: gate 1 accepts apkg's record, gate 2 accepts the sidecar's
-kabi/pin as they arrive in it, and a hand-written catalog with another kabi maps to exit 7.
+kabi/pin as they arrive in it, and a hand-written catalog with another kabi
+is refused by the compose check with exit 7, the installed tree
+byte-identical.  A kernel too big for the store (gate 5, commit's) is
+refused before the install by a kbootset with `build --check`; without
+it, it installs and the pending note says so.
 
 The resolver has its own fake nameserver
 ([tests/fake-dns.py](tests/fake-dns.py)), one scripted behaviour per

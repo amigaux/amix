@@ -125,7 +125,11 @@ PKGTRANS="$HOSTBIN/pkgtrans"
 # at", and names a CD written without Rock Ridge or Joliet names.
 # 0.3.18 (2026-11-30): a kernel-space entry's #kdesc line (C2-2 v9) is its
 # description in info, list and search.
-VER_APKG="0.3.18"
+# 0.3.19 (2026-12-01): the compose check -- kbootset composes a kernel-space
+# set in a shadow root before the first pkgadd, and a refusal there
+# installs nothing; a refusal after the install leaves a pending note
+# every command shows until a commit succeeds.
+VER_APKG="0.3.19"
 # VER_ENG: 1.12.1 (2026-10-05) -- the first engine mint whose binaries carry
 # no 68060-unimplemented integer instruction (heirloom/amix-cc expands the
 # 64-bit multiply; scan060 gates it below).  1.12.0 names TWO different
@@ -180,11 +184,11 @@ VER_ENG="1.12.10"
 # taken from the environment (a build container sets its own) nor from this
 # file's last commit (which every arm here shares).  EPOCH_ENG:
 # 2026-11-06 00:00:00 UTC, the day 1.12.10 was set (1.12.9's was 1793836800,
-# 1.12.7's and 1.12.8's 1793750400, 1.12.6's 1793577600, 1.12.5's 1793318400); EPOCH_APKG: 2026-11-30
-# 00:00:00 UTC, the day 0.3.18 was set (0.3.17's was 1795910400, 0.3.16's 1795737600, 0.3.15's 1795651200, 0.3.14's 1795478400, 0.3.12 and 0.3.13's 1794700800, 0.3.7 to 0.3.11's 1793750400, 0.3.6's 1793577600, 0.3.5's
+# 1.12.7's and 1.12.8's 1793750400, 1.12.6's 1793577600, 1.12.5's 1793318400); EPOCH_APKG: 2026-12-01
+# 00:00:00 UTC, the day 0.3.19 was set (0.3.18's was 1795996800, 0.3.17's 1795910400, 0.3.16's 1795737600, 0.3.15's 1795651200, 0.3.14's 1795478400, 0.3.12 and 0.3.13's 1794700800, 0.3.7 to 0.3.11's 1793750400, 0.3.6's 1793577600, 0.3.5's
 # 1793491200, 0.3.4's
 # 1793318400).  The other arms roll without one, as before.
-EPOCH_APKG=1795996800
+EPOCH_APKG=1796083200
 EPOCH_ENG=1793923200
 VER_DEMO="1.0"
 # m4: the stock bytes of the Amix 2.1 tape, so the stock set's VERSION.
@@ -664,6 +668,8 @@ EOF
   # every other payload byte is 0.3.16's.
   # Version 0.3.18 (2026-11-30).  The apkg binary and apkg.1 change;
   # every other payload byte is 0.3.17's.
+  # Version 0.3.19 (2026-12-01).  The apkg binary and apkg.1 change;
+  # every other payload byte is 0.3.18's.
   { printf 'APKG: the apkg client, contents-fsck and amix-sadm-migrate, MIT.\n'
     printf 'Source: https://github.com/amigaux/amix, in userland/pkgtools.\n\n'
     cat "$REPO/src/apkg/LICENSE"; } > "$A/copyright"

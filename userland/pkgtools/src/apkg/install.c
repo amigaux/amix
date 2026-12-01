@@ -986,6 +986,13 @@ static int commit_txn(const struct conf *cf, const struct source *src,
     for (i = 0; i < nt; i++)
         txn_add(&t, todo[i], insts[i], files[i], ow[i], sid);
     free(sid);
+    /* the compose check: refused, and nothing is installed */
+    if ((rc = compose_check(cf, &t)) != EX_OK) {
+        txn_free(&t);
+        if (pkgrm != NULL)
+            free(pkgrm);
+        return rc;
+    }
     if (txn_save(cf, &t) != 0) {
         txn_free(&t);
         if (pkgrm != NULL)
@@ -1939,6 +1946,11 @@ int cmd_remove(const struct conf *cf, struct catalog *cat,
     kent.pkginst = key;                 /* the record's file (txn_add) */
     txn_init(&t, "remove");
     txn_add(&t, &kent, pkginst, "-", 0, "-");
+    if ((rc = compose_check(cf, &t)) != EX_OK) {
+        txn_free(&t);
+        free(pkgrm);
+        return rc;
+    }
     if (txn_save(cf, &t) != 0) {
         txn_free(&t);
         free(pkgrm);
@@ -2043,6 +2055,11 @@ int cmd_recover(const struct conf *cf)
     int rc;
 
     if (!txn_exists(cf)) {
+        if (kspace_pending_exists(cf) && !opt_force) {
+            printf("no unfinished transaction; composing the installed "
+                   "kernel-space set again (the pending note)\n");
+            return kspace_trigger(cf, NULL);
+        }
         printf("no unfinished transaction\n");
         return EX_OK;
     }

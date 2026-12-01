@@ -572,6 +572,8 @@ int main(int argc, char **argv)
 
     if (conf_load(conffile, root_opt, &cf) != 0)
         return EX_USAGE;
+    /* a set kbootset refused after it was installed: said every time */
+    kspace_pending_show(&cf);
 
     if (strcmp(verb, "update") == 0) {
         if (i != argc) {

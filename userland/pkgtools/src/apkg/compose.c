@@ -1,0 +1,1184 @@
+/*
+ * compose.c - the compose check before a kernel-space transaction, and
+ * the pending note after a refusal that came too late for it (0.3.19).
+ *
+ * Copyright (c) 2026 Jussi Alanärä.
+ * MIT license - see LICENSE in this directory.
+ *
+ * The compose check.  Before the first pkgadd of a transaction that will
+ * run the kbootset trigger (C2-4 §3), apkg asks kbootset whether the set
+ * would compose, on the files as they would be after the transaction:
+ *
+ *   1. a shadow root S = <target>/var/apkg/shadow.<pid> holds the line
+ *      directories /stand/k<NN>/ and /etc/conf/mod.d/ (hard links where
+ *      the filesystem allows; kbootset build only reads them), and
+ *      copies of /etc/conf/modreg.d/, /etc/conf/modreg.local.d/, the
+ *      install records /var/apkg/kpkg/ and /etc/default/bootset;
+ *   2. the files a package of the transaction replaces or removes (its
+ *      record's `file` lines) leave S, and every kernel-space package's
+ *      payload (its datastream's root/ archive) is laid in their place,
+ *      with the record apkg would write for it (C2-2 §2);
+ *   3. the kbootset that will compose runs on S: the transaction's own
+ *      (its /sbin/kbootset, from its datastream) when kbootset is in the
+ *      set, else the installed one.  `kbootset --has build-check` asks it
+ *      whether it has `build --check` (C2-4 v33: build's gates and
+ *      commit's planning, nothing written); without it, a plain
+ *      `kbootset -R S --journal S/var/kbootset/journal build`, which
+ *      writes only S/stand/gen and S/etc/default/bootset.
+ *
+ * Status 3 or 4: the transaction is refused before anything is installed
+ * (exit 7, kbootset's line passed on).  Any other outcome -- the check
+ * could not be laid or run, status 1 or 2 -- is said in one line, and the
+ * transaction goes on as before the check existed.  S is removed on every
+ * path, on SIGINT, SIGTERM, SIGHUP and SIGQUIT too (with the kbootset
+ * child stopped first); a shadow whose apkg is gone (SIGKILL, a power
+ * cut) is removed by the next check.
+ *
+ * A plain build sees every gate kbootset checks at build.  Commit alone
+ * checks the store (read-only, a full control block, store space: gate
+ * 5), the arena (gate 4) and the manifest; only `build --check` sees
+ * those before the install.
+ *
+ * The pending note.  When the trigger is refused after the packages are
+ * installed (status 3 or 4 at build or commit), <target>/var/apkg/
+ * kspace.pending records the kbootset line and the set; every apkg
+ * command shows it until a commit succeeds.  `apkg recover` with no
+ * journal runs the build and commit again.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <errno.h>
+#include <signal.h>
+#include <time.h>
+#include <fcntl.h>
+#include <dirent.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "apkg.h"
+
+#define SHADOW_PFX  "shadow."
+#define PENDING     "/var/apkg/kspace.pending"
+#define KB_PATH     "/sbin/kbootset"
+
+/* ---------------- the shadow's lifetime ---------------- */
+
+static char *sh_dir = NULL;     /* the shadow being laid, for the handler */
+static int sh_child = 0;        /* the kbootset running on it             */
+
+static int sh_rm(const char *path)
+{
+    struct stat st;
+    DIR *d;
+    struct dirent *de;
+    char *sub;
+    int rc;
+
+    if (lstat(path, &st) != 0)
+        return errno == ENOENT ? 0 : -1;
+    if (!S_ISDIR(st.st_mode))
+        return unlink(path);
+    rc = 0;
+    d = opendir(path);
+    if (d != NULL) {
+        while ((de = readdir(d)) != NULL) {
+            if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
+                continue;
+            sub = cat3(path, "/", de->d_name);
+            if (sh_rm(sub) != 0)
+                rc = -1;
+            free(sub);
+        }
+        closedir(d);
+    }
+    if (rmdir(path) != 0)
+        rc = -1;
+    return rc;
+}
+
+static void sh_signal(int sig)
+{
+    int st;
+
+    if (sh_child > 0) {
+        (void)kill(sh_child, SIGTERM);
+        (void)waitpid(sh_child, &st, 0);
+        sh_child = 0;
+    }
+    if (sh_dir != NULL)
+        (void)sh_rm(sh_dir);
+    (void)signal(sig, SIG_DFL);
+    (void)kill(getpid(), sig);
+    _exit(128 + sig);
+}
+
+static void (*old_int)(int);
+static void (*old_term)(int);
+static void (*old_hup)(int);
+static void (*old_quit)(int);
+
+static void sh_guard(const char *dir)
+{
+    sh_dir = (char *)dir;
+    old_int = signal(SIGINT, sh_signal);
+    old_term = signal(SIGTERM, sh_signal);
+    old_hup = signal(SIGHUP, sh_signal);
+    old_quit = signal(SIGQUIT, sh_signal);
+}
+
+static void sh_unguard(void)
+{
+    (void)signal(SIGINT, old_int);
+    (void)signal(SIGTERM, old_term);
+    (void)signal(SIGHUP, old_hup);
+    (void)signal(SIGQUIT, old_quit);
+    sh_dir = NULL;
+}
+
+/* shadows left by an apkg that is gone (SIGKILL, a power cut) */
+static void sweep_stale(const char *apkgdir)
+{
+    DIR *d;
+    struct dirent *de;
+    char *sub;
+    long pid;
+
+    d = opendir(apkgdir);
+    if (d == NULL)
+        return;
+    while ((de = readdir(d)) != NULL) {
+        if (strncmp(de->d_name, SHADOW_PFX, sizeof(SHADOW_PFX) - 1) != 0)
+            continue;
+        pid = atol(de->d_name + sizeof(SHADOW_PFX) - 1);
+        if (pid <= 0 || pid == (long)getpid())
+            continue;
+        if (kill((pid_t)pid, 0) == 0 || errno != ESRCH)
+            continue;
+        sub = cat3(apkgdir, "/", de->d_name);
+        if (sh_rm(sub) == 0)
+            note("removed the compose check's shadow %s (apkg %ld is gone)",
+                 sub, pid);
+        free(sub);
+    }
+    closedir(d);
+}
+
+/* ---------------- laying the shadow ---------------- */
+
+/* dst := src: a hard link when link_ok and the filesystem allows, else a
+ * copy (dst unlinked first, so a linked file is never written through) */
+static int put_file(const char *src, const char *dst, int link_ok)
+{
+    struct stat st;
+    char buf[8192];
+    int in;
+    int out;
+    int n;
+    int rc;
+
+    if (stat(src, &st) != 0)
+        return -1;
+    (void)unlink(dst);
+    if (link_ok && link(src, dst) == 0)
+        return 0;
+    in = open(src, O_RDONLY);
+    if (in < 0)
+        return -1;
+    out = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (out < 0) {
+        close(in);
+        return -1;
+    }
+    rc = 0;
+    while ((n = (int)read(in, buf, sizeof(buf))) > 0)
+        if (write(out, buf, (unsigned)n) != n) {
+            rc = -1;
+            break;
+        }
+    if (n < 0)
+        rc = -1;
+    close(in);
+    if (close(out) != 0)
+        rc = -1;
+    if (rc == 0)
+        (void)chmod(dst, st.st_mode & 07777);
+    return rc;
+}
+
+/* the regular files and directories of src under dst; a src that is not
+ * there is nothing to mirror */
+static int mirror(const char *src, const char *dst, int link_ok)
+{
+    struct stat st;
+    DIR *d;
+    struct dirent *de;
+    char *s;
+    char *t;
+    int rc;
+
+    if (lstat(src, &st) != 0)
+        return errno == ENOENT ? 0 : -1;
+    if (S_ISREG(st.st_mode)) {
+        t = dirname_of(dst);
+        rc = mkpath(t);
+        free(t);
+        return rc != 0 ? -1 : put_file(src, dst, link_ok);
+    }
+    if (!S_ISDIR(st.st_mode))
+        return 0;
+    if (mkpath(dst) != 0)
+        return -1;
+    d = opendir(src);
+    if (d == NULL)
+        return -1;
+    rc = 0;
+    while (rc == 0 && (de = readdir(d)) != NULL) {
+        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
+            continue;
+        s = cat3(src, "/", de->d_name);
+        t = cat3(dst, "/", de->d_name);
+        rc = mirror(s, t, link_ok);
+        free(s);
+        free(t);
+    }
+    closedir(d);
+    return rc;
+}
+
+static unsigned long hexn(const char *p, int n)
+{
+    unsigned long v;
+    int i;
+    int c;
+
+    v = 0;
+    for (i = 0; i < n; i++) {
+        c = (unsigned char)p[i];
+        if (c >= '0' && c <= '9')
+            c -= '0';
+        else if (c >= 'a' && c <= 'f')
+            c = c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F')
+            c = c - 'A' + 10;
+        else
+            return (unsigned long)-1;
+        v = v * 16 + (unsigned long)c;
+    }
+    return v;
+}
+
+static unsigned long octn(const char *p, int n)
+{
+    unsigned long v;
+    int i;
+
+    v = 0;
+    for (i = 0; i < n; i++) {
+        if (p[i] < '0' || p[i] > '7')
+            return (unsigned long)-1;
+        v = v * 8 + (unsigned long)(p[i] - '0');
+    }
+    return v;
+}
+
+static void why_set(char *why, unsigned cap, const char *a, const char *b)
+{
+    unsigned n;
+
+    n = 0;
+    while (a != NULL && *a != '\0' && n + 1 < cap)
+        why[n++] = *a++;
+    while (b != NULL && *b != '\0' && n + 1 < cap)
+        why[n++] = *b++;
+    why[n] = '\0';
+}
+
+/* a payload name is laid only when it stays below its base */
+static int safe_rel(const char *rel)
+{
+    const char *p;
+
+    if (*rel == '\0' || *rel == '/')
+        return 0;
+    for (p = rel; *p != '\0'; ) {
+        if (p[0] == '.' && p[1] == '.' && (p[2] == '/' || p[2] == '\0'))
+            return 0;
+        while (*p != '\0' && *p != '/')
+            p++;
+        while (*p == '/')
+            p++;
+    }
+    return 1;
+}
+
+static void list_add(char ***list, int *n, const char *s)
+{
+    *list = (char **)xrealloc((char *)*list,
+                              (unsigned)((*n + 1) * sizeof(char *)));
+    (*list)[(*n)++] = xstrdup(s);
+}
+
+static void list_free(char **list, int n)
+{
+    int i;
+
+    for (i = 0; i < n; i++)
+        free(list[i]);
+    if (list != NULL)
+        free((char *)list);
+}
+
+/* Lay the payload of a datastream -- the root/<path> (and reloc/<path>,
+ * below basedir) entries of the archives after the first -- under base.
+ * The installed path of every regular file goes into *list.  0 = laid,
+ * -1 = not (why). */
+static int ds_extract(const char *ds, const char *base, const char *basedir,
+                      char ***list, int *nlist, char *why, unsigned cap)
+{
+    FILE *fp;
+    FILE *out;
+    char hdr[8193];
+    char name[512];
+    char buf[8192];
+    char *inst;
+    char *dst;
+    char *dir;
+    const char *rel;
+    unsigned long off;
+    unsigned long mode;
+    unsigned long fsz;
+    unsigned long nsz;
+    unsigned long dataoff;
+    unsigned long left;
+    unsigned n;
+    unsigned i;
+    int arch;
+    int odc;
+    int rc;
+
+    fp = fopen(ds, "rb");
+    if (fp == NULL) {
+        why_set(why, cap, "cannot read ", ds);
+        return -1;
+    }
+    n = (unsigned)fread(hdr, 1, sizeof(hdr) - 1, fp);
+    hdr[n] = '\0';
+    off = 0;
+    for (i = 0; i + 16 <= n; i++)
+        if (memcmp(hdr + i, "# end of header\n", 16) == 0) {
+            off = (i + 16 + 511UL) & ~511UL;
+            break;
+        }
+    if (n < 21 || strncmp(hdr, "# PaCkAgE DaTaStReAm\n", 21) != 0 ||
+        off == 0) {
+        fclose(fp);
+        why_set(why, cap, "not a datastream: ", ds);
+        return -1;
+    }
+    arch = 0;
+    rc = 0;
+    for (;;) {
+        if (fseek(fp, (long)off, SEEK_SET) != 0 ||
+            fread(hdr, 1, 110, fp) < 76)
+            break;
+        if (strncmp(hdr, "070701", 6) == 0 || strncmp(hdr, "070702", 6) == 0) {
+            odc = 0;
+            mode = hexn(hdr + 14, 8);
+            fsz = hexn(hdr + 54, 8);
+            nsz = hexn(hdr + 94, 8);
+        } else if (strncmp(hdr, "070707", 6) == 0) {
+            odc = 1;
+            mode = octn(hdr + 18, 6);
+            nsz = octn(hdr + 59, 6);
+            fsz = octn(hdr + 65, 11);
+        } else {
+            if (arch == 0) {
+                why_set(why, cap, "not a cpio archive in ", ds);
+                rc = -1;
+            }
+            break;          /* past the last archive */
+        }
+        if (mode == (unsigned long)-1 || fsz == (unsigned long)-1 ||
+            nsz == (unsigned long)-1 || nsz == 0 || nsz > sizeof(name)) {
+            why_set(why, cap, "a bad cpio header in ", ds);
+            rc = -1;
+            break;
+        }
+        if (fseek(fp, (long)(off + (odc ? 76 : 110)), SEEK_SET) != 0 ||
+            fread(name, 1, (unsigned)nsz, fp) != (unsigned)nsz) {
+            why_set(why, cap, "a truncated cpio name in ", ds);
+            rc = -1;
+            break;
+        }
+        name[nsz - 1] = '\0';
+        dataoff = off + (odc ? 76 : 110) + nsz;
+        if (!odc)
+            dataoff = (dataoff + 3) & ~3UL;
+        off = dataoff + fsz;
+        if (!odc)
+            off = (off + 3) & ~3UL;
+        if (strcmp(name, "TRAILER!!!") == 0) {
+            arch++;
+            off = (off + 511UL) & ~511UL;
+            continue;
+        }
+        if (arch == 0)
+            continue;
+        if (strncmp(name, "root/", 5) == 0) {
+            rel = name + 5;
+            inst = cat2("/", rel);
+        } else if (strncmp(name, "reloc/", 6) == 0) {
+            rel = name + 6;
+            inst = strcmp(basedir, "/") == 0 ? cat2("/", rel) :
+                   cat3(basedir, "/", rel);
+        } else {
+            continue;       /* pkginfo, pkgmap, install/, root, reloc */
+        }
+        if (!safe_rel(rel) || inst[0] != '/') {
+            why_set(why, cap, "a payload path outside the root: ", name);
+            free(inst);
+            rc = -1;
+            break;
+        }
+        dst = cat2(base, inst);
+        if ((mode & 0170000UL) == 0040000UL) {
+            if (mkpath(dst) != 0) {
+                why_set(why, cap, "cannot create ", dst);
+                rc = -1;
+            }
+        } else if ((mode & 0170000UL) == 0100000UL) {
+            dir = dirname_of(dst);
+            if (mkpath(dir) != 0) {
+                why_set(why, cap, "cannot create ", dir);
+                rc = -1;
+            }
+            free(dir);
+            (void)unlink(dst);          /* never through a link */
+            out = rc == 0 ? fopen(dst, "wb") : NULL;
+            if (rc == 0 && out == NULL) {
+                why_set(why, cap, "cannot write ", dst);
+                rc = -1;
+            }
+            if (rc == 0 && fseek(fp, (long)dataoff, SEEK_SET) != 0)
+                rc = -1;
+            for (left = fsz; rc == 0 && left > 0; left -= n) {
+                n = left > sizeof(buf) ? (unsigned)sizeof(buf) :
+                    (unsigned)left;
+                if (fread(buf, 1, n, fp) != n) {
+                    why_set(why, cap, "a truncated payload in ", ds);
+                    rc = -1;
+                } else if (fwrite(buf, 1, n, out) != n) {
+                    why_set(why, cap, "cannot write ", dst);
+                    rc = -1;
+                }
+                if (rc != 0)
+                    break;
+            }
+            if (out != NULL && fclose(out) != 0 && rc == 0) {
+                why_set(why, cap, "cannot write ", dst);
+                rc = -1;
+            }
+            if (rc == 0) {
+                (void)chmod(dst, (int)(mode & 07777));
+                list_add(list, nlist, inst);
+            }
+        }
+        free(dst);
+        free(inst);
+        if (rc != 0)
+            break;
+    }
+    fclose(fp);
+    if (rc == 0 && arch < 2) {
+        why_set(why, cap, "no payload archive in ", ds);
+        rc = -1;
+    }
+    return rc;
+}
+
+static int cmp_str(const void *a, const void *b)
+{
+    return strcmp(*(char * const *)a, *(char * const *)b);
+}
+
+/* the record apkg writes after the pkgadd (C2-2 §2, kpkg_write_record_
+ * fields), written for the shadow from the laid payload */
+static int shadow_record(const char *S, const struct txnpkg *p,
+                         char **paths, int n)
+{
+    char *dir;
+    char *path;
+    char *tmp;
+    char *full;
+    char hex[65];
+    FILE *fp;
+    long sz;
+    int i;
+    int rc;
+
+    dir = cat2(S, "/var/apkg/kpkg");
+    if (mkpath(dir) != 0) {
+        free(dir);
+        return -1;
+    }
+    path = cat3(dir, "/", p->reckey);
+    free(dir);
+    tmp = cat2(path, ".new");
+    fp = fopen(tmp, "w");
+    if (fp == NULL) {
+        free(tmp);
+        free(path);
+        return -1;
+    }
+    qsort((char *)paths, (unsigned)n, sizeof(char *), cmp_str);
+    fprintf(fp, "name %s\n", p->name);
+    fprintf(fp, "version %s\n", p->version);
+    fprintf(fp, "role %s\n", p->role);
+    fprintf(fp, "line %s\n", p->kline);
+    if (strcmp(p->role, "loader") == 0) {
+        fprintf(fp, "loader %s\n", p->loaderv);
+    } else {
+        fprintf(fp, "kabi %s\n", p->kabi);
+        fprintf(fp, "pin %s\n", p->pin);
+    }
+    fprintf(fp, "sha256 %s\n", p->sha256);
+    fprintf(fp, "source %s\n", p->source);
+    fprintf(fp, "installed %ld\n", (long)time((time_t *)0));
+    fprintf(fp, "verified no\n");
+    rc = 0;
+    for (i = 0; i < n && rc == 0; i++) {
+        full = cat2(S, paths[i]);
+        sz = file_size(full);
+        if (sz < 0 || sha256_file(full, hex) != 0)
+            rc = -1;
+        else
+            fprintf(fp, "file %s %ld %s\n", paths[i], sz, hex);
+        free(full);
+    }
+    if (fclose(fp) != 0)
+        rc = -1;
+    if (rc == 0 && rename(tmp, path) != 0)
+        rc = -1;
+    if (rc != 0)
+        (void)unlink(tmp);
+    free(tmp);
+    free(path);
+    return rc;
+}
+
+/* a package the transaction replaces or removes: its recorded files and
+ * its record leave the shadow (an upgrade's new payload comes after) */
+static void shadow_drop(const struct conf *cf, const char *S,
+                        const char *reckey)
+{
+    char line[1024];
+    char *live;
+    char *p;
+    char *e;
+    char *full;
+    FILE *fp;
+
+    live = cat3(cf->kpkgdir, "/", reckey);
+    fp = fopen(live, "r");
+    free(live);
+    if (fp != NULL) {
+        while (fgets(line, (int)sizeof(line), fp) != NULL) {
+            if (strncmp(line, "file /", 6) != 0)
+                continue;
+            p = line + 5;
+            for (e = p; *e != '\0' && *e != ' ' && *e != '\n'; e++)
+                ;
+            *e = '\0';
+            full = cat2(S, p);
+            (void)unlink(full);
+            free(full);
+        }
+        fclose(fp);
+    }
+    full = cat3(S, "/var/apkg/kpkg/", reckey);
+    (void)unlink(full);
+    free(full);
+}
+
+/* bytes of the shadow's own files (not linked from the live tree), and
+ * how many are links: the check's disk cost, said with -v */
+static void shadow_size(const char *path, long *own, long *linked)
+{
+    struct stat st;
+    DIR *d;
+    struct dirent *de;
+    char *sub;
+
+    if (lstat(path, &st) != 0)
+        return;
+    if (S_ISREG(st.st_mode)) {
+        if (st.st_nlink > 1)
+            (*linked)++;
+        else
+            *own += (long)st.st_size;
+        return;
+    }
+    if (!S_ISDIR(st.st_mode))
+        return;
+    d = opendir(path);
+    if (d == NULL)
+        return;
+    while ((de = readdir(d)) != NULL) {
+        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
+            continue;
+        sub = cat3(path, "/", de->d_name);
+        shadow_size(sub, own, linked);
+        free(sub);
+    }
+    closedir(d);
+}
+
+/* ---------------- running kbootset quietly ---------------- */
+
+/* one kbootset call, stdout and stderr read back: every line passed
+ * through with -v (unless all); the "kbootset: " lines (all: every line)
+ * kept in lines[] (cut at cap), the last "kbootset: " one in last[].
+ * Returns the exit status, -1 when it could not run or died on a signal. */
+static int quiet_run(char **argv, int all, char *lines, unsigned linescap,
+                     char *last, unsigned lastcap)
+{
+    int pfd[2];
+    int pid;
+    int st;
+    int fd;
+    char buf[512];
+    char line[1024];
+    unsigned used;
+    unsigned n;
+    unsigned k;
+    int r;
+    int j;
+
+    lines[0] = '\0';
+    last[0] = '\0';
+    fflush(stdout);
+    fflush(stderr);
+    if (pipe(pfd) != 0)
+        return -1;
+    pid = fork();
+    if (pid < 0) {
+        close(pfd[0]);
+        close(pfd[1]);
+        return -1;
+    }
+    if (pid == 0) {
+        close(pfd[0]);
+        fd = open("/dev/null", O_RDONLY);
+        if (fd >= 0) {
+            (void)dup2(fd, 0);
+            if (fd > 0)
+                (void)close(fd);
+        }
+        (void)dup2(pfd[1], 1);
+        (void)dup2(pfd[1], 2);
+        if (pfd[1] > 2)
+            (void)close(pfd[1]);
+        execv(argv[0], argv);
+        _exit(127);
+    }
+    sh_child = pid;
+    close(pfd[1]);
+    used = 0;
+    for (;;) {
+        r = (int)read(pfd[0], buf, sizeof(buf));
+        if (r <= 0)
+            break;
+        for (j = 0; j < r; j++) {
+            if (used < sizeof(line) - 1)
+                line[used++] = buf[j];
+            if (buf[j] != '\n' && used < sizeof(line) - 1)
+                continue;
+            line[used] = '\0';
+            used = 0;
+            if (opt_verbose && !all) {
+                fputs(line, stdout);
+                fflush(stdout);
+            }
+            if (!all && strncmp(line, "kbootset: ", 10) != 0)
+                continue;
+            n = (unsigned)strlen(lines);
+            for (k = 0; line[k] != '\0' && n + 2 < linescap; k++)
+                lines[n++] = line[k];
+            if (n > 0 && lines[n - 1] != '\n' && n + 1 < linescap)
+                lines[n++] = '\n';
+            lines[n] = '\0';
+            if (strncmp(line, "kbootset: ", 10) != 0)
+                continue;
+            n = (unsigned)strlen(line + 10);
+            while (n > 0 && (line[10 + n - 1] == '\n' ||
+                             line[10 + n - 1] == '\r'))
+                n--;
+            if (n >= lastcap)
+                n = lastcap - 1;
+            memcpy(last, line + 10, n);
+            last[n] = '\0';
+        }
+    }
+    close(pfd[0]);
+    r = waitpid(pid, &st, 0);
+    sh_child = 0;
+    if (r < 0 || !WIFEXITED(st) || WEXITSTATUS(st) == 127)
+        return -1;
+    return WEXITSTATUS(st);
+}
+
+/* ---------------- the check ---------------- */
+
+/* will this transaction run the kbootset trigger?  kp: the kbootset
+ * package it installs, if any */
+static int will_trigger(const struct conf *cf, const struct txn *t,
+                        const struct txnpkg **kp)
+{
+    int i;
+    int ks;
+
+    *kp = NULL;
+    ks = 0;
+    for (i = 0; i < t->n; i++) {
+        if (t->p[i].kspace)
+            ks = 1;
+        else if (strcmp(t->p[i].name, KBOOTSET_PKG) == 0 &&
+                 strcmp(t->p[i].staged, "-") != 0)
+            *kp = &t->p[i];
+    }
+    if (!ks && *kp != NULL && kspace_has_records(cf))
+        ks = 1;
+    return ks;
+}
+
+/* lay S: the live line directories, modules, parameters, records and
+ * bootset, then the transaction over them.  0, or -1 (why) */
+static int shadow_lay(const struct conf *cf, const char *live, const char *S,
+                      const struct txn *t, char *why, unsigned cap)
+{
+    static const char *const linked[] = { "/etc/conf/mod.d", NULL };
+    static const char *const copied[] = {
+        "/etc/conf/modreg.d", "/etc/conf/modreg.local.d", "/var/apkg/kpkg",
+        "/etc/default/bootset", NULL };
+    DIR *d;
+    struct dirent *de;
+    char *s;
+    char *dd;
+    char *text;
+    char *bd;
+    char **paths;
+    char why2[256];
+    int npaths;
+    int i;
+    int rc;
+
+    rc = 0;
+    /* /stand/k<NN>/: the lines' kernels and sidecars */
+    s = cat2(live, "/stand");
+    d = opendir(s);
+    free(s);
+    if (d != NULL) {
+        while (rc == 0 && (de = readdir(d)) != NULL) {
+            if (de->d_name[0] != 'k' || de->d_name[1] < '0' ||
+                de->d_name[1] > '9')
+                continue;
+            s = cat3(live, "/stand/", de->d_name);
+            dd = cat3(S, "/stand/", de->d_name);
+            rc = mirror(s, dd, 1);
+            if (rc != 0)
+                why_set(why, cap, "cannot lay ", dd);
+            free(s);
+            free(dd);
+        }
+        closedir(d);
+    }
+    for (i = 0; rc == 0 && linked[i] != NULL; i++) {
+        s = cat2(live, linked[i]);
+        dd = cat2(S, linked[i]);
+        if ((rc = mirror(s, dd, 1)) != 0)
+            why_set(why, cap, "cannot lay ", dd);
+        free(s);
+        free(dd);
+    }
+    for (i = 0; rc == 0 && copied[i] != NULL; i++) {
+        s = cat2(live, copied[i]);
+        dd = cat2(S, copied[i]);
+        if ((rc = mirror(s, dd, 0)) != 0)
+            why_set(why, cap, "cannot lay ", dd);
+        free(s);
+        free(dd);
+    }
+    /* what the transaction replaces or removes leaves first */
+    for (i = 0; rc == 0 && i < t->n; i++)
+        if (t->p[i].kspace)
+            shadow_drop(cf, S, t->p[i].reckey);
+    /* then each kernel-space package's payload and record */
+    for (i = 0; rc == 0 && i < t->n; i++) {
+        if (!t->p[i].kspace || strcmp(t->p[i].staged, "-") == 0)
+            continue;
+        bd = NULL;
+        if (ds_member(t->p[i].staged, "pkginfo", &text, why2,
+                      sizeof(why2)) == 0) {
+            bd = pkginfo_get(text, "BASEDIR");
+            free(text);
+        }
+        paths = NULL;
+        npaths = 0;
+        rc = ds_extract(t->p[i].staged, S, bd != NULL && bd[0] == '/' ?
+                        bd : "/", &paths, &npaths, why, cap);
+        if (bd != NULL)
+            free(bd);
+        if (rc == 0 && shadow_record(S, &t->p[i], paths, npaths) != 0) {
+            why_set(why, cap, "cannot write the record of ", t->p[i].name);
+            rc = -1;
+        }
+        list_free(paths, npaths);
+    }
+    return rc;
+}
+
+int compose_check(const struct conf *cf, const struct txn *t)
+{
+    const struct txnpkg *kp;
+    char *live;
+    char *apkgdir;
+    char *S;
+    char *kb;
+    char *kbroot;
+    char *journal;
+    char *argv[10];
+    char **paths;
+    char pidbuf[24];
+    char why[512];
+    char lines[2048];
+    char last[1024];
+    int npaths;
+    int check;
+    int st;
+    int rc;
+    long own;
+    long linked;
+    time_t t0;
+
+    if (opt_dryrun || !will_trigger(cf, t, &kp) || !bootset_auto(cf))
+        return EX_OK;
+    t0 = time((time_t *)0);
+    live = cat2(cf->root, cf->target);
+    apkgdir = cat2(live, "/var/apkg");
+    sweep_stale(apkgdir);
+    sprintf(pidbuf, "%ld", (long)getpid());
+    S = cat3(apkgdir, "/" SHADOW_PFX, pidbuf);
+    (void)sh_rm(S);
+    sh_guard(S);
+    why[0] = '\0';
+    kb = NULL;
+    rc = mkpath(S);
+    if (rc != 0)
+        why_set(why, sizeof(why), "cannot create ", S);
+    else
+        rc = shadow_lay(cf, live, S, t, why, sizeof(why));
+    /* the kbootset that will compose: the transaction's own, else the
+     * installed one */
+    if (rc == 0 && kp != NULL) {
+        kbroot = cat2(S, "/.kb");
+        paths = NULL;
+        npaths = 0;
+        rc = ds_extract(kp->staged, kbroot, "/", &paths, &npaths, why,
+                        sizeof(why));
+        list_free(paths, npaths);
+        kb = cat2(kbroot, KB_PATH);
+        free(kbroot);
+        if (rc == 0)
+            (void)chmod(kb, 0755);
+    } else if (rc == 0) {
+        kb = xstrdup(cf->kbootset);
+    }
+    if (rc == 0 && access(kb, X_OK) != 0) {
+        why_set(why, sizeof(why), "no kbootset at ", kb);
+        rc = -1;
+    }
+    st = -1;
+    check = 0;
+    if (rc == 0) {
+        argv[0] = kb;
+        argv[1] = (char *)"--has";
+        argv[2] = (char *)"build-check";
+        argv[3] = NULL;
+        check = quiet_run(argv, 0, lines, sizeof(lines), last,
+                          sizeof(last)) == 0;
+        journal = cat2(S, "/var/kbootset/journal");
+        argv[1] = (char *)"-R";
+        argv[2] = S;
+        argv[3] = (char *)"--journal";
+        argv[4] = journal;
+        argv[5] = (char *)"build";
+        argv[6] = check ? (char *)"--check" : NULL;
+        argv[7] = NULL;
+        note("compose check: %s -R %s --journal %s build%s", kb, S, journal,
+             check ? " --check" : "");
+        st = quiet_run(argv, 0, lines, sizeof(lines), last, sizeof(last));
+        free(journal);
+        own = 0;
+        linked = 0;
+        shadow_size(S, &own, &linked);
+        note("compose check: status %d in %ld s; the shadow held %ld bytes "
+             "of its own and %ld files linked from the live tree", st,
+             (long)(time((time_t *)0) - t0), own, linked);
+    }
+    (void)sh_rm(S);
+    sh_unguard();
+    rc = EX_OK;
+    if (st == 3 || st == 4) {
+        fputs(lines, stdout);
+        fflush(stdout);
+        warnx2("the compose check refused this set (kbootset build%s, "
+               "status %d): nothing was installed", check ? " --check" : "",
+               st);
+        warnx2("the generation committed before is unchanged");
+        rc = EX_BOOTGATE;
+    } else if (st != 0) {
+        if (why[0] == '\0') {
+            if (st < 0)
+                why_set(why, sizeof(why), kb, " could not run");
+            else {
+                sprintf(pidbuf, "%d", st);
+                why_set(why, sizeof(why), "kbootset status ", pidbuf);
+                if (last[0] != '\0') {
+                    why_set(why + strlen(why), sizeof(why) - strlen(why),
+                            ": ", last);
+                }
+            }
+        }
+        warnx2("the compose check could not run (%s); the transaction "
+               "goes on without it", why);
+    }
+    if (kb != NULL)
+        free(kb);
+    free(S);
+    free(apkgdir);
+    free(live);
+    return rc;
+}
+
+/* ---------------- the pending note ---------------- */
+
+static char *pending_path(const struct conf *cf)
+{
+    return cat3(cf->root, cf->target, PENDING);
+}
+
+int kspace_pending_exists(const struct conf *cf)
+{
+    char *p;
+    int r;
+
+    p = pending_path(cf);
+    r = file_exists(p);
+    free(p);
+    return r;
+}
+
+void kspace_pending_clear(const struct conf *cf)
+{
+    char *p;
+
+    p = pending_path(cf);
+    if (file_exists(p) && unlink(p) == 0)
+        printf("apkg: the pending kernel-space note is cleared: the "
+               "installed set is composed\n");
+    free(p);
+}
+
+/* "control seq S: default D, trial T, ..." of `kbootset status` on the
+ * live store (C2-4 v33 makes the line contract text): D and T, or -1 when
+ * it cannot be read */
+static void default_generation(const struct conf *cf, long *def, long *trial)
+{
+    char *argv[8];
+    char *journal;
+    char out[4096];
+    char last[256];
+    char *p;
+
+    *def = -1;
+    *trial = -1;
+    if (access(cf->kbootset, X_OK) != 0)
+        return;
+    (void)kb_argv(cf, "status", argv, &journal);
+    (void)quiet_run(argv, 1, out, sizeof(out), last, sizeof(last));
+    free(journal);
+    for (p = out; *p != '\0'; ) {
+        if (strncmp(p, "control seq ", 12) == 0) {
+            p = strstr(p, "default ");
+            if (p == NULL)
+                return;
+            *def = atol(p + 8);
+            p = strstr(p, "trial ");
+            if (p != NULL)
+                *trial = atol(p + 6);
+            return;
+        }
+        p = strchr(p, '\n');
+        if (p == NULL)
+            break;
+        p++;
+    }
+}
+
+/* Written after a refused trigger (build or commit, status 3 or 4):
+ *   apkg-pending 1
+ *   since <seconds>
+ *   gate <kbootset's line>
+ *   default <D> <T>             (kbootset status, read once, here: status
+ *                                may record a re-found store, so it is not
+ *                                run again at every command)
+ *   pkg <name> <version>        (the set; "-" for a removal)
+ * t == NULL (apkg recover): the set and since of the note already there
+ * are kept, the gate line and the generations are the new ones. */
+void kspace_pending_write(const struct conf *cf, const struct txn *t,
+                          const char *gate)
+{
+    char line[1024];
+    char *path;
+    char *tmp;
+    char *old;
+    FILE *in;
+    FILE *fp;
+    long since;
+    long def;
+    long trial;
+    int i;
+
+    path = pending_path(cf);
+    since = (long)time((time_t *)0);
+    old = NULL;
+    in = fopen(path, "r");
+    if (in != NULL) {
+        unsigned n;
+
+        n = 0;
+        while (fgets(line, (int)sizeof(line), in) != NULL) {
+            if (strncmp(line, "since ", 6) == 0)
+                since = atol(line + 6);
+            else if (t == NULL && strncmp(line, "pkg ", 4) == 0) {
+                old = xrealloc(old, n + (unsigned)strlen(line) + 1);
+                strcpy(old + n, line);
+                n += (unsigned)strlen(line);
+            }
+        }
+        fclose(in);
+    }
+    tmp = cat2(path, ".n");
+    fp = fopen(tmp, "w");
+    if (fp == NULL) {
+        warnx2("cannot write %s", tmp);
+        free(tmp);
+        free(path);
+        if (old != NULL)
+            free(old);
+        return;
+    }
+    default_generation(cf, &def, &trial);
+    fprintf(fp, "apkg-pending 1\nsince %ld\n", since);
+    fprintf(fp, "gate %s\n", gate != NULL && gate[0] != '\0' ? gate :
+            "(kbootset printed no line)");
+    fprintf(fp, "default %ld %ld\n", def, trial);
+    if (t != NULL) {
+        for (i = 0; i < t->n; i++)
+            if (t->p[i].done && (t->p[i].kspace ||
+                strcmp(t->p[i].name, KBOOTSET_PKG) == 0))
+                fprintf(fp, "pkg %s %s\n", t->p[i].name, t->p[i].version);
+    } else if (old != NULL) {
+        fputs(old, fp);
+    }
+    if (old != NULL)
+        free(old);
+    if (fclose(fp) != 0 || rename(tmp, path) != 0) {
+        warnx2("cannot write %s", path);
+        (void)unlink(tmp);
+    }
+    free(tmp);
+    free(path);
+    kspace_pending_show(cf);
+}
+
+/* the note, in plain words, on stderr: shown by every apkg command until
+ * a commit succeeds */
+void kspace_pending_show(const struct conf *cf)
+{
+    char line[1024];
+    char set[1024];
+    char gate[1024];
+    char when[64];
+    char *path;
+    char *e;
+    FILE *fp;
+    time_t since;
+    long def;
+    long trial;
+    unsigned n;
+    int npkg;
+
+    def = -1;
+    trial = -1;
+    path = pending_path(cf);
+    fp = fopen(path, "r");
+    free(path);
+    if (fp == NULL)
+        return;
+    gate[0] = '\0';
+    set[0] = '\0';
+    since = 0;
+    npkg = 0;
+    while (fgets(line, (int)sizeof(line), fp) != NULL) {
+        e = strchr(line, '\n');
+        if (e != NULL)
+            *e = '\0';
+        if (strncmp(line, "since ", 6) == 0) {
+            since = (time_t)atol(line + 6);
+        } else if (strncmp(line, "default ", 8) == 0) {
+            def = atol(line + 8);
+            e = strchr(line + 8, ' ');
+            trial = e != NULL ? atol(e + 1) : -1;
+        } else if (strncmp(line, "gate ", 5) == 0) {
+            strncpy(gate, line + 5, sizeof(gate) - 1);
+            gate[sizeof(gate) - 1] = '\0';
+        } else if (strncmp(line, "pkg ", 4) == 0) {
+            n = (unsigned)strlen(set);
+            if (n + strlen(line + 4) + 3 < sizeof(set)) {
+                if (n > 0)
+                    strcat(set, ", ");
+                strcat(set, line + 4);
+            }
+            npkg++;
+        }
+    }
+    fclose(fp);
+    when[0] = '\0';
+    if (since != 0)
+        (void)strftime(when, sizeof(when), "%Y-%m-%d %H:%M",
+                       localtime(&since));
+    warnx2("kernel space: %s installed that no boot generation holds%s%s%s",
+           npkg == 1 ? "a package is" : "packages are",
+           when[0] != '\0' ? " (since " : "", when,
+           when[0] != '\0' ? ")" : "");
+    if (set[0] != '\0')
+        warnx2("  the set: %s", set);
+    warnx2("  kbootset refused it: %s", gate);
+    if (def > 0 && trial > 0)
+        warnx2("the generations committed before still boot: the next "
+               "boot tries generation %ld (on trial), and generation %ld is "
+               "the default", trial, def);
+    else if (def > 0)
+        warnx2("the generation committed before still boots: generation %ld",
+               def);
+    else
+        warnx2("the generation committed before still boots");
+    warnx2("next: remove or replace what kbootset's line names ('apkg "
+           "remove <name>', 'apkg upgrade <name>'), or fix it; 'apkg "
+           "recover' then composes the installed set again");
+}
