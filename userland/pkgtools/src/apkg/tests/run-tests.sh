@@ -3778,6 +3778,44 @@ grep -qx "loader 4" "$XR/var/apkg/kpkg/LOADER" && grep -q "^VERSION=$KB35" "$XR/
     && ok "the records and kbootset say the new era ($KB35 meets the -34 floor)" \
     || bad "records after the set" "$(cat "$XR/var/apkg/kpkg/kset-k")"
 
+# the floor at its boundary, on the installed path: a kernel of a later kabi
+# major with kbootset=-49, the catalog's kbootset no newer than the installed
+# one, so no kbootset joins the call; -48 installed is refused, -49 is enough
+KB48=1.1.0.261201-48; KB49=1.1.0.261201-49
+for v in $KB48 $KB49; do
+    printf 'DIR /sbin\nFILE /sbin/kbootset kb-%s\n' $v \
+        | python3 "$TESTS/mkds.py" "$XP/kbootset-$v.pkg" kbootset $v
+done
+K49=$(xk kset-k 2.0 kernel k46.2.0 $NEWPIN kernel/ksetk-2.0.pkg kbootset=$KB49)
+for v in 48 49; do
+    eval "kb=\$KB$v"
+    xcat "$XS/repo$v" "$kb" "$K49" "$(xmods 2.0 k46.2.0 $NEWPIN 'a b c d')" 4
+    mkkconf "$XS/conf$v" "file://$XS/repo$v"
+    sed -i -e "s|^cachedir=.*|cachedir=$XR/var/apkg/cache|" -e "s|^admin=.*|admin=$XR/var/apkg/admin|" "$XS/conf$v"
+done
+xreset
+xa -c "$XS/conf48" update >/dev/null 2>&1
+xa -c "$XS/conf48" upgrade kbootset >/dev/null 2>&1
+kreset
+run 5 "a kernel with kbootset=-49, -48 installed and none newer: refused (exit 5)" \
+    xa -c "$XS/conf48" upgrade kset-k
+echo "$OUT" | grep -q "kset-k needs kbootset $KB49 or newer; $KB48 is installed and the catalog has none newer" \
+    && [ ! -s "$SHIMLOG" ] && [ ! -s "$KLOG" ] && grep -qx "version 1.0" "$XR/var/apkg/kpkg/kset-k" \
+    && ok "it names the floor -49 and the installed -48, nothing ran" \
+    || bad "kbootset floor -49 against -48" "$OUT"
+xa -c "$XS/conf49" update >/dev/null 2>&1
+xa -c "$XS/conf49" upgrade kbootset >/dev/null 2>&1
+grep -q "^VERSION=$KB49" "$XR/var/sadm/pkg/kbootset/pkginfo" || bad "kbootset -49 installed" \
+    "$(cat "$XR/var/sadm/pkg/kbootset/pkginfo")"
+kreset
+run 0 "a kernel with kbootset=-49, exactly -49 installed: accepted (rc 0)" \
+    xa -c "$XS/conf49" upgrade kset-k
+! grep -q '^pkgadd .* kbootset$' "$SHIMLOG" && \
+sed -n 's/^pkgadd .* \([A-Za-z]*\)$/\1/p' "$SHIMLOG" | tail -1 | grep -qx KSETK && \
+grep -qx "version 2.0" "$XR/var/apkg/kpkg/kset-k" && grep -q "^VERSION=$KB49" "$XR/var/sadm/pkg/kbootset/pkginfo" \
+    && ok "installed == floor is enough: no kbootset in the call, kset-k 2.0 taken" \
+    || bad "kbootset floor -49 against -49" "$OUT $(cat "$SHIMLOG")"
+
 # no names: every newer package, one transaction; then nothing to do
 xreset
 xa -c "$XS/confB" update >/dev/null 2>&1
