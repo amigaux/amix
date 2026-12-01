@@ -1,4 +1,4 @@
-.TH XSTART 1 "20 November 2026" "amix-base"
+.TH XSTART 1 "1 December 2026" "amix-base"
 .SH NAME
 xstart \- start X on this machine's display
 .SH SYNOPSIS
@@ -141,6 +141,30 @@ When the server cannot be ended,
 .B xstart
 says so, hands nothing back and exits 1.
 .PP
+An RTG card's X server runs as root: it is not set-user-id, and the card's
+driver answers its probe to root alone.
+So when the card in use is any but the chipset display and the user is not
+root,
+.B xstart
+starts nothing and says that X on that card starts only as root: log in as
+root and run
+.BR xstart ;
+with CDE installed, it also names CDE's two ways, as root:
+.BR "xstart \-dtlogin" ,
+or
+.B start dtlogin
+in
+.B /etc/display
+for a login screen at boot; any user logs in there.
+With
+.BR "card auto" ,
+a card whose probe finds it counts as there even when its node does not
+open for the user, so the chipset display is not started in its place.
+The chipset display's server runs for any user logged in on the console;
+its screen is behind the console, and
+.B xstart
+says so: left Alt-Esc switches to it.
+.PP
 When an X server for the display is still running (one still ending, or
 another session's),
 .B xstart
@@ -157,6 +181,18 @@ wait the same way.
 The system's
 .B startx
 is still there and unchanged.
+.SS Leaving the login screen
+Log out of a CDE session with the front panel's
+.BR EXIT .
+To stop the login screen itself, send TERM to the master
+.B dtlogin
+as root from another login (a network login or the serial console); the
+server ends and the console is back.
+Or set
+.B start manual
+in
+.B /etc/display
+and restart.
 .SH OPTIONS
 .TP
 .B \-n
@@ -165,6 +201,8 @@ say what would be run, and every mistake in
 and the card files, and run nothing; an X server still running on the
 display is reported.
 A card's probe command runs, as it would for a session.
+For a user who is not root and a card that starts only as root, it says so
+as a session would and exits 1.
 A key
 .B xstart
 does not know (one from a newer base package) is reported as ignored.
@@ -216,7 +254,8 @@ when neither
 .B /etc/display
 nor the card used holds a mistake; a key it does not know and a mistake in
 another card's file do not count); 1 when the display cannot be set up (no
-card answers, a mode or depth the card does not have, no server, no
+card answers, a card that starts only as root and a user who is not, a
+mode or depth the card does not have, no server, no
 .BR xinit ,
 an X server for the display that did not end in time, a session's server
 that could not be ended);

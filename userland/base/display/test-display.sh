@@ -54,6 +54,9 @@ case \$w in
 esac
 echo "xinit \$c -- \$w \$*" >> $T/calls
 EOF
+# id as the box prints it: root, or an ordinary user (run's ID_)
+printf '#!/bin/sh\necho "uid=0(root) gid=0(root)"\n' > "$B/id-root"
+printf '#!/bin/sh\necho "uid=102(uy) gid=1(other)"\n' > "$B/id-user"
 printf '#!/bin/sh\nexit 1\n' > "$B/monswctl-no"
 printf '#!/bin/sh\nexit 0\n' > "$B/monswctl-yes"
 chmod +x "$B/"*
@@ -86,6 +89,7 @@ run() { # run <args...>: xstart, its output and status
 	    XINITS="${XI:-$B/xinit}" XDMS="$B/xdm" DTLOGINS="${DTL:-$B/dtlogin}" XSESSION="${XS:-$T/xsession}" \
 	    MONSWCTL="${MCTL:-$B/monswctl-no}" XSTART_TMP="$T/tmp" \
 	    R6DIR="$T/r6" STOCKXDIR="$T/stockx" XSTART_PS="${PS_:-$B/ps}" XSTART_WAIT="${WAIT_:-60}" XSTART_KILLWAIT="${KW_:-10}" \
+	    XSTART_ID="${ID_:-$B/id-root}" \
 	    $SH "$here/xstart" "$@" 2>&1
 	echo "rc=$?"
 }
@@ -661,6 +665,63 @@ o=$(run -n card=aprobe)
 expect "a mistake in the card used: status 1" "rc=1" "$o"
 rm -f "${T:?}/d/aprobe" "${T:?}/st/pr-rc"
 
+# --- an ordinary user: an RTG card's server starts only as root, so a card
+# that is there is refused with the reason, never passed over for native
+mkdir -p "$T/du"
+cat > "$T/du/zz9000" <<EOF
+name     MNT ZZ9000
+node     $T/dev/zzu
+server   $B/Xzz
+modes    1024x768
+depths   16
+probe    $B/pr zz9000 0
+EOF
+cp "$T/d/native" "$T/du/native"
+printf 'card auto\n' | conf
+rm -f "${T:?}/dev/zzu"
+echo 0 > "$T/st/pr-rc"
+o=$(D_=$T/du ID_=$B/id-user run -n)
+expect "user, card there, node shut: refused" "xstart: X on MNT ZZ9000 starts only as root: log in as root and run xstart." "$o"
+expect "user, CDE there: its two ways" 'xstart: For CDE, as root: xstart -dtlogin; or "start dtlogin" in /etc/display for a login screen at boot.' "$o"
+expect "user, refused: -n status 1" "rc=1" "$o"
+refuse "user, refused: not native" "card     native" "$o"
+o=$(D_=$T/du ID_=$B/id-user run)
+expect "user, refused: the run too" "starts only as root" "$o"
+expect "user, refused: status 1" "rc=1" "$o"
+refuse "user, refused: no server started" "xinit" "$(cat "$T/calls")"
+o=$(DTL=$T/none D_=$T/du ID_=$B/id-user run -n)
+refuse "user, no CDE: no CDE line" "For CDE" "$o"
+: > "$T/dev/zzu"
+o=$(D_=$T/du ID_=$B/id-user run -n)
+expect "user, node opens (group sys): refused" "X on MNT ZZ9000 starts only as root" "$o"
+expect "user, node opens: status 1" "rc=1" "$o"
+o=$(D_=$T/du ID_=$B/id-user run -n card=zz9000)
+expect "user, named card: refused" "X on MNT ZZ9000 starts only as root" "$o"
+o=$(D_=$T/du ID_=$B/id-user run -dtlogin)
+expect "user, -dtlogin: refused" "starts only as root" "$o"
+refuse "user, -dtlogin: nothing started" "dtlogin" "$(cat "$T/calls")"
+o=$(D_=$T/du run -n)
+expect "root: the card as before" "card     zz9000" "$o"
+expect "root: status 0" "rc=0" "$o"
+refuse "root: no refusal" "only as root" "$o"
+sed -i '/^name/d' "$T/du/zz9000"
+o=$(D_=$T/du ID_=$B/id-user run -n)
+expect "user, a card file with no name line" "X on the zz9000 card starts only as root" "$o"
+# no RTG card: native, for anyone, with the line about its screen
+echo 1 > "$T/st/pr-rc"
+rm -f "${T:?}/dev/zzu"
+o=$(D_=$T/du ID_=$B/id-user run -n)
+expect "user, no RTG card: native" "card     native" "$o"
+expect "native: -n says where its screen is" "screen   behind the console; left Alt-Esc switches to it" "$o"
+expect "user, native: status 0" "rc=0" "$o"
+o=$(D_=$T/du ID_=$B/id-user run)
+expect "native run: the line" "xstart: the native server's screen is behind the console; left Alt-Esc switches to it" "$o"
+expect "native run: the server started" "-- $B/Xnat :0" "$(cat "$T/calls")"
+# a card without a probe whose node opens: there, so refused for a user
+o=$(ID_=$B/id-user run -n card=z3660)
+expect "user, probe-less card that opens: refused" "X on the z3660 card starts only as root" "$o"
+rm -rf "${T:?}/du" "${T:?}/st/pr-rc"
+
 # --- keys this base does not know: warned, never fatal
 printf 'card z3660\ncolour blue\n' | conf
 echo "sparkle yes" >> "$T/d/z3660"
@@ -745,7 +806,12 @@ expect "usage" "usage: xstart" "$o"
 expect "usage: status 2" "rc=2" "$o"
 
 # --- the boot step: off by default, on with start xdm, off by rc.conf
-printf '#!/bin/sh\necho "xstart $*" >> %s/calls\n' "$T" > "$B/xstart"
+# the stand-in xstart answers -n as xstart does: the display manager's line
+{
+	echo '#!/bin/sh'
+	echo 'case $1 in -n) dm=`echo $2 | sed "s/^-//"`; echo "$dm      /opt/dt/bin/$dm -server \\":0 local_uid root /X :0\\""; exit 0 ;; esac'
+	echo "echo \"xstart \$*\" >> $T/calls"
+} > "$B/xstart"
 chmod +x "$B/xstart"
 boot() {
 	: > "$T/calls"
@@ -763,8 +829,11 @@ boot
 expect "boot: start xdm" "xstart -xdm" "$(cat "$T/calls")"
 printf 'card z3660\nstart dtlogin\n' | conf
 : > "$T/rc.conf"
+rm -f "${T:?}/rc.log"
 boot
 expect "boot: start dtlogin" "xstart -dtlogin" "$(cat "$T/calls")"
+expect "boot: the log names the line" 'display: start dtlogin: /opt/dt/bin/dtlogin -server ":0 local_uid root /X :0"' "$(cat "$T/rc.log")"
+same "boot: nothing on the console" "" "$(boot)"
 echo "display=no" > "$T/rc.conf"
 boot
 same "boot: rc.conf display=no" "" "$(cat "$T/calls")"

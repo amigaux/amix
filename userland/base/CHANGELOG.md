@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-01 — amix-base 1.0-41: xstart says when X needs root (36088af5, cd1ebd2e, 1ea51c75)
+
+With an RTG card present and a user other than root, xstart now stops with the reason: X on the card starts only as root; log in as root and run xstart, and for CDE, as root, xstart -dtlogin or "start dtlogin" in /etc/display. Before, it silently started the native server, whose screen is behind the console. xstart -n says the same and exits 1. A native start now says its screen is behind the console (left Alt-Esc). S95display's log line is fixed: with "start dtlogin" the stock sh printed three errors at every boot and logged nothing; test-lint flags that nested-quote form in every shipped script. xstart(1) covers leaving the login screen. SOURCE_EPOCH is pinned to the build of record (md5 b5e189ec87711506aa0f82568102111d). Tested in emulation on k46 with a ZZ9000.
 ## 2026-11-30 — test-ntp no longer fails at second :55 (0c7d7c61)
 
 net/test-ntp.sh no longer fails when the host clock reads :55, where ntpsync's wait for the next minute before setclk is "sleep 5". It counts the boot waits before rdate, and a fake clock covers seconds :20, :00 and :55. Tests only, no package change.

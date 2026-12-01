@@ -19,6 +19,15 @@
 # runs; run again, in a function or a loop, it leaves what is there. Empty a
 # file with echo, cp /dev/null or a plain > file. The marker: "# lint: colon".
 #
+# "...`... "a^b" ...`...": in a command substitution inside a double-quoted
+# string, the stock sh takes an inner double quote as the end of the outer
+# string, so what the inner quotes hold is not quoted at all; and ^ is its
+# old word for |. "`cat "$f"`" still works; "`sed -n "s/^x *//p"`" runs a
+# pipe into a command named after x. bash and dash quote it as meant, so a
+# host test does not see it. Flagged: an inner double-quoted string holding
+# ^ | & ; ( ) < > * ? [ or a blank. Put the substitution's result in a
+# variable first. The marker: "# lint: nested-quote".
+#
 # MIT licence, see LICENSE at the top of the repository.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -92,6 +101,42 @@ lint_colon() {
 	/(^|[ \t])(then|do|else)[ \t]+:[ \t]*[0-9]?>([^>&]|$)/ { print f ":" NR ": " $0 }' "$1"
 }
 
+# lint_nestq <file>: "<file>:<line>: <text>" for each double-quoted string
+# with a character the stock sh would then take unquoted, inside a
+# backquoted command inside a double-quoted string, on one line
+lint_nestq() {
+	$AWK -v f="$1" '
+	/^[ \t]*#/ { next }
+	index($0, "# lint: nested-quote") { next }
+	{
+		dq = 0; bq = 0; bqdq = 0; n = length($0)
+		for (i = 1; i <= n; i++) {
+			c = substr($0, i, 1)
+			if (c == "\\") { i++; continue }
+			if (bq) {
+				if (c == "`") bq = 0
+				else if (c == "\047") { j = index(substr($0, i + 1), "\047"); if (!j) break; i += j }
+				else if (c == "\"" && bqdq) {
+					j = index(substr($0, i + 1), "\"")
+					if (!j) break
+					if (substr($0, i + 1, j - 1) ~ /[\^|&;()<>*?[ \t]/) { print f ":" NR ": " $0; break }
+					i += j
+				}
+				continue
+			}
+			if (dq) {
+				if (c == "\"") dq = 0
+				else if (c == "`") { bq = 1; bqdq = 1 }
+				continue
+			}
+			if (c == "\047") { j = index(substr($0, i + 1), "\047"); if (!j) break; i += j; continue }
+			if (c == "#" && (i == 1 || substr($0, i - 1, 1) ~ /[ \t;]/)) break
+			if (c == "\"") dq = 1
+			else if (c == "`") { bq = 1; bqdq = 0 }
+		}
+	}' "$1"
+}
+
 # --- the rule itself, on lines made for it
 cat > "$T/sample" <<'EOF'
 [ -d "$d" ] || mkdir -p "$d"
@@ -144,6 +189,25 @@ $T/colons:3: [ -f a ] && : > a
 $T/colons:4: for i in 1 2; do : > \"\$i\"; done
 $T/colons:5: if true; then : > b; fi" "$o"
 
+cat > "$T/nestq" <<'EOF'
+rc_log display "start $dm: `$XSTART -n -$dm 2>&1 | sed -n "s/^$dm *//p"`"
+note "useradd $U rc $?: `grep "^$U:" /etc/passwd`"
+[ "`cat "$IF_STATE/ifup.primary" 2>/dev/null`" = "$1" ]
+c="$c `wc -c < "$F" | tr -d ' '`"
+note "shadow: `egrep "($U|uy):" /etc/shadow`"
+say "cards: `disp_cards | tr '\012' ' '`"
+x=`sed -n "s/^$dm *//p" f`; rc_log display "start $dm: $x"
+echo "a \`b \"c\" d\` e"
+say "it: `echo \"q\"`"
+y="`echo "z"`"   # lint: nested-quote (tested on the box)
+# "`a "b"`" in a comment
+echo 'single "`x "y"`"'
+EOF
+o=$(lint_nestq "$T/nestq")
+same "rule: nested quotes flagged" "$T/nestq:1: rc_log display \"start \$dm: \`\$XSTART -n -\$dm 2>&1 | sed -n \"s/^\$dm *//p\"\`\"
+$T/nestq:2: note \"useradd \$U rc \$?: \`grep \"^\$U:\" /etc/passwd\`\"
+$T/nestq:5: note \"shadow: \`egrep \"(\$U|uy):\" /etc/shadow\`\"" "$o"
+
 # --- the shipped set: the box's scripts are in it, the man pages are not
 s=$(shipped)
 for f in net/ifup net/ifdown net/ifup.subr net/inetinit net/dhcpc-hook rc/rc.subr \
@@ -164,6 +228,8 @@ do
 	same "no EXIT trap: $f" "" "$o"
 	o=$(lint_colon "$here/$f")
 	same "no : > file: $f" "" "$o"
+	o=$(lint_nestq "$here/$f")
+	same "no nested double quote: $f" "" "$o"
 done
 [ "$n" -ge 12 ] && ok || bad "only $n shipped files found"
 

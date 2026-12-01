@@ -31,7 +31,11 @@ start)
 	xdm|dtlogin) ;;
 	*) exit 0 ;;
 	esac
-	rc_log display "start $dm: `$XSTART -n -$dm 2>&1 | sed -n "s/^$dm *//p"`"
+	# the line xstart would run, set apart first: inside a double-quoted
+	# string the stock sh would take the sed program's quotes as the outer
+	# string's end, and its ^ as a pipe
+	dl=`$XSTART -n -$dm 2>&1 | sed -n "s/^$dm *//p"`
+	rc_log display "start $dm: $dl"
 	# not rc_bg: its bound would stop the display manager, a daemon of its own
 	$XSTART -$dm < /dev/null >> "$RC_BGLOG/display" 2>&1 &
 	;;

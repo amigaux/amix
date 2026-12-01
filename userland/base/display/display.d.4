@@ -1,4 +1,4 @@
-.TH DISPLAY.D 4 "17 November 2026" "amix-base"
+.TH DISPLAY.D 4 "1 December 2026" "amix-base"
 .SH NAME
 display.d \- the display cards X can use, one file each
 .SH SYNOPSIS
@@ -176,6 +176,17 @@ on any other status
 goes on to the next card (or, for a named card, says that the probe finds
 none).
 .PP
+Every card but
+.B native
+has a server that runs as root.
+For any other user,
+.B xstart
+stops at the card that is there and says that X on it starts only as
+root; a card whose probe finds it counts as there even when its node does
+not open for that user, so
+.B native
+is not started in its place.
+.PP
 The probe may print lines on its standard output, in this file's form,
 which replace the file's for that run:
 .TP
@@ -238,10 +249,10 @@ is the Alt-function-key screen group the server takes; it is the display
 number, so
 .B "xstart :10"
 puts X on Alt-F10, as the system's own files do.
-This card is a best effort: the server and
-.B xinit
-start, but on an emulated machine no session was seen to reach the server;
-it may wait until its screen group is shown (Alt-F10).
+Any user logged in on the console may start it.
+Its screen is behind the console: left Alt-Esc switches to it, and
+.B xstart
+says so when it starts this card.
 .PP
 The other cards' files come with their drivers' packages.
 The system's A2410 and DMI Resolver servers have no file: no one has been

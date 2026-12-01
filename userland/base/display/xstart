@@ -54,6 +54,7 @@ STOCKXDIR=${STOCKXDIR:-/usr/X}
 XSTART_PS=${XSTART_PS:-ps}
 XSTART_WAIT=${XSTART_WAIT:-60}
 XSTART_KILLWAIT=${XSTART_KILLWAIT:-10}
+XSTART_ID=${XSTART_ID:-id}
 
 say() {
 	echo "xstart: $*" >&2
@@ -157,6 +158,7 @@ probe() {
 	p_cmd=`disp_val $_pf probe`
 	p_why=
 	p_fault=
+	p_here=
 	if [ -n "$p_cmd" ]
 	then
 		_px=`echo $p_cmd | awk '{ print $1 }'`
@@ -200,6 +202,7 @@ probe() {
 		[ -n "$_px" ] && p_modes=$_px
 		_px=`echo "$_pv" | sed -n 's/^d //p' | sed -n '$p'`
 		[ -n "$_px" ] && p_depths=$_px
+		p_here=1
 	fi
 	if [ -n "$p_node" ] && sh -c ": < $p_node" 2>/dev/null
 	then
@@ -208,12 +211,25 @@ probe() {
 	p_why="its node $p_node does not open"
 	return 1
 }
+# who runs this: an RTG card's server starts only as root (it is not
+# setuid, and the card's driver answers its probe to root alone); a card
+# whose probe finds it but whose node does not open for this user is still
+# the card in use, so that the user is told so below, and the native
+# server, whose screen would be behind the console, is not started instead
+uid=`$XSTART_ID 2>/dev/null | sed -n 's/^uid=\([0-9]*\).*/\1/p'`
+nonroot=
+[ -n "$uid" ] && [ "$uid" != 0 ] && nonroot=1
 if [ $card = auto ]
 then
 	card=
 	for c in `disp_cards`
 	do
 		if probe $c
+		then
+			card=$c
+			break
+		fi
+		if [ -n "$p_here" ] && [ -n "$nonroot" ] && [ $c != native ]
 		then
 			card=$c
 			break
@@ -232,11 +248,22 @@ then
 elif probe $card
 then
 	:
+elif [ -n "$p_here" ] && [ -n "$nonroot" ] && [ $card != native ]
+then
+	:
 else
 	say "$card: $p_why"
 	exit 1
 fi
 C=$DISP_D/$card
+if [ -n "$nonroot" ] && [ $card != native ]
+then
+	_rn=`disp_val $C name`
+	say "X on ${_rn:-the $card card} starts only as root: log in as root and run xstart."
+	first "$DTLOGINS" > /dev/null &&
+		say "For CDE, as root: xstart -dtlogin; or \"start dtlogin\" in /etc/display for a login screen at boot."
+	exit 1
+fi
 server=`disp_val $C server`
 node=$p_node
 modes=$p_modes
@@ -404,6 +431,7 @@ then
 	fi
 	echo "monsw    ${tool:+$tool $monsw}${tool:-not switched here}"
 	echo "session  ${s:-none}"
+	[ $card = native ] && echo "screen   behind the console; left Alt-Esc switches to it"
 	p=`running`
 	[ -n "$p" ] && echo "running  an X server on $disp (pid $p); xstart waits up to $XSTART_WAIT s for it to end"
 	if [ -n "$xdm" ]
@@ -438,6 +466,7 @@ do
 done
 
 wait_old
+[ $card = native ] && say "the native server's screen is behind the console; left Alt-Esc switches to it"
 
 if [ -n "$xdm" ]
 then
