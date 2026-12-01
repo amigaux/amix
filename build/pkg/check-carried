@@ -1,0 +1,26 @@
+#!/bin/sh
+# check-carried: every package a published 1.1 tree holds that the recipes
+# no longer build has its release/carried-<release> line, with the published
+# sha256, and every carried line names such a package (pkgmeta carried).
+#
+# MIT licence, see LICENSE at the top of the repository.
+#
+#     sh build/pkg/check-carried [TOP]      (TOP: the checkout, default this one)
+#
+# The versions the recipes build are the ones they declare, read as text:
+# userland/packages and userland/base/pkg package.sh, the kernel-space pin.sh
+# files and pkgtools' build-packages.sh. Nothing is built and no container
+# runs, so a version bump without its carried line is caught at the commit
+# that makes it, not at the end of make dist (mklock). An assignment of a
+# version that is computed, or not at the start of a line, is named and
+# refused. One `[FAIL] carried: ...` line a problem, each line to add
+# printed in full. Exit status 0 every line in place, 1 a problem, 2 usage.
+
+case $# in 0|1) ;; *) echo "usage: check-carried [TOP]" >&2; exit 2 ;; esac
+here=$(cd "$(dirname "$0")" && pwd)
+top=${1:-$(cd "$here/../.." && pwd)}
+[ -d "$top/release" ] && [ -d "$top/kernel" ] || {
+	echo "check-carried: $top is not the top of an amix checkout (no release/ or kernel/)" >&2; exit 2; }
+exec python3 -I "$here/pkgmeta" carried "$top/userland/packages" "$top/userland/base/pkg" \
+	--release "$top/release" --kernel "$top/kernel" \
+	--apkg "$top/userland/pkgtools/tools/repo/build-packages.sh"

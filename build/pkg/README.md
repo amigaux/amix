@@ -172,12 +172,18 @@ build/pkg/pkgmeta carried <packages dir>... --release <release dir> --kernel <ke
   carried line with the published sha256. The recipes are the packages
   directories' `package.sh` (both variants), the kernel-space `pin.sh`
   files under `--kernel` (read as text, never run), and pkgtools'
-  `VER_APKG` and `VER_ENG`. A carried line for a file still built, or never
-  published, is refused too. Each missing line is printed in full; its
-  commit is that of the first published lock whose own run built the file.
-  So a version bump of a published package fails at its own commit, not at
-  the end of a make dist on the published tree. It reads files only, in a
-  fraction of a second. `check-packages` runs it.
+  `VER_APKG` and `VER_ENG`: the versions they declare. A version that is
+  computed, set inside an `if`, or not a literal assignment at the start of
+  a line is named by file and line and refused, since what it sets cannot be
+  told without running it. A carried line for a file still built, or never
+  published, is refused too. Every problem is a `[FAIL] carried:` line, all
+  in one run; each missing line is printed in full, its commit that of the
+  first published lock whose own run built the file. So a version bump of a
+  published package fails at its own commit, not at the end of a make dist
+  on the published tree. It reads files only, in a fraction of a second.
+  `check-carried [TOP]` runs it on a checkout's own directories, and
+  `check-packages`, `make -C build test` (`tests/test-carried`) and the first
+  step of `build/nightly-dist` run that.
 - `pkginfo` is what the roll packs.
 - `catalog` prints the package's catalog v1 line, the one
   amix-packagemanager's `gen-catalog.py` writes for the rolled package:

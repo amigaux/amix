@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+# test-carried: host test of build/pkg/check-carried, the release/carried-*
+# check of the versions the recipes declare.
+#
+# MIT licence, see LICENSE at the top of the repository.
+#
+# First this checkout itself: every published version its recipes no longer
+# build has its carried line, so a version bump without one fails make -C
+# build test at the commit that makes it. Then a throwaway checkout: the
+# release line's bump of a published version, with and without its line; the
+# development line moved past a later published version; a kernel-space
+# bump; stale lines; every problem named in one run; a version that is
+# computed refused, by file and line. Prints "N/N passed"; exits non-zero on
+# any failure.
+
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+TOP = os.path.dirname(os.path.dirname(HERE))
+CHECK = os.path.join(TOP, "build", "pkg", "check-carried")
+RECIPE = os.path.join(TOP, "userland", "packages", "diffutils", "package.sh")
+
+passed = failed = 0
+
+
+def check(what, ok, detail=""):
+    global passed, failed
+    if ok:
+        passed += 1
+    else:
+        failed += 1
+        print("FAIL %s%s" % (what, ("\n    " + detail.strip().replace(
+            "\n", "\n    ")) if detail else ""))
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fp:
+        fp.write(text)
+
+
+def run(*args):
+    p = subprocess.run(["sh", CHECK] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return p.returncode, p.stdout.decode(), p.stderr.decode()
+
+
+def sha(name):
+    return hashlib.sha256(name.encode()).hexdigest()
+
+
+# --- this checkout ------------------------------------------------------------------
+t0 = time.time()
+rc, out, err = run()
+took = time.time() - t0
+check("this checkout: every published version not built is carried (%.2f s)" % took,
+      rc == 0 and "published version(s) the recipes no longer build" in out, err or out)
+
+# --- a throwaway checkout ------------------------------------------------------------
+tmp = tempfile.mkdtemp(prefix="test-carried.")
+try:
+    top = os.path.join(tmp, "amix")
+    rel = os.path.join(top, "release")
+    base = open(RECIPE).read().splitlines()
+
+    def recipe(root, name, **over):
+        lines = []
+        for line in base:
+            key = line.split("=", 1)[0]
+            if key == "NAME":
+                line = "NAME=%s" % name
+            if key in over:
+                line = "%s=%s" % (key, over.pop(key))
+            lines.append(line)
+        lines += ["%s=%s" % kv for kv in over.items()]
+        write(os.path.join(top, "userland", root, name, "package.sh"), "\n".join(lines) + "\n")
+
+    def drv(version):
+        write(os.path.join(top, "kernel", "drivers", "xdrv", "pkg", "pin.sh"),
+              "KM_NAME=xdrv\nKM_SHORT=xdrv\nKM_VERSION=%s\n" % version)
+
+    def lock(name, commit, files, made):
+        write(os.path.join(rel, name), "#amix-lock 1\namix %s\n" % commit
+              + "".join("pkg release/1.1 %s 10 %s\n" % (f, sha(f)) for f in files)
+              + "".join("pkg userland %s 10 %s\n" % (f, sha(f)) for f in made))
+
+    def carried(*files, header="# <file under pkgs/> <sha256> <amix commit>\n"):
+        write(os.path.join(rel, "carried-1.1"),
+              header + "".join("%s %s %s\n" % (f, sha(f), c) for f, c in sorted(files)))
+
+    A, B = "a" * 40, "b" * 40
+    recipe("packages", "foo", PKG="foo", VERSION="1.0", PKGREV="40")
+    recipe("base/pkg", "bar", PKG="bar", VERSION="2.0", PKGREV="1")
+    drv("1.0.0-10")
+    write(os.path.join(top, "userland", "pkgtools", "tools", "repo", "build-packages.sh"),
+          'VER_APKG="0.3.18"\nVER_ENG="1.12.10"\nVERSION=$VER_APKG\n')
+    published = ["foo-1.0-40.pkg", "bar-2.0-1.pkg", "xdrv30-1.0.0-10.pkg", "xdrv46-1.0.0-10.pkg",
+                 "base/APKG-0.3.18.pkg", "base/APKGENG-1.12.10.pkg", "stock/sh-1.pkg"]
+    lock("amix-1.1.4-published.lock", A, published, ["foo-1.0-40.pkg", "xdrv30-1.0.0-10.pkg"])
+    carried()
+
+    rc, out, err = run(top)
+    check("as published: nothing to carry, passed", rc == 0 and "0 published version(s)" in out, err or out)
+
+    # the release line: a bump replaces the version a release published
+    recipe("packages", "foo", PKG="foo", VERSION="1.0", PKGREV="41")
+    rc, out, err = run(top)
+    check("a bump of a published version without its line: refused at that commit, the line to add "
+          "printed in full with the commit of the run that built it",
+          rc == 1 and "[FAIL] carried: foo-1.0-40.pkg: published (amix-1.1.4-published.lock), the recipes "
+          "no longer build it, and release/carried-1.1 has no line for it; add `foo-1.0-40.pkg %s %s`"
+          % (sha("foo-1.0-40.pkg"), A) in err and err.count("[FAIL] carried: ") == 1, err)
+    carried(("foo-1.0-40.pkg", A))
+    rc, out, err = run(top)
+    check("the bump with its line: passed", rc == 0 and "1 published version(s)" in out, err or out)
+
+    # the development line: moved past a version a later release published
+    lock("amix-1.1.5-published.lock", B, published + ["foo-1.0-41.pkg"], ["foo-1.0-41.pkg"])
+    recipe("packages", "foo", PKG="foo", VERSION="1.0", PKGREV="42")
+    rc, out, err = run(top)
+    check("a line moved past a later release's version: that version needs its line, from that run",
+          rc == 1 and "add `foo-1.0-41.pkg %s %s`" % (sha("foo-1.0-41.pkg"), B) in err
+          and "foo-1.0-40.pkg" not in err, err)
+    carried(("foo-1.0-40.pkg", A), ("foo-1.0-41.pkg", B))
+    rc, out, err = run(top)
+    check("with both lines: passed", rc == 0 and "2 published version(s)" in out, err or out)
+
+    # kernel-space and apkg bumps, every missing line in one run
+    drv("1.0.0-11")
+    write(os.path.join(top, "userland", "pkgtools", "tools", "repo", "build-packages.sh"),
+          'VER_APKG="0.3.19"\nVER_ENG="1.12.10"\n')
+    rc, out, err = run(top)
+    check("a driver and an apkg bump: every missing line in one run, then the count",
+          rc == 1 and err.count("[FAIL] carried: ") == 3
+          and "add `xdrv30-1.0.0-10.pkg %s %s`" % (sha("xdrv30-1.0.0-10.pkg"), A) in err
+          and "add `xdrv46-1.0.0-10.pkg %s <commit>`" % sha("xdrv46-1.0.0-10.pkg") in err
+          and "base/APKG-0.3.18.pkg: published" in err and "3 problem(s), each named above" in err, err)
+    full = [("foo-1.0-40.pkg", A), ("foo-1.0-41.pkg", B), ("xdrv30-1.0.0-10.pkg", A),
+            ("xdrv46-1.0.0-10.pkg", A), ("base/APKG-0.3.18.pkg", A)]
+    carried(*full)
+    rc, out, err = run(top)
+    check("with their lines: passed", rc == 0 and "5 published version(s)" in out, err or out)
+
+    # stale lines
+    carried(*(full + [("bar-2.0-1.pkg", B), ("gone-1.pkg", B)]))
+    write(os.path.join(rel, "carried-1.1"), open(os.path.join(rel, "carried-1.1")).read().replace(
+        sha("xdrv46-1.0.0-10.pkg"), "0" * 64))
+    rc, out, err = run(top)
+    check("stale lines: one for a version still built, one never published, one with other bytes",
+          rc == 1 and "bar-2.0-1.pkg: release/carried-1.1 names it, and the recipes still build it" in err
+          and "gone-1.pkg: release/carried-1.1 names it, and no published lock holds it" in err
+          and "xdrv46-1.0.0-10.pkg: release/carried-1.1 gives sha256 000000000000" in err
+          and err.count("[FAIL] carried: ") == 3, err)
+    carried(*full)
+
+    # declared versions only
+    write(os.path.join(top, "userland", "packages", "foo", "package.sh"),
+          open(os.path.join(top, "userland", "packages", "foo", "package.sh")).read().replace(
+              "PKGREV=42", "PKGREV=$(echo 42)"))
+    rc, out, err = run(top)
+    check("a computed package.sh version: named by file and line, refused",
+          rc == 1 and "userland/packages/foo/package.sh:" in err and "PKGREV is not a literal assignment" in err,
+          err)
+    recipe("packages", "foo", PKG="foo", VERSION="1.0", PKGREV="42")
+    write(os.path.join(top, "userland", "packages", "foo", "package.sh"),
+          open(os.path.join(top, "userland", "packages", "foo", "package.sh")).read()
+          + 'if [ -n "$X" ]; then\n\tPKGREV=43\nfi\n')
+    rc, out, err = run(top)
+    check("a version set inside an if: refused", rc == 1 and "PKGREV is not a literal assignment" in err, err)
+    recipe("packages", "foo", PKG="foo", VERSION="1.0", PKGREV="42")
+    write(os.path.join(top, "kernel", "drivers", "xdrv", "pkg", "pin.sh"),
+          'KM_NAME=xdrv\nKM_SHORT=xdrv\nKM_VERSION="${XDRV_VERSION:-1.0.0-11}"\n')
+    write(os.path.join(top, "userland", "pkgtools", "tools", "repo", "build-packages.sh"),
+          'VER_APKG=$(cat ver)\nVER_ENG="1.12.10"\n')
+    rc, out, err = run(top)
+    check("a computed pin.sh and apkg version: both named, refused",
+          rc == 1 and "kernel/drivers/xdrv/pkg/pin.sh:3: KM_VERSION is not a literal assignment" in err
+          and "build-packages.sh:1: VER_APKG is not a literal assignment" in err, err)
+    drv("1.0.0-11")
+    write(os.path.join(top, "userland", "pkgtools", "tools", "repo", "build-packages.sh"),
+          'VER_APKG="0.3.19"\nVER_ENG="1.12.10"\n')
+    rc, out, err = run(top)
+    check("declared again: passed", rc == 0, err or out)
+
+    rc, out, err = run(os.path.join(tmp, "nowhere"))
+    check("not a checkout: usage, exit 2", rc == 2 and "not the top of an amix checkout" in err, err)
+finally:
+    shutil.rmtree(tmp)
+
+print("%d/%d passed" % (passed, passed + failed))
+sys.exit(1 if failed else 0)

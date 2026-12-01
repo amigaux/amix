@@ -244,6 +244,10 @@ the b97a720 rows once, on one local machine, the 6029ab5 rows in the proof there
 (two clones, two file systems). x11r63-6.3-7 does so only on the file system it was
 built on, as `carried-1.1` says. `build/dist-proof` does not rebuild them. `make lock`
 refuses a tree whose older versions are not exactly those, by name and sha256.
+`build/pkg/check-carried` refuses it sooner, at the commit that bumps a published
+version without adding its line, from the versions the recipes declare (`make -C
+build test` runs it): on master the line is for the version a bump replaces; on
+next, for every published version next has moved past, the master releases' too.
 For what the proof has shown of the live packages, see `docs/BUILDING.md`.
 The stock packages are Commodore's: they are
 checked by `userland/pkgtools/tools/repo/stock-<release>.lock`, not built.

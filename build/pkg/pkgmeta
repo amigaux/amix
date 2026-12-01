@@ -1263,6 +1263,40 @@ def shell_values(path):
     return values
 
 
+def declared(path, keys):
+    """({key: value}, problems): KEYS as PATH declares them, read as text.
+    Every assignment of a key must be a literal one at the start of a line
+    (ASSIGN_RE); one that expands, is indented, follows other code or is
+    made another way (${KEY:=...}, export KEY=) is a problem, named
+    with its line: what it sets cannot be told without running it."""
+    values, problems = {}, []
+    pats = dict((k, re.compile(r"(?<![A-Za-z0-9_])(?:%s=|\$\{%s:?=)" % (k, k))) for k in keys)
+    with open(path, errors="replace") as fp:
+        for n, line in enumerate(fp, 1):
+            if line.lstrip().startswith("#"):
+                continue
+            for k, pat in pats.items():
+                if not pat.search(line):
+                    continue
+                m = ASSIGN_RE.match(line)
+                if m and m.group(1) == k and not pat.search(line[m.end():]):
+                    values[k] = next(g for g in m.groups()[1:] if g is not None)
+                else:
+                    problems.append("%s:%d: %s is not a literal assignment at the start of a "
+                                    "line (%s); the check reads declared versions only, so it "
+                                    "cannot tell what this sets"
+                                    % (path, n, k, line.strip()))
+    return values, problems
+
+
+# the pin.sh keys that say which kernel-space package and version a recipe builds
+KSPACE_KEYS = ("KM_SHORT", "KM_VERSION", "KM_PKG_VERSION", "DK_DATE", "DK_REV", "DK_DLM_COMMIT",
+               "K30M_PKG", "K30M_VERSION", "K46M_PKG", "K46M_VERSION", "LDR_PKG",
+               "LDR_PKG_VERSION", "KB_VERSION", "MT_VERSION")
+# the package.sh keys that make a userland package's file name
+USERLAND_KEYS = ("PKG", "VERSION", "PKGREV", "SHARED_PKGREV")
+
+
 def kspace_builds(kernel):
     """([(instance, test, what it builds, pin.sh)], problems): the version each
     kernel-space recipe builds, from its pin.sh.  TEST takes a version and
@@ -1273,7 +1307,10 @@ def kspace_builds(kernel):
                       glob.glob(os.path.join(kernel, "*", "*", "pkg", "pin.sh")) +
                       glob.glob(os.path.join(kernel, "*", "*", "pkg", "*", "pin.sh"))))
     for pin in pins:
-        v = shell_values(pin)
+        v, why = declared(pin, KSPACE_KEYS)
+        if why:
+            problems += why
+            continue
         got = []
         if v.get("KM_SHORT") and (v.get("KM_PKG_VERSION") or v.get("KM_VERSION")):
             ver = v.get("KM_PKG_VERSION") or v["KM_VERSION"]
@@ -1336,18 +1373,30 @@ def carried_problems(loaded, kernel, apkg_script, release):
     if not locks:
         raise Refused("carried: %s holds no amix-*-published.lock: nothing to check "
                       "against" % release)
-    built = set()
+    built, problems = set(), []
     for r, m in loaded:
+        # the version a recipe builds is the one it declares: sourced as the
+        # driver sources it, and the same as its literal lines say
+        path = os.path.join(r, "package.sh")
+        dv, why = declared(path, USERLAND_KEYS)
+        problems += why
+        for k in USERLAND_KEYS:
+            if not why and k in dv and dv[k] != m.get(k, ""):
+                problems.append("%s: %s is %s as written and %s when sourced; the check reads "
+                                "declared versions only" % (path, k, dv[k], m.get(k, "")))
         for variant in VARIANTS if has_shared(r) else ("static",):
             vv = variant_view(r, m, variant)
             built.add("%s-%s.pkg" % (vv["PKG"], pkgversion(vv)))
-    av = shell_values(apkg_script)
+    av, why = declared(apkg_script, ("VER_APKG", "VER_ENG"))
+    problems += why
     for name, key in (("APKG", "VER_APKG"), ("APKGENG", "VER_ENG")):
-        if not av.get(key):
+        if not why and not av.get(key):
             raise Refused("carried: %s sets no %s: cannot tell which %s it builds"
                           % (apkg_script, key, name))
-        built.add("base/%s-%s.pkg" % (name, av[key]))
-    kbuilds, problems = kspace_builds(kernel)
+        if av.get(key):
+            built.add("base/%s-%s.pkg" % (name, av[key]))
+    kbuilds, kwhy = kspace_builds(kernel)
+    problems += kwhy
     by_inst = {}
     for inst, test, what, pin in kbuilds:
         by_inst.setdefault(inst, []).append((test, what))
@@ -1604,7 +1653,10 @@ def main(argv):
     elif a.cmd == "carried":
         bad, count = carried_problems(load_roots(a.roots), a.kernel, a.apkg, a.release)
         if bad:
-            raise Refused("\n".join(bad))
+            # one [FAIL] line a problem, every one, then the count
+            for p in bad:
+                print("[FAIL] carried: %s" % p, file=sys.stderr)
+            raise Refused("carried: %d problem(s), each named above" % len(bad))
         print("pkgmeta: %d published version(s) the recipes no longer build, each in "
               "its carried-* list with the published sha256" % count)
     elif a.cmd == "epochs":

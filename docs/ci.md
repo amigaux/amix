@@ -19,7 +19,7 @@ finding to fix, not a gate.
 | tests | kernel/drivers z3660eth host test (its parameter parser) | `make -C kernel/drivers/z3660eth/module test` |
 | tests | kernel/drivers xsurf host tests | `make -C kernel/drivers/xsurf/module test` |
 | tests | kernel/drivers zz9knet host tests | `make -C kernel/drivers/zz9knet/module test` |
-| tests | build/pkg host tests (pkgmeta, the driver, the roll's normaliser) | `make -C build test` |
+| tests | build/pkg host tests (pkgmeta, the driver, the roll's normaliser); the carried lists of this checkout (`build/pkg/check-carried`) | `make -C build test` |
 | tests | pkgtools: the host engine, then its eight suites (apkg, the kbootset consumer, conffile end to end, the no-http variant, conffile, contents-fsck, migrate, the repository tools) | `PKGTOOLS_REQUIRE="objdump fakeroot compress engine" make -C userland/pkgtools test` |
 | tests | toolchain host tests (the distfile fetch, the m68k-gnu-bin shim, check-image, the image manifest) | `sh toolchain/test-tools` |
 | tests | userland/packages and userland/base/pkg: every package.sh; `INDEX.md` and `conf/` in userland/packages current; a published version's epoch has not moved (reads the full history); every published version the recipes no longer build has its `release/carried-*` line | `make -C build check-packages` |
