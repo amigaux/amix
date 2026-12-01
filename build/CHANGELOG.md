@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-01 — check-carried: the carried lists checked at the version bump (3b56cff7, 107d078a)
+
+build/pkg/check-carried checks release/carried-* against the versions the recipes declare, in a fraction of a second. make -C build test (tests/test-carried), check-packages and the first step of nightly-dist run it, so a version bump without its carried line fails at its own commit. A version that is computed, or not a literal assignment at a line's start, is refused by file and line. Every problem is named in one run.
+
 ## 2026-11-30 — the carried lists are checked before a build (ab93be68, a0f03ff4)
 
 check-packages refuses a published package file the recipes no longer build when release/carried-<rel> lacks its line with the published sha256 (pkgmeta carried: the published locks' release lines against package.sh, the kernel pin.sh files and pkgtools' APKG/APKGENG versions; reads files only, about 0.2 s), and a carried line for a file still built or never published; each missing line is printed in full. mklock names every carried-list problem in one run, then fails with the count. A version bump of a published package now fails at its own commit, not at the lock step of a full make dist.
