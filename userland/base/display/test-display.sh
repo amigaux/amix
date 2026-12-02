@@ -5,6 +5,9 @@
 #
 #   sh userland/base/display/test-display.sh [shell]     (default sh)
 #
+# The shell under test (xstart, display.subr, the boot step) is the argument,
+# named in the summary line; the shell that runs this file may be any.
+#
 # MIT licence, see LICENSE at the top of the repository.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -808,8 +811,11 @@ expect "usage: status 2" "rc=2" "$o"
 # --- the boot step: off by default, on with start xdm, off by rc.conf
 # the stand-in xstart answers -n as xstart does: the display manager's line
 {
-	echo '#!/bin/sh'
-	echo 'case $1 in -n) dm=`echo $2 | sed "s/^-//"`; echo "$dm      /opt/dt/bin/$dm -server \\":0 local_uid root /X :0\\""; exit 0 ;; esac'
+	# a quoted here-document: echo's backslashes differ between shells
+	cat <<'EOS'
+#!/bin/sh
+case $1 in -n) dm=`echo $2 | sed "s/^-//"`; echo "$dm      /opt/dt/bin/$dm -server \":0 local_uid root /X :0\""; exit 0 ;; esac
+EOS
 	echo "echo \"xstart \$*\" >> $T/calls"
 } > "$B/xstart"
 chmod +x "$B/xstart"
