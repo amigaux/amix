@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-02 — the display test gives the same result whichever shell runs it (9a8a708a)
+
+test-display.sh's stand-in xstart for the boot cases was written with echo, whose backslashes dash and bash treat differently, so the harness run by bash failed one case. It is a quoted here-document now, and the header says the shell under test is the argument, not the one running the file. 219/219 in all nine harness and shell combinations. Tests only; goes into 1.0-42.
+
 ## 2026-12-01 — amix-base 1.0-41: xstart says when X needs root (36088af5, cd1ebd2e, 1ea51c75)
 
 With an RTG card present and a user other than root, xstart now stops with the reason: X on the card starts only as root; log in as root and run xstart, and for CDE, as root, xstart -dtlogin or "start dtlogin" in /etc/display. Before, it silently started the native server, whose screen is behind the console. xstart -n says the same and exits 1. A native start now says its screen is behind the console (left Alt-Esc). S95display's log line is fixed: with "start dtlogin" the stock sh printed three errors at every boot and logged nothing; test-lint flags that nested-quote form in every shipped script. xstart(1) covers leaving the login screen. SOURCE_EPOCH is pinned to the build of record (md5 b5e189ec87711506aa0f82568102111d). Tested in emulation on k46 with a ZZ9000.
