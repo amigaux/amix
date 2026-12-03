@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-03 — syslog 1.0-3: the pid file checked by ps (86f0e802)
+
+init.d/syslogd takes /etc/syslog.pid as the daemon's only when `ps -p` names that pid syslogd. The file outlives the boot; when a later boot gave its pid to another process, start left syslogd unstarted without a word and stop sent that process TERM. A file naming anything else is now removed and said in rc.log; start then starts the daemon, stop signals nothing. syslog 1.0-3.
+
 ## 2026-12-02 — the display test gives the same result whichever shell runs it (9a8a708a)
 
 test-display.sh's stand-in xstart for the boot cases was written with echo, whose backslashes dash and bash treat differently, so the harness run by bash failed one case. It is a quoted here-document now, and the header says the shell under test is the argument, not the one running the file. 219/219 in all nine harness and shell combinations. Tests only; goes into 1.0-42.

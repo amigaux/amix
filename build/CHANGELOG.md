@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-03 — nightly-dist builds a line again when its published tree changes (145be289)
+
+status-<line> records the published tree's catalog md5 after the date, and a line is skipped only when both its head and that md5 are unchanged (a status without the md5 counts as changed); the result gets release_previous_md5 and dist.log says why a head was built again.
+
 ## 2026-12-01 — check-carried: the carried lists checked at the version bump (3b56cff7, 107d078a)
 
 build/pkg/check-carried checks release/carried-* against the versions the recipes declare, in a fraction of a second. make -C build test (tests/test-carried), check-packages and the first step of nightly-dist run it, so a version bump without its carried line fails at its own commit. A version that is computed, or not a literal assignment at a line's start, is refused by file and line. Every problem is named in one run.
