@@ -9,6 +9,12 @@
 # /usr/ccs/bin/m4 it starts but files nothing, which the boot log says.
 # stop: the daemon, by the process id it wrote.
 #
+# The process id file outlives the boot, and a later boot can give its pid
+# to another process. Start and stop take it as the daemon's only when
+# "ps -p" names that process syslogd; a file naming another process, or
+# none, is removed (start starts the daemon, stop signals nothing) and the
+# boot log says so.
+#
 # This file is written in place on update, never moved, so the S and K
 # links stay the same file.
 #
@@ -23,6 +29,20 @@ SYSLOG_DIR=${SYSLOG_DIR:-/var/log}
 M4=${M4:-/usr/ccs/bin/m4}
 
 pid=`cat "$SYSLOG_PID" 2>/dev/null`
+
+# daemon: the pid the file names when "ps -p" shows that process is a
+# syslogd (its command, the last field, without a directory), else nothing
+daemon() {
+	[ -n "$pid" ] || return
+	ps -p "$pid" 2>/dev/null | awk '$1 == p { c = $NF; sub(/.*\//, "", c); if (c == "syslogd") print p }' p="$pid"
+}
+
+# stale <more>: the file names no syslogd; it is removed, and said with
+# <more> after (always given, if empty)
+stale() {
+	rm -f "$SYSLOG_PID"
+	rc_log syslogd "$SYSLOG_PID named pid $pid, which is not a syslogd; removed$1"
+}
 
 case "$1" in
 start)
@@ -45,14 +65,27 @@ start)
 			cp /dev/null "$f" && chmod 644 "$f" && rc_log syslogd "made $f"
 		fi
 	done
-	if [ -n "$pid" ] && kill -0 $pid 2>/dev/null
-	then
-		exit 0
-	fi
+	[ -n "`daemon`" ] && exit 0
+	[ -n "$pid" ] && stale ""
 	"$SYSLOGD" && rc_log syslogd "started"
 	;;
 stop)
-	[ -n "$pid" ] && kill $pid 2>/dev/null
+	[ -n "$pid" ] || exit 0
+	if [ -n "`daemon`" ]
+	then
+		kill $pid 2>/dev/null
+		rm -f "$SYSLOG_PID"
+		exit 0
+	fi
+	# no daemon to stop: the file only removed; without rc.subr (/usr
+	# gone) not said
+	if [ -r "$RC_SUBR" ]
+	then
+		. "$RC_SUBR"
+		stale "; nothing signalled"
+	else
+		rm -f "$SYSLOG_PID"
+	fi
 	;;
 *)
 	echo "usage: $0 start | stop" >&2
