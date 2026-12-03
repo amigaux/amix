@@ -191,6 +191,8 @@ target root:
 The installer no longer lays its syslog unit down: the `syslog` package
 ships `init.d/syslogd` and its `S70`/`K50` links, `/etc/syslog.conf` (a
 conffile), `/var/log` and `/dev/conslog`, and makes the log files at boot.
+It trusts `/etc/syslog.pid` only when `ps -p` names that pid `syslogd`,
+as the installer's own unit did (from syslog 1.0-3).
 It writes `syslogd=no` to `/etc/rc.conf` where the profile turns the log off,
 instead of restoring the vendor `exit` line. It keeps overwriting
 `/usr/sbin/syslogd` with the 2.1c daemon, which no package carries.
