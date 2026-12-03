@@ -13,7 +13,8 @@
 #   NIGHTLY_STEPS      the steps, in order (default: carried, then make dist's
 #                      but media)
 #   NIGHTLY_KEEP_DAYS  days a result keeps its clone and output tree (3)
-#   NIGHTLY_FORCE=1    build a line whose head was built already
+#   NIGHTLY_FORCE=1    build a line whose head was built already on the same
+#                      published tree
 #   AMIX_SYSTEM_REPO   a local amix-system clone: each line's system input is
 #                      its pin, by system/fetch-amix-system, from there
 #   SYSTEM             an amix-system checkout to use instead
@@ -29,7 +30,8 @@
 #
 # Each line built gets NIGHTLY_ROOT/<date>-<line>/ (-r2, -r3 on a second run
 # that day):
-#   result     key=value lines: line commit date release_previous status rc
+#   result     key=value lines: line commit date release_previous
+#              release_previous_md5 (its catalog's md5, or none) status rc
 #              seconds steps (step:rc:seconds ...), failed_step,
 #              failed_recipe, failed_log, catalog_md5 (<release>:<md5> per
 #              release tree), lock_sha256
@@ -41,8 +43,11 @@
 #   src/ out/ system/   the clone, its DIST_OUT and its amix-system, removed
 #              after NIGHTLY_KEEP_DAYS (logs and result stay; a log over
 #              1 MiB is gzipped)
-# NIGHTLY_ROOT/status-<line>: one line, `GREEN|RED <commit> <date>`, and
-# ` skipped <date>` after it when a later night found the same head.
+# NIGHTLY_ROOT/status-<line>: one line, `GREEN|RED <commit> <date> <md5>`,
+# md5 the published tree's catalog md5 (none without one), and ` skipped
+# <date>` after it when a later night found the same head on the same tree.
+# A line is built again when either has changed since (a status without the
+# md5 counts as changed): a new published tree is a new input.
 # NIGHTLY_ROOT/summary: this run's lines, one line each.
 # NIGHTLY_ROOT/cache/<line>/: the caches carried from one night to the next
 # (DIST_OUT's cache/ and the cut hooks' kernel/*/build/src/), so that a night
@@ -105,15 +110,23 @@ build_line() {
 	[ "$prev" != none ] || prev=
 	stock=$stock_given
 	[ -n "$stock" ] || [ -z "$prev" ] || [ ! -d "$prev/pkgs/stock" ] || stock=$prev/pkgs/stock
+	pmd5=none
+	if [ -n "$prev" ]; then
+		pmd5=$(md5sum < "$prev/catalog" 2>/dev/null | cut -c1-32)
+		[ -n "$pmd5" ] || pmd5=unreadable
+	fi
 	status=$root/status-$line
+	again=
 	if [ -z "${NIGHTLY_FORCE:-}" ] && [ -f "$status" ]; then
-		read -r st was wdate _rest < "$status"
-		if [ "$was" = "$commit" ]; then
-			echo "$st $was $wdate skipped $today" > "$status"
+		read -r st was wdate wmd5 _rest < "$status"
+		[ "$wmd5" != skipped ] || wmd5=
+		if [ "$was" = "$commit" ] && [ "$wmd5" = "$pmd5" ]; then
+			echo "$st $was $wdate $wmd5 skipped $today" > "$status"
 			add "$line: skipped, no new commit ($st at $short, built $wdate)"
 			[ "$st" = GREEN ] || anyred=1
 			return
 		fi
+		[ "$was" != "$commit" ] || again="the published tree's catalog md5 was ${wmd5:-not recorded}, is $pmd5"
 	fi
 	run=$root/$today-$line
 	n=2
@@ -123,11 +136,13 @@ build_line() {
 	: > "$run/result"
 	setkey line "$line"; setkey commit "$commit"; setkey date "$today"
 	setkey release_previous "${prev:-none}"
+	setkey release_previous_md5 "$pmd5"
 	start=$(date +%s)
 	failed= gaps= stepinfo= rc=0
 	{
 		echo "=== nightly-dist $line $commit $(date '+%F %T')"
-		echo "=== release previous: ${prev:-none}${prev:+, catalog md5 $(md5sum < "$prev/catalog" 2>/dev/null | cut -c1-32)}"
+		echo "=== release previous: ${prev:-none}${prev:+, catalog md5 $pmd5}"
+		[ -z "$again" ] || echo "=== built again at the same commit: $again"
 	} >> "$log"
 	if ! git clone -q --no-checkout "$NIGHTLY_REPO" "$run/src" >> "$log" 2>&1 ||
 	   ! git -C "$run/src" -c advice.detachedHead=false checkout -q --detach "$commit" >> "$log" 2>&1; then
@@ -206,7 +221,7 @@ build_line() {
 	mins=$(( (secs + 30) / 60 ))
 	if [ -z "$failed" ] && [ -z "$gaps" ]; then
 		setkey status GREEN; setkey rc 0
-		echo "GREEN $commit $today" > "$status"
+		echo "GREEN $commit $today $pmd5" > "$status"
 		add "$line: GREEN at $short, $mins min, catalog${cat:- none}, lock ${lock:-none}"
 		return
 	fi
@@ -242,7 +257,7 @@ build_line() {
 		fi
 	} > "$run/fail.txt"
 	rm -f "$run/fail-step.log"
-	echo "RED $commit $today" > "$status"
+	echo "RED $commit $today $pmd5" > "$status"
 	what=$failed${recipe:+: $recipe}
 	[ -z "$gaps" ] || what="$what (gaps:$gaps)"
 	add "$line: RED at $short, stopped at $what, $mins min; $run/fail.txt"

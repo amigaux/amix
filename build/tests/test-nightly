@@ -158,8 +158,8 @@ try:
     check("a commit with no build/pkg/check-carried passes the carried step, said in dist.log",
           "carried: this commit has no build/pkg/check-carried; not checked" in read(os.path.join(d1, "dist.log")),
           read(os.path.join(d1, "dist.log"))[:2000])
-    check("the status file is one line: GREEN <commit> <date>",
-          read(os.path.join(root, "status-master")) == "GREEN %s %s\n" % (c1, today),
+    check("the status file is one line: GREEN <commit> <date> <published catalog md5, none>",
+          read(os.path.join(root, "status-master")) == "GREEN %s %s none\n" % (c1, today),
           read(os.path.join(root, "status-master")))
     check("the summary names the line, GREEN and the short commit",
           read(os.path.join(root, "summary")).startswith("nightly make dist, %s\nmaster: GREEN at %s" % (today, c1[:8])),
@@ -182,7 +182,7 @@ try:
     rc, out = run("master")
     check("no new commit: skipped, said in the summary and the status, no new result",
           rc == 0 and "master: skipped, no new commit (GREEN at %s" % c1[:8] in read(os.path.join(root, "summary"))
-          and read(os.path.join(root, "status-master")) == "GREEN %s %s skipped %s\n" % (c1, today, today)
+          and read(os.path.join(root, "status-master")) == "GREEN %s %s none skipped %s\n" % (c1, today, today)
           and not os.path.exists(d1 + "-r2"), out)
 
     write(os.path.join(repo, "README"), "two\n")
@@ -202,8 +202,8 @@ try:
           fail.startswith("userland: [FAIL] userland: foo did not build") and "line 59 of foo's build" in fail
           and "line 19 of foo's build" not in fail
           and r.get("failed_log") == os.path.join(d2, "out", "build", "userland", "foo.log"), fail)
-    check("the status: RED <commit> <date>; the summary points at fail.txt",
-          read(os.path.join(root, "status-master")) == "RED %s %s\n" % (c2, today)
+    check("the status: RED <commit> <date> <md5>; the summary points at fail.txt",
+          read(os.path.join(root, "status-master")) == "RED %s %s none\n" % (c2, today)
           and "master: RED at %s, stopped at userland: foo" % c2[:8] in read(os.path.join(root, "summary"))
           and os.path.join(d2, "fail.txt") in read(os.path.join(root, "summary")), read(os.path.join(root, "summary")))
 
@@ -281,6 +281,37 @@ try:
           and not os.path.exists(os.path.join(d1 + "-r11", "out", "steps-run"))
           and "stopped at carried: foo-1.0-40.pkg" in read(os.path.join(root, "summary")),
           out + read(os.path.join(d1 + "-r11", "result")) + read(os.path.join(d1 + "-r11", "fail.txt")))
+
+    # skipped only when the head and the published tree are both unchanged
+    def md5(text):
+        return subprocess.run(["md5sum"], input=text.encode(), stdout=subprocess.PIPE).stdout.decode()[:32]
+    git("branch", "tree", cwd=repo)
+    ct = git("rev-parse", "tree", cwd=repo)
+    dt = os.path.join(root, "%s-tree" % today)
+    st = os.path.join(root, "status-tree")
+    rc, out = run("tree", NIGHTLY_PREVIOUS_tree=prev)
+    check("the status records the published tree's catalog md5, the result too",
+          rc == 0 and read(st) == "GREEN %s %s %s\n" % (ct, today, md5("published\n"))
+          and result(dt).get("release_previous_md5") == md5("published\n"), out + read(st))
+    rc, out = run("tree", NIGHTLY_PREVIOUS_tree=prev)
+    check("same head, same published tree: skipped",
+          rc == 0 and read(st) == "GREEN %s %s %s skipped %s\n" % (ct, today, md5("published\n"), today)
+          and not os.path.exists(dt + "-r2"), out + read(st))
+    write(os.path.join(prev, "catalog"), "published again\n")
+    rc, out = run("tree", NIGHTLY_PREVIOUS_tree=prev)
+    check("same head, a new published tree: built again, both md5s said in dist.log",
+          rc == 0 and os.path.isfile(os.path.join(dt + "-r2", "result"))
+          and read(st) == "GREEN %s %s %s\n" % (ct, today, md5("published again\n"))
+          and "built again at the same commit: the published tree's catalog md5 was %s, is %s"
+          % (md5("published\n"), md5("published again\n")) in read(os.path.join(dt + "-r2", "dist.log")),
+          out + read(st))
+    rc, out = run("tree", NIGHTLY_PREVIOUS_tree="none")
+    check("same head, the published tree dropped: built again", rc == 0 and os.path.isdir(dt + "-r3")
+          and read(st) == "GREEN %s %s none\n" % (ct, today), out + read(st))
+    write(st, "RED %s %s skipped %s\n" % (ct, today, today))
+    rc, out = run("tree", NIGHTLY_PREVIOUS_tree="none")
+    check("a status from before the md5 (none recorded): built again", rc == 0 and os.path.isdir(dt + "-r4")
+          and "catalog md5 was not recorded, is none" in read(os.path.join(dt + "-r4", "dist.log")), out + read(st))
 
     rc, out = run("nosuch")
     check("a line the repository does not have: RED, exit 1", rc == 1 and "nosuch: RED" in out, out)
