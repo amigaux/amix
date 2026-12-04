@@ -212,7 +212,12 @@ step and recipe with the tail of its log, the catalog md5 and the lock's
 sha256. `status-<line>` there is one line, `GREEN` or `RED` with the commit,
 the date and the published tree's catalog md5, and `summary` has a line per
 line built. A line whose head was built already on the same published tree is
-skipped, and says so; a new published tree builds it again. The caches a night ends with seed the
+skipped, and says so; a new published tree builds it again.
+`NIGHTLY_EXTRA_<line>=<script>` gives a line one more step after the lock: a
+script in the line's clone, run on the host from the clone's top with
+`DIST_OUT`, `SYSTEM` and `NIGHTLY_LINE` set. Paths it needs from this machine
+come from the environment, never from the repository; it counts as any other
+step. The caches a night ends with seed the
 next night, so it fetches only what a moved pin needs. After three days a
 result keeps only its logs. The script's header lists its settings.
 

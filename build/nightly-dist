@@ -23,6 +23,15 @@
 #                      (release/README.md), or none: a fresh release tree;
 #                      the line's name with each character but A-Z a-z 0-9 _
 #                      as _ (NIGHTLY_PREVIOUS_release_1_1)
+#   NIGHTLY_EXTRA_<line>  a script in the line's clone, by its path from the
+#                      top (none or unset: no extra step), run as the last
+#                      step, extra, after the lock: on the host, not in a
+#                      container, with sh from the clone's top, SYSTEM and
+#                      DIST_OUT set as for make dist's steps and NIGHTLY_LINE
+#                      the line; the rest of the environment as given, so the
+#                      paths it takes are named here, never in the
+#                      repository. Its exit status counts as a step's (3 a
+#                      gap); the line's name spelled as for NIGHTLY_PREVIOUS
 #   RELEASE_PREVIOUS   the tree for a line with no NIGHTLY_PREVIOUS_<line>;
 #                      STOCK defaults to the tree's pkgs/stock
 #   RELEASE_PUBLIC     1 by default; ROM_MANIFEST, PRIVACY_PATTERNS, STOCK,
@@ -57,6 +66,7 @@
 # the clone, the carried lists against the versions its recipes declare, so a
 # missing line stops the line in seconds instead of at the lock. A line whose
 # commit has no check-carried yet passes it, said in dist.log.
+# A line with NIGHTLY_EXTRA_<line> ends with its extra step (above).
 # A step that exits 3 (a gap) is named and the others still run, as in make
 # dist; any other failure stops the line. The status is GREEN only when every
 # step exited 0. Exit status: 0 every line GREEN or skipped, 1 a line RED or
@@ -110,6 +120,11 @@ build_line() {
 	[ "$prev" != none ] || prev=
 	stock=$stock_given
 	[ -n "$stock" ] || [ -z "$prev" ] || [ ! -d "$prev/pkgs/stock" ] || stock=$prev/pkgs/stock
+	# the line's extra step, after the others
+	v=NIGHTLY_EXTRA_$(printf %s "$line" | tr -c 'A-Za-z0-9_' _)
+	eval "extra=\${$v:-}"
+	[ "$extra" != none ] || extra=
+	lsteps=$steps${extra:+ extra}
 	pmd5=none
 	if [ -n "$prev" ]; then
 		pmd5=$(md5sum < "$prev/catalog" 2>/dev/null | cut -c1-32)
@@ -167,7 +182,7 @@ build_line() {
 			mkdir -p "$run/src/$k"
 			cp -a "$s/." "$run/src/$k/"
 		done
-		for s in $steps; do
+		for s in $lsteps; do
 			t0=$(date +%s)
 			echo "=== $s $(date +%T)" >> "$log"
 			rc=0
@@ -175,7 +190,15 @@ build_line() {
 			  unset RELEASE_PREVIOUS STOCK
 			  [ -z "$prev" ] || { RELEASE_PREVIOUS=$prev; export RELEASE_PREVIOUS; }
 			  [ -z "$stock" ] || { STOCK=$stock; export STOCK; }
-			  if [ "$s" != carried ]; then
+			  if [ "$s" = extra ] && [ -n "$extra" ]; then
+				case $extra in
+				/*|..|../*|*/..|*/../*)
+					echo "[FAIL] extra: $extra: not a path inside the clone"; exit 1 ;;
+				esac
+				[ -f "$extra" ] || {
+					echo "[FAIL] extra: $extra: no such script in the clone at $short"; exit 1; }
+				SYSTEM=$sys DIST_OUT=$run/out NIGHTLY_LINE=$line sh "./$extra"
+			  elif [ "$s" != carried ]; then
 				SYSTEM=$sys DIST_OUT=$run/out sh build/dist.sh "$s"
 			  elif [ -f build/pkg/check-carried ]; then
 				sh build/pkg/check-carried

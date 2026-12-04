@@ -7,8 +7,9 @@
 # FAIL_STEP names. Checked: a green night, a night with no new commit, a red
 # one naming its step, recipe and log tail, a gap, the caches carried to the
 # next night, old results reduced to their logs, and the first step, carried
-# (build/pkg/check-carried: not there, passing, and stopping the line). Prints "N/N passed";
-# exits non-zero on any failure.
+# (build/pkg/check-carried: not there, passing, and stopping the line), the
+# skip on an unchanged head and published tree, and a line's extra step
+# (NIGHTLY_EXTRA_<line>). Prints "N/N passed"; exits non-zero on any failure.
 
 import datetime
 import os
@@ -312,6 +313,68 @@ try:
     rc, out = run("tree", NIGHTLY_PREVIOUS_tree="none")
     check("a status from before the md5 (none recorded): built again", rc == 0 and os.path.isdir(dt + "-r4")
           and "catalog md5 was not recorded, is none" in read(os.path.join(dt + "-r4", "dist.log")), out + read(st))
+
+    # a line's extra step: a script in the clone, after the lock, on the host
+    EXTRA = """#!/bin/sh
+echo "extra: cwd=$(pwd) line=$NIGHTLY_LINE out=$DIST_OUT system=$SYSTEM given=${EXTRA_GIVEN:-} lock=$(cat "$DIST_OUT/lock")"
+echo extra >> "$DIST_OUT/steps-run"
+[ -z "${EXTRA_FAIL:-}" ] || { echo "[FAIL] extra: kit-k30.2 did not build" >&2; exit 1; }
+[ -z "${EXTRA_GAP:-}" ] || { echo "[MISSING] extra: no header roots given" >&2; exit 3; }
+exit 0
+"""
+    git("checkout", "-q", "-b", "xline", cwd=repo)
+    write(os.path.join(repo, "tools", "nightly-extra.sh"), EXTRA, 0o755)
+    git("add", ".", cwd=repo)
+    git("commit", "-q", "-m", "extra", cwd=repo)
+    git("checkout", "-q", "master", cwd=repo)
+    dx = os.path.join(root, "%s-xline" % today)
+    X = dict(NIGHTLY_FORCE="1", NIGHTLY_PREVIOUS_xline="none", NIGHTLY_EXTRA_master="tools/nightly-extra.sh")
+
+    def xrun(n, **env):
+        rc, out = run("xline", **dict(X, **env))
+        d = dx if n == 1 else dx + "-r%d" % n
+        return rc, out, d, result(d), read(os.path.join(d, "out", "steps-run")).split()
+    rc, out, d, r, ran = xrun(1)
+    check("no NIGHTLY_EXTRA_<line> (another line's does not count): no extra step",
+          rc == 0 and r.get("status") == "GREEN" and ran[-1] == "lock" and "extra" not in r.get("steps", "")
+          and "=== extra" not in read(os.path.join(d, "dist.log")), out + read(os.path.join(d, "result")))
+    rc, out, d, r, ran = xrun(2, NIGHTLY_EXTRA_xline="tools/nightly-extra.sh", EXTRA_GIVEN="/given/roots")
+    log = read(os.path.join(d, "dist.log"))
+    check("NIGHTLY_EXTRA_<line>: its script runs last, after the lock, in the result's steps; GREEN",
+          rc == 0 and r.get("status") == "GREEN" and ran[-2:] == ["lock", "extra"]
+          and r.get("steps", "").split()[-1].startswith("extra:0:") and "=== extra rc=0" in log,
+          out + read(os.path.join(d, "result")) + " ".join(ran))
+    check("the extra step: from the clone's top, with the line, DIST_OUT, SYSTEM and the environment given",
+          "extra: cwd=%s line=xline out=%s system=%s given=/given/roots lock=lock"
+          % (os.path.join(d, "src"), os.path.join(d, "out"), sysdir) in log, log[-2000:])
+    rc, out, d, r, ran = xrun(3, NIGHTLY_EXTRA_xline="tools/nightly-extra.sh", EXTRA_FAIL="1")
+    check("a failing extra step: RED at extra, its [FAIL] line in fail.txt and the summary",
+          rc == 1 and r.get("status") == "RED" and r.get("failed_step") == "extra"
+          and read(os.path.join(d, "fail.txt")).startswith("extra: [FAIL] extra: kit-k30.2 did not build")
+          and "xline: RED at" in read(os.path.join(root, "summary"))
+          and "stopped at extra: kit-k30.2" in read(os.path.join(root, "summary")),
+          out + read(os.path.join(d, "result")) + read(os.path.join(d, "fail.txt")))
+    rc, out, d, r, ran = xrun(4, NIGHTLY_EXTRA_xline="tools/nightly-extra.sh", EXTRA_GAP="1")
+    check("an extra step that exits 3: a gap, RED with rc 3",
+          rc == 1 and r.get("failed_step") == "extra" and r.get("rc") == "3"
+          and "(gaps: extra)" in read(os.path.join(root, "summary")), out + read(os.path.join(d, "result")))
+    rc, out, d, r, ran = xrun(5, NIGHTLY_EXTRA_xline="tools/nosuch.sh")
+    check("a script the clone does not have: RED at extra, named",
+          rc == 1 and r.get("failed_step") == "extra"
+          and "[FAIL] extra: tools/nosuch.sh: no such script in the clone at" in read(os.path.join(d, "fail.txt")),
+          out + read(os.path.join(d, "fail.txt")))
+    bad = []
+    for n, path in ((6, "/bin/true"), (7, "../x.sh"), (8, "tools/../../x.sh")):
+        rc, out, d, r, ran = xrun(n, NIGHTLY_EXTRA_xline=path)
+        if not (rc == 1 and "[FAIL] extra: %s: not a path inside the clone" % path in read(os.path.join(d, "fail.txt"))):
+            bad.append(path + ": " + read(os.path.join(d, "fail.txt")))
+    check("a path outside the clone (absolute, or through ..): refused", not bad, "\n".join(bad))
+    rc, out, d, r, ran = xrun(9, NIGHTLY_EXTRA_xline="tools/nightly-extra.sh", FAIL_STEP="userland")
+    check("a make dist step that stops the line: no extra step",
+          rc == 1 and r.get("failed_step") == "userland" and "extra" not in ran and "extra" not in r.get("steps", ""),
+          out + read(os.path.join(d, "result")))
+    rc, out, d, r, ran = xrun(10, NIGHTLY_EXTRA_xline="none")
+    check("NIGHTLY_EXTRA_<line>=none: no extra step", rc == 0 and ran[-1] == "lock", out)
 
     rc, out = run("nosuch")
     check("a line the repository does not have: RED, exit 1", rc == 1 and "nosuch: RED" in out, out)
