@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-04 — nightly-dist: a line's extra step (4faf8947)
+
+NIGHTLY_EXTRA_<line> gives a line one more step after the lock, a script in the line's clone run on the host from the clone's top with DIST_OUT, SYSTEM and NIGHTLY_LINE set and the rest of the environment as given (so machine paths stay out of the repository); its exit status counts as a step's, and a path outside the clone or a script the clone lacks stops the line. Without the variable a line runs as before.
+
 ## 2026-12-03 — nightly-dist builds a line again when its published tree changes (145be289)
 
 status-<line> records the published tree's catalog md5 after the date, and a line is skipped only when both its head and that md5 are unchanged (a status without the md5 counts as changed); the result gets release_previous_md5 and dist.log says why a head was built again.
