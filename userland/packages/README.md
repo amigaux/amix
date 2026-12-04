@@ -52,9 +52,45 @@ Most packages install under **`/opt/amix`**, which no stock package owns, so the
 Amix instead of replacing it ([`docs/coexistence.md`](docs/coexistence.md)). The two oldest
 packages (`acompat`, `patch`) predate that policy and are still built at `/usr/local`.
 
-## Building a package
+## Building one package, the easy way
 
-From the top of amix:
+You need no cross compiler of your own. `make tools` gets the build container, which holds both
+cross toolchains, the Amix sysroot and the host packaging tools, and `make recipes/<name>` builds
+one package inside it. What the host needs (x86-64 Linux with docker, a full clone, disk, network)
+is in [`docs/BUILDING.md`](../../docs/BUILDING.md#what-you-need). From a fresh clone:
+
+```sh
+git clone https://github.com/amigaux/amix.git && cd amix   # a full clone: no --depth
+system/fetch-amix-system ../amix-system      # the Commodore system files, checked
+make tools SYSTEM=../amix-system             # the build container, pulled and checked
+make recipes/grep SYSTEM=../amix-system      # grep, after any package its BUILD_DEPENDS names
+ls out/userland/pkgs/                        # grep-2.5.1a-10.pkg
+```
+
+The build's logs and work tree are in `out/build/userland/grep/`. A package rebuilt from an
+unchanged recipe is the published package, byte for byte. To try it on a box, see
+[Installing on an Amix box](#installing-on-an-amix-box) below. To stage it with its smoke test for
+[`tools/pkg-smoke`](tools/pkg-smoke/), run
+`AMIX_BUILD_ROOT=out/build/userland sh userland/packages/tools/pkg-smoke/prepare.sh userland/packages/grep`.
+
+**A new package.** Copy the package closest to yours as a template: `gzip/` for a configure-style
+GNU tool, or `zlib/` for a library. Then edit:
+- `package.sh`: `NAME` (the directory's name), `PKG` (at most 9 characters), `VERSION`,
+  `PKGREV=1`, `SUMMARY`, `DESC`, `LICENSE`, `URL` and `SHA256`. Delete the template's
+  `SOURCE_EPOCH`. Set `SRCDIR` only if the tarball does not unpack to `<NAME>-<VERSION>`.
+- the rest: `build.sh` for the configure arguments; `prototype` for your files (the build fails
+  while it differs from what was installed); `patches/` emptied; `tests/smoke.sh`; `README.md`.
+
+The rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md), including the two lines that regenerate
+the index after a `package.sh` change. The platform's traps are in
+[`docs/porting.md`](docs/porting.md), and every `package.sh` key in
+[`build/pkg/README.md`](../../build/pkg/README.md#the-package-directory). Commit the directory
+first, because a package's time stamps are its last commit's. Then build it the same way:
+`make recipes/<name> SYSTEM=../amix-system`.
+
+## Building a package on your own host
+
+Without the container, with the toolchains set up by hand, from the top of amix:
 
 ```sh
 sh build/pkg/pkgbuild.sh userland/packages/grep    # fetch (sha256-checked), patch, build, gate, roll

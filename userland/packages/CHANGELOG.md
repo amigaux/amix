@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-04 — README: building one package in the build container
+
+A newcomer section, "Building one package, the easy way": from a fresh clone to one .pkg in the build container (`make tools`, `make recipes/<name>`), where it lands, how to stage it for pkg-smoke, and how to start a new package from a template. The old section is now "Building a package on your own host". Followed literally in a fresh clone: grep-2.5.1a-10.pkg came out equal to the published one, and a copied gzip recipe built after the SRCDIR and prototype edits the text names.
+
 ## 2026-11-30 — dropbear 2026.94-7: a remote command's PATH in the stock order (59e7920a, 03e95124, 84c7779c, 8ceb5568)
 
 A command run with `ssh box command`, and the scp or rsync an ssh starts, gets a login's PATH order: stock /etc/profile's directories, /usr/amix/bin before /usr/bin, and /opt/amix/bin last. -6 put /opt/amix/bin first, so the packages' GNU tar, grep and ls won over the stock ones, and man, cc and make were wrong or missing. A server that is already running keeps the old list until `/etc/init.d/dropbear stop` and `start`, or a reboot (README, dropbear(8)). SOURCE_EPOCH is pinned to the -7 build: 408064 bytes, md5 3f568dd3. Rows on 1.1.3, k30 and k46: upgrade from -6, keys untouched, PATH and tools as a login, scp and rsync over ssh.
