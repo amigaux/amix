@@ -158,6 +158,12 @@ flip $R/stand/k46/unix 1000
 refused 1 $KB build $FACTS
 grep -q "gate 1 (hash): /stand/k46/unix differs from what package kernel-kd060a installed: changed by hand or by a bare pkgadd; reinstall it with apkg (apkg -f install kernel-kd060a)\$" $T/out
 sidecar; record
+# the same with its size and CRC-32 kept (crcfix.py): build compares the
+# SHA-256, which tells
+python3 -I tests/host/crcfix.py $R/stand/k46/unix 0 "$(size $R/stand/k46/unix)" 1000
+refused 1 $KB build $FACTS
+grep -q "gate 1 (hash): /stand/k46/unix differs from what package kernel-kd060a installed" $T/out
+sidecar; record
 # no record at all: placed by hand or by a bare pkgadd
 mv "${R:?}"/var/apkg/kpkg/kernel-kd060a "${T:?}"/rec
 refused 1 $KB build $FACTS
@@ -520,6 +526,13 @@ refused 1 $KB build $FACTS			# changed after apkg installed it
 three; $KB build $FACTS | grep -q "built"
 id=$(ls $R/stand/gen | sort -n | tail -1)
 flip $R/stand/gen/$id/mod/monsw 4
+refused 1 $KB commit
+grep -q "changed since kbootset build" $T/out
+rm -rf "${R:?}/stand/gen/${id:?}"
+# the same with its size and CRC-32 kept: commit compares the SHA-256
+three; $KB build $FACTS | grep -q "built"
+id=$(ls $R/stand/gen | sort -n | tail -1)
+python3 -I tests/host/crcfix.py $R/stand/gen/$id/mod/monsw 0 "$(size $R/stand/gen/$id/mod/monsw)" 56
 refused 1 $KB commit
 grep -q "changed since kbootset build" $T/out
 rm -rf "${R:?}/stand/gen/${id:?}"

@@ -290,9 +290,9 @@ writable(struct ks *k)
 	return KS_OK;
 }
 
-/* one member: read, inflate, CRC-32 and SHA-256; 0 good, 1 a problem */
-ax_u8 *
-ks_member(struct ks *k, const struct ax_member *mb, ax_u32 *len)
+/* one member: read, inflate, CRC-32 and, withsha, SHA-256 */
+static ax_u8 *
+member(struct ks *k, const struct ax_member *mb, ax_u32 *len, int withsha)
 {
 	static struct ax_inflate st;
 	ax_u8 *z, *p, sha[32];
@@ -308,7 +308,7 @@ ks_member(struct ks *k, const struct ax_member *mb, ax_u32 *len)
 	     (ax_inflate(&st, p, mb->size, &got, z, mb->stored) != AXI_OK || got != mb->size)) ||
 	    ax_crc32(k->crctab, p, mb->size) != mb->crc)
 		goto bad;
-	if (mb->sha256) {
+	if (withsha && mb->sha256) {
 		ax_sha256(p, mb->size, sha);
 		for (i = 0; i < 32; i++)
 			sprintf(hx + 2 * i, "%02x", sha[i]);
@@ -324,6 +324,32 @@ bad:
 		free(p);
 	free(z);
 	return 0;
+}
+
+ax_u8 *
+ks_member(struct ks *k, const struct ax_member *mb, ax_u32 *len)
+{
+	return member(k, mb, len, 1);
+}
+
+ax_u8 *
+ks_member_crc(struct ks *k, const struct ax_member *mb, ax_u32 *len)
+{
+	return member(k, mb, len, 0);
+}
+
+ax_u8 *
+ks_member_head(struct ks *k, const struct ax_member *mb, ax_u32 n)
+{
+	ax_u8 *p;
+
+	if (!mb->has_at || mb->z == AXZ_DEFLATE || mb->size < n || (p = malloc(n ? n : 1)) == 0)
+		return 0;
+	if (get(k, mb->at, p, n) != KS_OK) {
+		free(p);
+		return 0;
+	}
+	return p;
 }
 
 static int

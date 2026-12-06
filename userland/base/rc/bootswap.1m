@@ -1,4 +1,4 @@
-.TH BOOTSWAP 1M "6 November 2026" "amix-base"
+.TH BOOTSWAP 1M "6 December 2026" "amix-base"
 .SH NAME
 bootswap \- add the swap areas at boot
 .SH SYNOPSIS
@@ -181,14 +181,48 @@ For 128 MiB:
 .nf
 .ft CW
 dd if=/dev/zero of=/SWAPFILE bs=1024k count=128
-swap -a /SWAPFILE 0 262144
 .ft R
 .fi
 .PP
-The second line adds it now (its length in 512-byte blocks).
+To add it now as well, add it in areas of 32 MiB (65536 blocks of 512
+bytes), which every kernel takes straight after the file is written:
+.PP
+.nf
+.ft CW
+swap -a /SWAPFILE 0 65536
+swap -a /SWAPFILE 65536 65536
+swap -a /SWAPFILE 131072 65536
+swap -a /SWAPFILE 196608 65536
+.ft R
+.fi
+.PP
+Each line adds the next 32 MiB of the file: the block it starts at, then
+its length.
+On a 68040 or 68060 kernel areas of 64 MiB are taken as well:
+.PP
+.nf
+.ft CW
+swap -a /SWAPFILE 0 131072
+swap -a /SWAPFILE 131072 131072
+.ft R
+.fi
+.PP
+The whole file as one area
+.RB ( "swap \-a /SWAPFILE 0 262144" ,
+as earlier versions of this page printed it) is refused straight after the
+write by a 68030 kernel on a 16 MB machine
+.RB ( "SC_ADD failed" ,
+.BR "swap: Not enough space" ):
+the kernel needs the area's array in free memory, and the file's pages have
+taken it.
+With more memory free, or on a 68040 or 68060 kernel, it can be taken.
 What
 .B "swap \-a"
 adds lasts only until the next reboot; the swap step makes it last.
+To take the areas away again,
+.B "swap \-d /SWAPFILE"
+.I block
+for each, with the block it starts at.
 Another file, or another slice, can be named in
 .B /etc/vfstab
 with file system type

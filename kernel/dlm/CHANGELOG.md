@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-06 — kbootset -49: the boot-time namelist reads only what it is made from (ff714897, 95f2cc44)
+
+kbootset: the boot-time namelist (`namelist`, and the one `mark-good` writes) now reads only what it is made from. For a brel kernel that is the member's ELF header; other kernels and root modules are checked by their CRC-32 but not their SHA-256. check, build, commit and mark-good's verification of the default still check both. Before, each run read the whole kernel member and every root module and hashed them all. On the 1.1.3 k30 emulator image one run drops from 4.5–6.4 s to 0.3–0.4 s, and it runs twice per boot; on an A4000T in Z3660 030 mode the two runs took about 145 s and 160 s. The namelist's bytes are unchanged (C2-4 version 36, section 12). pkg: kbootset -49 (1.1.0.261206-49) at ff71489; box binary 35535ec1, package 656f9f28.
+
 ## 2026-11-30 — C2-2 version 9: #kdesc, a kernel-space entry's description (bac08f8b)
 
 C2-2 version 9 (§1.3): an entry's description is a #kdesc <name> <text> line right after its #kpkg line, not a key, since #kpkg values are split at blanks and every apkg up to 0.3.17 skips other # lines inside the block. gen-catalog writes one for each module row; apkg 0.3.18 shows and searches it.

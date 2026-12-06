@@ -357,6 +357,16 @@ expect "ntp=no: logged" "ntp=no: hourly run taken out of root's crontab" "$(log)
 : > "$T/st/calls"
 run -i
 same "ntp=no again: crontab not rewritten" "crontab -l" "$(calls)"
+# -i reads none of the four settings (a grep of rc.conf each); -l reads them
+printf '#!/bin/sh\necho "$*" >> "%s/st/greps"\nexec %s "$@"\n' "$T" "$(command -v grep)" > "$B/grep"
+chmod +x "$B/grep"
+rm -f "${T:?}/st/greps"
+run -i > /dev/null 2>&1
+refuse "-i: no ntp_ setting read" "ntp_" "$(cat "$T/st/greps" 2>/dev/null)"
+rm -f "${T:?}/st/greps"
+run -l > /dev/null 2>&1
+expect "-l: ntp_wait read" "ntp_wait=" "$(cat "$T/st/greps" 2>/dev/null)"
+rm -f "${B:?}/grep" "${T:?}/st/greps"
 
 # --- the boot step: crontab line, then ntpsync -b in the background
 reset

@@ -351,6 +351,16 @@ when the generation has one, else from the line's
 .BR unix.sym ,
 which it then saves there, so that a rollback's boot still has them after a
 package replaces the line's file.
+Of the store it reads only what the namelist is made from: of a kernel
+shipped without symbols only its header, and any other kernel and the
+loaded root modules checked by their CRC-32 alone, as the loader checked
+them for this boot; their SHA-256 is left to
+.BR check ,
+.BR build ,
+.B commit
+and
+.BR mark-good 's
+verification of the default.
 Exit status 3 when it cannot make one; the line says why.
 .TP
 .B nodes

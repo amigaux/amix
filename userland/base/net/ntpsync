@@ -67,10 +67,14 @@ num() {
 		echo "$2"
 	fi
 }
-timeout=`num "\`rc_conf ntp timeout 15\`" 15`
-retries=`num "\`rc_conf ntp retries 1\`" 1`
-wait=`num "\`rc_conf ntp wait 120\`" 120`
-conf=`rc_conf ntp servers "$NTP_POOL"`
+# settings: rc.conf's ntp_timeout, _retries, _wait and _servers, read only by
+# the modes that use them (not the boot's crontab check, -i): each read forks
+settings() {
+	timeout=`num "\`rc_conf ntp timeout 15\`" 15`
+	retries=`num "\`rc_conf ntp retries 1\`" 1`
+	wait=`num "\`rc_conf ntp wait 120\`" 120`
+	conf=`rc_conf ntp servers "$NTP_POOL"`
+}
 
 # servers: DHCP's (the primary interface's lease first; only a lease dhcpc
 # holds now, not one a daemon that ended left behind), then rc.conf's, each
@@ -173,6 +177,7 @@ cron_line() {
 	rm -f "${t:?}" "${t:?}.new"
 }
 
+[ $mode = cron-line ] || settings
 case $mode in
 cron-line)
 	cron_line

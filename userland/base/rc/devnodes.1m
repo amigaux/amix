@@ -1,4 +1,4 @@
-.TH DEVNODES 1M "6 November 2026" "amix-base"
+.TH DEVNODES 1M "6 December 2026" "amix-base"
 .SH NAME
 devnodes \- re-create missing device nodes at boot
 .SH SYNOPSIS
@@ -42,17 +42,53 @@ kernel), the record's major is used.
 .PP
 A stock node that is there but differs from its record is left as it is,
 and reported.
+A stock node the listing leaves out but that is there as a device is
+never removed: it is left and reported, and counted as failed.
+When no recorded node is listed at all, yet one of them is there, the
+listing failed
+.RB ( ls
+or
+.B xargs
+could not run), and nothing is changed: the step says so on the console
+and in the log, and exits 1.
 Nodes made outside the packages, such as the disk nodes
 .B kbootset nodes
 makes, are not looked at.
 .PP
 Each node made and each one left is written to
 .BR /var/adm/rc.log ,
-with a count at the end; a boot with nothing to do writes nothing.
+with a count at the end; a boot with nothing to do writes one line that
+says so.
+.SS The short pass at boot
+Looking at every recorded node takes the longest part of a boot on a slow
+machine, and its answer changes only when a package is added or removed.
+So a full pass that leaves nothing failed writes
+.BR /var/adm/devnodes.stamp :
+the database's inode number and size, and the records of the drivers'
+nodes.
+At boot, while the database is still that file, only the drivers' nodes
+are looked at (their major numbers follow the running kernel's registry,
+so every boot).
+Adding or removing a package puts a new database in its place, and the
+next boot makes the full pass again; a clock that moves does not.
+Run by hand,
+.B devnodes
+always makes the full pass.
+.PP
+So a stock node deleted by hand is not made again at boot until a package
+is added or removed.
+To make it at once, run
+.PP
+.RS
+.B /etc/init.d/devnodes start
+.RE
 .SH FILES
 .TP
 .B /var/sadm/install/contents
 the installed objects, and with them the nodes.
+.TP
+.B /var/adm/devnodes.stamp
+the database as the last full pass found it, and the drivers' records.
 .TP
 .B /var/adm/rc.log
 what was made.

@@ -12,6 +12,15 @@
 # 6c243ef6; no 040/060-only FPU form), equal to amix-dlm's own
 # build/box/kbootset at db0ef3a.  -2 was 1230e8b (e4d136d6).
 
+# -49 (2026-12-06): amix ff71489 -- the boot-time namelist (namelist and
+# mark-good's) reads only what it is made from: a brel kernel's ELF header,
+# other kernels and root modules with their CRC-32 but not their SHA-256;
+# check, build, commit and mark-good's verification of the default keep
+# both (C2-4 v36 section 12).  Built in amix-toolchain:dist
+# (toolchain/image.ref, gcc14-cross-amix 276ef49): the box binary 35535ec1
+# (179232 bytes, text 152268 + data 1828 + bss 553660); kbootset(1M)
+# 6c1b75c9; whatis and rc scripts as -48.
+#
 # -48 (2026-11-30): amix b92553c -- each time kbootset writes a new
 # /stand/unix it removes /etc/netstat_data, the kernel addresses stock
 # netstat and ifconfig keep from an earlier boot and trust while the file
@@ -326,19 +335,19 @@
 # writes nothing when the built generation equals the default one (compared
 # through the loader's parser), `commit --again` writes it all the same.
 # Same pkgmap as -4, including /var/kbootset.  build.sh refuses a pending pin.
-# -47 was 7e8524f 6c3b1fc2; -46 was 575654e 69d71509; -45 was 92c8712 87f824a3;
+# -48 was b92553c 474f9d7a; -47 was 7e8524f 6c3b1fc2; -46 was 575654e 69d71509; -45 was 92c8712 87f824a3;
 # -24 was 565de49 0b9b8ec4; -23 was e089c2a 3c18c3b5; -22 was 1308c0b 37e78d88; -21 was 4442c76 143cc1d8; -20 was 1da3474 b3e7b987; -19 was 178a47b f537493d; -18 was d227dbf a9e4f923; -17 was 33ea0c7 527b8d59; -16 was f340556 98c04c09; -15 was 594731b d44f6a32; -14 was c6ad5bd 9acb9add; -13 was d814da1 e56172b6; -12 was af363be cd02b817; -11 was f5ce731 013fe25f; -10 was 42df482 305345a3; -9 a71a875 8cb4c157; -8 124b86c 05c1d40f; -7 f43fe08 a2970b20;
 # -6 fb77acd 870d4752; -5 6c69125 6b76c54c; -4 d64bad7 9cf75c1c;
 # -3 db0ef3a f4a6632b.
-KB_DLM_COMMIT=b92553c
-KB_SHA=474f9d7ac04704908e4943b333eaae6764bc103b954e98b72edaa8a8e777eec3
+KB_DLM_COMMIT=ff71489
+KB_SHA=35535ec1f76d2ccca18f5c950b36e1cfe7ec62192573bf881a386042c794402c
 # kbootset(1M) and its whatis line, from the same commit (kernel/dlm/man)
-KB_MAN_SHA=8c90e3de3f095754cc09c9ac5ab8bed4a91a1c9d5318920db7a2159a4b095c5f
+KB_MAN_SHA=6c1b75c99cbf26bcc1ee5c2f773f5147e7445d0c6fddcf9a6b6ab044fe6ae7dc
 KB_WHATIS_SHA=b80d0af059afa64cee8c6d3f154c677064b223e7ce2d84138cd5f4a564c6445a
 
 # the rc scripts, from the same commit (kernel/dlm/kbootset/rc)
 KB_RC_KBNAMELIST_SHA=4594a81878859a1738b11f1c389f5e7a624bc8a8a5346781f2f88d150c9a4503
 KB_RC_KBMARKGOOD_SHA=1c089c0f93e5f3ee2f962e55b59bb3ba326355ca69a6f535f0668fe891c59a04
 
-KB_VERSION=1.1.0.261130-48
-KB_SOURCE_EPOCH=1795996800
+KB_VERSION=1.1.0.261206-49
+KB_SOURCE_EPOCH=1796515200

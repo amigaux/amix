@@ -20,6 +20,13 @@
 # one ls of their paths, and work only for those that need it. Log:
 # /var/adm/rc.log ("devnodes:" and "mknod:" lines).
 #
+# A full pass that leaves nothing failed writes /var/adm/devnodes.stamp: the
+# database's inode and size, then the records of module class. At boot (run
+# as /etc/rc2.d/S*), while the database is still that file, only those
+# records are looked at: a package change renames a new database into place,
+# and the next boot makes the full pass again. A run by hand always makes it.
+# A stock node deleted by hand is made again at the next full pass.
+#
 # The package declares its S link with it, so an update that installs the
 # file anew makes it to it again.
 #
@@ -29,6 +36,7 @@
 RC_SUBR=${RC_SUBR:-/usr/lib/amix/rc.subr}
 DEVNODES_DB=${DEVNODES_DB:-/var/sadm/install/contents}
 DEVNODES_ROOT=${DEVNODES_ROOT:-}
+DEVNODES_STAMP=${DEVNODES_STAMP:-/var/adm/devnodes.stamp}
 
 case "$1" in
 start)
@@ -44,17 +52,54 @@ esac
 . "$RC_SUBR"
 [ -r "$DEVNODES_DB" ] || exit 0
 
+# the stamp of a full pass: the database's inode and size, not its time,
+# which ls shows two ways as the clock moves (ntp sets it during the boot);
+# then the module records
+set -- `ls -li "$DEVNODES_DB" 2>/dev/null`
+id=
+[ $# -ge 6 ] && id="$1 $6"
+stamp() {
+	if [ $bad -eq 0 ] && [ -n "$id" ]
+	then
+		{ echo "$id"; echo "$want" | awk '$3 != "none"'; } 2>/dev/null > "$DEVNODES_STAMP"
+	else
+		rm -f "${DEVNODES_STAMP:?}"
+	fi
+}
+full=yes
+bad=0
+case "$0" in
+*/rc2.d/S*)
+	if [ -n "$id" ] && [ -r "$DEVNODES_STAMP" ]
+	then
+		want=`awk 'NR == 1 { if ($0 != id) { print "full"; exit } next } { print }' id="$id" "$DEVNODES_STAMP"`
+		if [ "$want" != full ]
+		then
+			full=no
+			if [ -z "$want" ]
+			then
+				rc_log devnodes "database as at the last full pass, no module nodes"
+				exit 0
+			fi
+		fi
+	fi
+	;;
+esac
+
 # "<path> <type> <class> <major> <minor> <mode> <owner> <group>" per record;
 # stock pkgadd writes a number 0 as "?" (zen0's minor), so "?" is 0, and a
 # "?" mode is 0600
-want=`grep '^/dev/[^ ]* [cb] ' "$DEVNODES_DB" |
-	awk '{
-		if ($4 == "?") $4 = 0
-		if ($5 == "?") $5 = 0
-		if ($6 == "?") $6 = "0600"
-		print $1, $2, $3, $4, $5, $6, $7, $8
-	}'`
-[ -n "$want" ] || exit 0
+if [ $full = yes ]
+then
+	want=`grep '^/dev/[^ ]* [cb] ' "$DEVNODES_DB" |
+		awk '{
+			if ($4 == "?") $4 = 0
+			if ($5 == "?") $5 = 0
+			if ($6 == "?") $6 = "0600"
+			print $1, $2, $3, $4, $5, $6, $7, $8
+		}'`
+	[ -n "$want" ] || exit 0
+fi
 
 # the records that need work: "<why> <record>", why = missing or differs
 todo=`
@@ -66,6 +111,7 @@ todo=`
 	$0 == "===" { ls = 1; next }
 	!ls { rec[$1] = $0; n[++k] = $1; next }
 	{
+		nl++
 		t = substr($1, 1, 1)
 		if ($5 ~ /,$/) { ma = substr($5, 1, length($5) - 1); mi = $6; p = $NF }
 		else { split($5, a, ","); ma = a[1]; mi = a[2]; p = $NF }
@@ -73,6 +119,7 @@ todo=`
 		have[p] = t " " ma " " mi
 	}
 	END {
+		if (k > 0 && !nl) print "unlisted"
 		for (i = 1; i <= k; i++) {
 			p = n[i]; split(rec[p], f, " ")
 			if (!(p in have)) print "missing", rec[p]
@@ -80,10 +127,35 @@ todo=`
 		}
 	}' root="$DEVNODES_ROOT"
 `
-[ -n "$todo" ] || exit 0
+if [ -z "$todo" ]
+then
+	if [ $full = yes ]
+	then
+		stamp
+		rc_log devnodes "all recorded nodes as recorded"
+	else
+		rc_log devnodes "module nodes as recorded; the database as at the last full pass"
+	fi
+	exit 0
+fi
+# no node listed at all: when a recorded one is there after all, ls or xargs
+# failed (this xargs takes 470 bytes a line at most), and nothing is touched
+case "$todo" in
+unlisted*)
+	for p in `echo "$todo" | awk 'NR > 1 { print $2 }'`
+	do
+		if [ -c "$DEVNODES_ROOT$p" ] || [ -b "$DEVNODES_ROOT$p" ]
+		then
+			echo "devnodes: no recorded node could be listed, yet $p is there; nothing changed" >&2
+			rc_log devnodes "no recorded node could be listed (ls or xargs failed), yet $p is there; nothing changed"
+			exit 1
+		fi
+	done
+	todo=`echo "$todo" | sed 1d`
+	;;
+esac
 
 made=0
-bad=0
 IFS='
 '
 for l in $todo
@@ -92,8 +164,6 @@ do
 	set -- $l
 	# $1 why, $2 path, $3 type, $4 class, $5 major, $6 minor, $7 mode, $8 owner, $9 group
 	n=$DEVNODES_ROOT$2
-	d=`dirname "$n"`
-	[ -d "$d" ] || mkdir -p "$d"
 	if [ $4 = none ]
 	then
 		if [ $1 = differs ]
@@ -103,6 +173,21 @@ do
 '
 			continue
 		fi
+		# not listed, yet a device is there (a listing cut short): left,
+		# never removed; a module's node rc_mknod looks at again itself
+		if [ -c "$n" ] || [ -b "$n" ]
+		then
+			rc_log devnodes "$2 is there but was not listed; left"
+			bad=`expr $bad + 1`
+			IFS='
+'
+			continue
+		fi
+	fi
+	d=`dirname "$n"`
+	[ -d "$d" ] || mkdir -p "$d"
+	if [ $4 = none ]
+	then
 		rm -f "${n:?}"
 		if mknod "$n" $3 $5 $6 && chmod $7 "$n"
 		then
@@ -127,5 +212,6 @@ do
 done
 IFS='
 '
+[ $full = yes ] && stamp
 rc_log devnodes "$made node(s) made, $bad failed"
 exit 0

@@ -154,6 +154,16 @@ char *ks_manifest_text(struct ks *k, ax_u32 id);
  * does not check, or is not in the store (a boot- or demand-class member) */
 ax_u8 *ks_member(struct ks *k, const struct ax_member *mb, ax_u32 *len);
 
+/* the same without SHA-256 (CRC-32 only), for what is derived from the
+ * booted generation (the namelist): the loader checked the CRC-32 of each
+ * member it loaded, and check, build, commit and mark-good's verification
+ * keep both (C2-5) */
+ax_u8 *ks_member_crc(struct ks *k, const struct ax_member *mb, ax_u32 *len);
+
+/* a stored (not deflated) member's first n bytes, unchecked (malloc'd);
+ * 0 when it is deflated, shorter than n, not in the store or unreadable */
+ax_u8 *ks_member_head(struct ks *k, const struct ax_member *mb, ax_u32 n);
+
 /* check every generation in the store, never writing: the manifest's
  * CRC-32, and each member's CRC-32 and SHA-256 after decompression
  * (docs/contracts/C2-5-checksum-v2.md); one line per finding to say();

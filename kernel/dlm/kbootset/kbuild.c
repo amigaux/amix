@@ -2338,8 +2338,24 @@ kb_namelist_run(struct ks *k, const char *root, const struct kb_kinfo *ki, int w
 		}
 		hex(kern, klen, ksha);
 	} else {
-		if ((buf = ks_manifest(k, ki->gen_id, &m)) == 0 || !m.has_kernel ||
-		    (kern = ks_member(k, &m.kernel, &klen)) == 0) {
+		/*
+		 * Only what the namelist uses (C2-4 section 12): of a brel, whose
+		 * symbols are unix.sym's, its ELF header up to e_type, unchecked;
+		 * any other kernel whole, with its CRC-32 but no SHA-256 (the
+		 * loader checked the CRC-32 when it loaded it).  A head that does
+		 * not say brel sends it whole, so a damaged one fails the CRC-32
+		 */
+		if ((buf = ks_manifest(k, ki->gen_id, &m)) != 0 && m.has_kernel &&
+		    (kern = ks_member_head(k, &m.kernel, 18)) != 0) {
+			klen = 18;
+			if (kern[16] != 0xff || kern[17] != 0) {
+				free(kern);
+				kern = 0;
+			}
+		}
+		if (buf && m.has_kernel && !kern)
+			kern = ks_member_crc(k, &m.kernel, &klen);
+		if (!buf || !m.has_kernel || !kern) {
 			sprintf(line, "no namelist: generation %lu's kernel cannot be read from the store",
 				(unsigned long)ki->gen_id);
 			free(buf);
@@ -2397,7 +2413,9 @@ kb_namelist_run(struct ks *k, const char *root, const struct kb_kinfo *ki, int w
 		fresh = 1;
 	}
 have_sym:
-	/* the modules loaded from this generation: their globals */
+	/* the modules loaded from this generation: their globals (a root
+	 * module from the store with its CRC-32, no SHA-256; one that cannot
+	 * be read or fails it adds none, and the namelist is the kernel's) */
 	for (i = 0; buf && i < ki->nmods; i++)
 		for (j = 0; j < m.nmod; j++) {
 			ax_u8 *mb;
@@ -2406,7 +2424,7 @@ have_sym:
 			if (!m.mod[j].name || strcmp(m.mod[j].name, ki->mods[i]))
 				continue;
 			mb = m.mod[j].path ? slurp(under(root, m.mod[j].path), &mlen) :
-			     ks_member(k, &m.mod[j], &mlen);
+			     ks_member_crc(k, &m.mod[j], &mlen);
 			ms.lo = ki->modbase[i];
 			ms.size = ki->modsize[i];
 			if (mb)

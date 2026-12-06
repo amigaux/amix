@@ -40,7 +40,9 @@ r[24:31] = b'k46.1.0'; r[48:63] = b'68060-261026-56'
 a = 84
 struct.pack_into('>I', r, a, 0x41584c31)
 struct.pack_into('>IIIIII', r, a + 12, 2, 0, 60, 0xf, gen, 2)
-if medium:
+if medium == 'fallback':
+    struct.pack_into('>II', r, a + 32, 3, 0x04)      # pristine, the loader fell back from the default
+elif medium:
     struct.pack_into('>II', r, a + 32, 3, 0x08)      # pristine, a read-only medium
     if medium == 'cd':
         struct.pack_into('>I', r, a + 44, 0xffffffff) # no boot node: started by AmigaDOS
@@ -186,6 +188,137 @@ cmp -s $R/stand/unix $T/snb
 [ -f $R/etc/netstat_data/x ]
 rm -rf "${R:?}"
 echo "knamelist: /etc/netstat_data (gone when a namelist is written by namelist or mark-good; kept when current, by status and on a refusal; none or unremovable is no error) ok"
+
+# The namelist reads only what it uses (C2-4 section 12): of a brel its ELF
+# header up to e_type, any other kernel whole and root modules from the
+# store with their CRC-32, no SHA-256; check and mark-good's verification
+# of the default keep both.  crcfix.py damages a member with its size and
+# CRC-32 kept, which only SHA-256 tells; flipm inverts one byte, which the
+# CRC-32 tells.  A member is damaged in its .text, which no namelist reads.
+# Synthetic kernels, so these cases always run.
+R=$T/lroot
+KBL="$B/kbootset -R $R --image $T/store"
+mkdir -p $R/stand/k30 $R/stand/gen/1/mod
+ext() {		# ext KIND NAME: the last such member's store offset and size
+	$B/lsstore $T/store | sed -n "s/^ *$1 *$2 *\([0-9]*\) *at 1:\(0x[0-9a-f]*\) .*/\2 \1/p" | tail -1
+}
+forge() {	# forge KIND NAME OFF: the CRC-32 kept, the SHA-256 not
+	set -- $(ext "$1" "$2") "$3"
+	python3 -I tests/host/crcfix.py $T/store "$1" "$2" "$3"
+	$B/lsstore $T/store > /dev/null				# every CRC-32 still checks
+}
+flipm() {	# flipm KIND NAME OFF
+	set -- $(ext "$1" "$2") "$3"
+	python3 -I - $T/store $(($1 + $3)) <<'PY'
+import sys
+p, o = sys.argv[1], int(sys.argv[2])
+d = bytearray(open(p, 'rb').read())
+d[o] ^= 0xff
+open(p, 'wb').write(d)
+PY
+}
+lstore() {	# lstore LINE...: a fresh store, generation 1 of the synthetic kernel with LINEs
+	head -c $((8 << 20)) /dev/zero > $T/store
+	$B/kbootset --image $T/store create $((8 << 20)) $B/rt/boot2.bin > /dev/null
+	{ printf 'line k46\nkabi k46.1.0\nloader-min 1\nrootfs ufs\nroot sd id=144b0100 base=00000000 unit=6 slice=1\nkernel unix %s\n' $T/sunix
+	  for l; do echo "$l"; done; } > $T/lspec
+	$B/kbootset --image $T/store commit --spec $T/lspec > /dev/null 2>&1
+}
+# an ET_REL kernel through the new read: nlmake's bytes
+lstore
+python3 -I $T/kinfo.py $T/kinfo 3 1 $T/slay
+$KBL namelist | grep -qx "kbootset: namelist /stand/unix written for generation 1, bound at 0x08000000"
+cmp -s $R/stand/unix $T/sn
+# a root module from the store: the same bytes as the same module read
+# from its file
+python3 tests/host/mkmodobj.py $T/modr name=modr class=root D:modr_ops D:modr_hook
+cp $T/modr $R/stand/gen/1/mod/modr
+printf 'modr_ops 40500010 1\nmodr_hook 40500200 2\n' > $T/lksyms
+export KBOOTSET_KSYMS=$T/lksyms
+KINFO_MODS="modr:0x40500000:0x1000" python3 -I $T/kinfo.py $T/kinfo 3 1 $T/slay
+lstore "module modr boot $(size $T/modr) path=/stand/gen/1/mod/modr"
+$KBL namelist | grep -q "written for generation 1"
+python3 -I $T/nlq.py $R/stand/unix modr_ops modr_hook > $T/q
+grep -q "^modr_ops value 40500010 global 1$" $T/q && grep -q "^modr_hook value 40500200 global 2$" $T/q
+cp $R/stand/unix $T/lref
+lstore "module modr root $T/modr"
+rm "${R:?}"/stand/unix
+$KBL namelist | grep -q "written for generation 1"
+cmp -s $R/stand/unix $T/lref
+# the root module damaged, its CRC-32 kept: the namelist is made as
+# before; check refuses the member
+forge module modr 56
+$KBL namelist | grep -q "namelist for generation 1 is current"
+no 1 "generation 1 module modr: SHA-256 BAD" $KBL check
+# one byte of it inverted: its CRC-32 fails and it adds no globals, the
+# namelist is the kernel's alone, status 0
+lstore "module modr root $T/modr"
+flipm module modr 56
+$KBL namelist | grep -q "written for generation 1"
+cmp -s $R/stand/unix $T/sn
+no 1 "generation 1 module modr: CRC-32 BAD" $KBL check
+# the kernel damaged, its CRC-32 kept: read whole and made as before;
+# check refuses it
+python3 -I $T/kinfo.py $T/kinfo 3 1 $T/slay
+lstore
+forge kernel unix 60
+$KBL namelist | grep -q "namelist for generation 1 is current"
+no 1 "generation 1 kernel unix: SHA-256 BAD" $KBL check
+# one byte inverted: its CRC-32 fails, no namelist, /stand/unix kept
+lstore
+flipm kernel unix 60
+echo old > $R/stand/unix
+no 3 "no namelist: generation 1's kernel cannot be read from the store" $KBL namelist
+[ "$(cat $R/stand/unix)" = old ]
+# mark-good's verification of the default after a fallback keeps SHA-256:
+# a default damaged with its CRC-32 kept is confirmed bad
+lstore
+$B/kbootset --image $T/store commit --spec $T/lspec > /dev/null 2>&1	# generation 2, the trial
+$KBL mark-good --booted 2 | grep -q "generation 2 is good and the default"
+python3 -I $T/kinfo.py $T/kinfo 3 1 $T/slay 0 fallback
+$KBL mark-good | grep -q "the loader passed over the default, generation 2, but its members verify: it stays the default"
+forge kernel unix 60					# generation 2's
+$KBL mark-good > $T/out
+grep -q "the loader refused the default and the store confirms it (.*generation 2 kernel unix: SHA-256 BAD.*): generation 2 marked bad, the default is generation 1" $T/out ||
+	{ echo "knamelist: the fallback did not confirm the damaged default:" >&2; cat $T/out >&2; exit 1; }
+unset KBOOTSET_KSYMS
+# a brel: of its member only the header up to e_type is read
+python3 -I - $T/sunix $T/lbrel <<'PY'
+import sys
+d = bytearray(open(sys.argv[1], 'rb').read())
+d[16:18] = b'\xff\x00'
+open(sys.argv[2], 'wb').write(d)
+PY
+NLMAKE_KMEM= $B/nlmake $T/sunix 0 $R/stand/k30/unix.sym > /dev/null	# bind 0: a unix.sym
+nlmade -s $R/stand/k30/unix.sym 0x00200000 $T/lnb > $T/llayb
+printf 'kabi=k30.1.0\nline=k30\nsize=%s\nsha256=%s\nbss=4096\nsym=unix.sym %s %s\n' "$(size $T/lbrel)" \
+	"$(sha $T/lbrel)" "$(size $R/stand/k30/unix.sym)" "$(sha $R/stand/k30/unix.sym)" > $R/stand/k30/kabi
+python3 -I $T/kinfo.py $T/kinfo 3 1 $T/llayb
+rm -rf "${R:?}"/stand/gen/1 "${R:?}"/stand/unix
+store k30 $T/lbrel bss=4096
+$KBL namelist | grep -qx "kbootset: namelist /stand/unix written for generation 1, bound at 0x00200000"
+cmp -s $R/stand/unix $T/lnb
+# its body damaged, even with the CRC-32 broken: not read, the same
+# namelist; check refuses it (as the next boot's loader would)
+flipm kernel unix 60
+rm "${R:?}"/stand/unix
+$KBL namelist | grep -q "written for generation 1"
+cmp -s $R/stand/unix $T/lnb
+no 1 "generation 1 kernel unix: CRC-32 BAD" $KBL check
+# its header damaged so that it no longer says brel: read whole, and
+# with the CRC-32 failing no namelist, /stand/unix kept
+store k30 $T/lbrel bss=4096
+flipm kernel unix 16
+no 3 "no namelist: generation 1's kernel cannot be read from the store" $KBL namelist
+cmp -s $R/stand/unix $T/lnb
+# the same with the CRC-32 kept: read whole as another kernel, which it
+# is not, and no namelist either
+store k30 $T/lbrel bss=4096
+forge kernel unix 16
+no 3 "no namelist" $KBL namelist
+cmp -s $R/stand/unix $T/lnb
+rm -rf "${R:?}"
+echo "knamelist: what the namelist reads (a brel's header, a kernel and root modules with CRC-32 alone: the same bytes; damage it reads refused, damage it does not read not seen; check and mark-good's fallback catch damage only SHA-256 tells) ok"
 
 if [ -f "$K46" ]; then
 	R=$T/root
