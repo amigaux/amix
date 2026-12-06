@@ -180,6 +180,12 @@ fi
 AMIX_PKGMGR="${AMIX_PKGMGR:-$AMIX_SIBLINGS/amix-packagemanager}"
 export AMIX_PKGMK="${AMIX_PKGMK:-$AMIX_PKGMGR/heirloom/build-host/bin/pkgmk}"
 export AMIX_PKGTRANS="${AMIX_PKGTRANS:-$AMIX_PKGMGR/heirloom/build-host/bin/pkgtrans}"
+# tools built for another directory (in the build container at /src, or
+# another checkout) are built again where they are (pkgtools-host.sh)
+if [ -f "$AMIX_PKG_COMMON/pkgtools-host.sh" ]; then
+	. "$AMIX_PKG_COMMON/pkgtools-host.sh"
+	amix_pkgtools_current "$AMIX_PKGMK" || exit 1
+fi
 
 # --- the installation prefix -------------------------------------------------
 # The prefix is /opt/amix (userland/packages/docs/coexistence.md sec 1).  This

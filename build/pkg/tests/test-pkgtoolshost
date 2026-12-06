@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+# test-pkgtoolshost: host test of build/pkg/common/pkgtools-host.sh.
+#
+# MIT licence, see LICENSE at the top of the repository.
+#
+# build-host.sh compiles its directory into the tools (where pkgtrans finds
+# its cpio). A stand-in pkgtools/heirloom gets a build-host.sh that writes
+# tools naming its own build-host/bindir and counts its runs. Checked: tools
+# built for another path (the build container's /src) are rebuilt with one
+# line saying why; tools built for this directory, or naming none, are
+# reused; a pkgmk outside a build-host/bin and a missing one are left
+# alone; a failed rebuild, or one that still names another path, is
+# refused. Prints "N/N passed"; exits non-zero on any failure.
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+LIB = os.path.join(os.path.dirname(HERE), "common", "pkgtools-host.sh")
+
+passed = failed = 0
+
+
+def check(what, ok, detail=""):
+    global passed, failed
+    if ok:
+        passed += 1
+    else:
+        failed += 1
+        print("FAIL %s%s" % (what, ("\n    " + detail.strip().replace(
+            "\n", "\n    ")) if detail else ""))
+
+
+def write(path, data, mode=0o644):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as fp:
+        fp.write(data if isinstance(data, bytes) else data.encode())
+    os.chmod(path, mode)
+
+
+def tool(bindir):
+    """An ELF-like binary holding the bindir as a C string among others."""
+    return (b"\x7fELF\x01\x02\x01\x00" + b"\x00" * 24 + b"usage: pkgtrans\x00"
+            + (bindir.encode() + b"\x00" if bindir else b"") + b"-oc -C 512\x00\xff\xfe")
+
+
+def run(fn, pkgmk, env=None):
+    p = subprocess.run(["sh", "-c", '. "$1"; %s "$2"; echo "rc=$?"' % fn, "sh", LIB, pkgmk],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    out, err = p.stdout.decode(), p.stderr.decode()
+    rc = out.rsplit("rc=", 1)[1].strip() if "rc=" in out else "?"
+    return rc, out.rsplit("rc=", 1)[0], err
+
+
+tmp = tempfile.mkdtemp(prefix="test-pkgtoolshost.")
+try:
+    env = dict(os.environ, TMPDIR=tmp)
+    h = os.path.join(tmp, "co", "userland", "pkgtools", "heirloom")
+    bh = os.path.join(h, "build-host")
+    pkgmk = os.path.join(bh, "bin", "pkgmk")
+    runs = os.path.join(tmp, "runs")
+
+    def standin(body=None):
+        write(os.path.join(h, "build-host.sh"), body or (
+            '#!/bin/sh\nset -e\nTOP="$(cd "$(dirname "$0")" && pwd)"\necho run >> "%s"\n'
+            'rm -rf "$TOP/build-host"; mkdir -p "$TOP/build-host/bin" "$TOP/build-host/bindir"\n'
+            'for t in pkgmk pkgtrans; do printf "x\\000%%s\\000" "$TOP/build-host/bindir" > "$TOP/build-host/bin/$t";'
+            ' chmod 755 "$TOP/build-host/bin/$t"; done\n' % runs), 0o755)
+
+    def lay(bindir_mk, bindir_tr=None):
+        shutil.rmtree(bh, ignore_errors=True)
+        write(os.path.join(bh, "bin", "pkgmk"), tool(bindir_mk), 0o755)
+        write(os.path.join(bh, "bin", "pkgtrans"), tool(bindir_tr if bindir_tr is not None else bindir_mk), 0o755)
+        if os.path.exists(runs):
+            os.unlink(runs)
+
+    def nruns():
+        return open(runs).read().count("run") if os.path.exists(runs) else 0
+
+    own = os.path.join(bh, "bindir")
+    stale = "/src/userland/pkgtools/heirloom/build-host/bindir"
+    standin()
+
+    # --- amix_pkgtools_builtfor -----------------------------------------------
+    lay(stale)
+    rc, out, err = run("amix_pkgtools_builtfor", pkgmk)
+    check("builtfor: tools built at /src are named, exit 1", rc == "1" and out.strip() == stale, out + err)
+    lay(own)
+    rc, out, err = run("amix_pkgtools_builtfor", pkgmk)
+    check("builtfor: tools built here: exit 0, nothing printed", rc == "0" and out == "", out + err)
+    lay(own, stale)
+    rc, out, err = run("amix_pkgtools_builtfor", pkgmk)
+    check("builtfor: pkgtrans alone built elsewhere is named", rc == "1" and out.strip() == stale, out + err)
+    lay("")
+    rc, out, err = run("amix_pkgtools_builtfor", pkgmk)
+    check("builtfor: tools naming no bindir are not judged", rc == "0" and out == "", out + err)
+    link = os.path.join(tmp, "link")
+    os.symlink(os.path.join(tmp, "co"), link)
+    lay(own)
+    rc, out, err = run("amix_pkgtools_builtfor",
+                       os.path.join(link, "userland", "pkgtools", "heirloom", "build-host", "bin", "pkgmk"))
+    check("builtfor: the same directory through a symbolic link is its own", rc == "0" and out == "", out + err)
+
+    # --- amix_pkgtools_current --------------------------------------------------
+    lay(stale)
+    rc, out, err = run("amix_pkgtools_current", pkgmk, env)
+    check("current: tools built for /src are rebuilt here, once, with one line saying why",
+          rc == "0" and nruns() == 1 and err.count("\n") == 1
+          and err.startswith("host pkgtools: rebuilding %s: its tools were built for %s" % (bh, stale))
+          and (own + "\0").encode() in open(pkgmk, "rb").read(), out + err)
+    rc, out, err = run("amix_pkgtools_current", pkgmk, env)
+    check("current: the rebuilt tools are reused, silently", rc == "0" and nruns() == 1 and err == "", out + err)
+    lay(own)
+    before = open(pkgmk, "rb").read()
+    rc, out, err = run("amix_pkgtools_current", pkgmk, env)
+    check("current: tools built here are reused, untouched",
+          rc == "0" and nruns() == 0 and err == "" and open(pkgmk, "rb").read() == before, out + err)
+    lay(stale)
+    other = os.path.join(tmp, "mine", "bin", "pkgmk")
+    write(other, tool(stale), 0o755)
+    rc, out, err = run("amix_pkgtools_current", other, env)
+    check("current: a pkgmk outside a heirloom/build-host/bin is left alone",
+          rc == "0" and nruns() == 0 and err == "", out + err)
+    shutil.rmtree(bh)
+    rc, out, err = run("amix_pkgtools_current", pkgmk, env)
+    check("current: a missing pkgmk is the caller's to build",
+          rc == "0" and nruns() == 0 and err == "" and not os.path.exists(pkgmk), out + err)
+
+    lay(stale)
+    standin('#!/bin/sh\necho "cc: no such compiler" >&2\nexit 1\n')
+    rc, out, err = run("amix_pkgtools_current", pkgmk, env)
+    check("current: a failed rebuild is refused, its log tail shown",
+          rc == "1" and "cc: no such compiler" in err and "[FAIL] host pkgtools" in err, out + err)
+    lay(stale)
+    standin('#!/bin/sh\nexit 0\n')
+    rc, out, err = run("amix_pkgtools_current", pkgmk, env)
+    check("current: a rebuild that leaves tools built elsewhere is refused",
+          rc == "1" and "[FAIL] host pkgtools" in err, out + err)
+    check("current: no log is left in TMPDIR",
+          not [f for f in os.listdir(tmp) if f.startswith("build-host.")], " ".join(os.listdir(tmp)))
+finally:
+    shutil.rmtree(tmp)
+
+print("%d/%d passed" % (passed, passed + failed))
+sys.exit(1 if failed else 0)

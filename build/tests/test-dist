@@ -49,7 +49,8 @@ def git(*args, cwd):
 tmp = tempfile.mkdtemp(prefix="test-dist.")
 try:
     top = os.path.join(tmp, "amix")
-    for f in ("build/dist.sh", "build/pkg/layout.sh", "build/pkg/pkgmeta", "build/pkg/common/fetch.sh", "system/check-amix-system",
+    for f in ("build/dist.sh", "build/pkg/layout.sh", "build/pkg/pkgmeta", "build/pkg/common/fetch.sh",
+              "build/pkg/common/pkgtools-host.sh", "system/check-amix-system",
               "userland/pkgtools/tools/repo/gen-catalog.py",
               "userland/pkgtools/tools/repo/deps.conf", "userland/pkgtools/tools/repo/names.conf",
               "userland/pkgtools/tools/repo/cats.conf", "userland/pkgtools/tools/repo/descs.conf",
@@ -277,6 +278,17 @@ PY
     rc2, out2 = run("kspace")
     check("kspace: a change in heirloom builds them again",
           "--- host pkgtools" in out2 and open(os.path.join(tmp, "built")).read() == "built\nbuilt\n", out2)
+    # the same out/ seen from the build container and from this host: tools
+    # built for /src are built again, though the sources are the same
+    src = b"x\0/src/out/build/pkgtools-host/pkgtools/heirloom/build-host/bindir\0"
+    for t in ("pkgmk", "pkgtrans"):
+        with open(os.path.join(os.path.dirname(own), t), "wb") as fp:
+            fp.write(src)
+    rc2, out2 = run("kspace")
+    check("kspace: make dist's pkgtools built for another directory are built again, saying why",
+          "built for /src/out/build/pkgtools-host/pkgtools/heirloom/build-host/bindir: building them again" in out2
+          and "--- host pkgtools" in out2
+          and open(os.path.join(tmp, "built")).read() == "built\nbuilt\nbuilt\n", out2)
     # the checks below read one run's provider order and one build
     write(order, "")
     write(os.path.join(tmp, "built"), "built\n")

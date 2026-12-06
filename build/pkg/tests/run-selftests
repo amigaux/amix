@@ -6,7 +6,8 @@
 #     sh build/pkg/tests/run-selftests    (make -C build selftests)
 #
 # Builds the host pkgmk/pkgtrans (userland/pkgtools/heirloom/build-host.sh)
-# unless AMIX_PKGMK is already executable, then runs gate060-selftest.sh,
+# unless AMIX_PKGMK is already executable, and again when they were built for
+# another directory (common/pkgtools-host.sh), then runs gate060-selftest.sh,
 # gate-gcc14-selftest.sh, onever-selftest.sh, repro-selftest.sh and
 # build/hosttools/tests/test-hosttools (the shared host tools). A selftest that exits 77
 # is a SKIP: it says so (a warning annotation under GitHub Actions) and does
@@ -16,16 +17,33 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../../.." && pwd)
 pm=${AMIX_PKGMK:-$top/userland/pkgtools/heirloom/build-host/bin/pkgmk}
+. "$top/build/pkg/common/pkgtools-host.sh"
+
+# the selftests' temporary files, and those of the tools they run (the
+# compiler wrappers' and makedepend's), go in one directory removed on exit;
+# REPRO_KEEP keeps it, for repro-selftest's trees
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/selftests.XXXXXX") || exit 1
+if [ -n "${REPRO_KEEP:-}" ]; then
+	echo "run-selftests: REPRO_KEEP: the temporary files stay in $tmp"
+else
+	trap 'rm -rf "$tmp"' EXIT
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
+fi
+TMPDIR=$tmp
+export TMPDIR
 
 if [ ! -x "$pm" ]; then
 	echo "== host pkgtools: userland/pkgtools/heirloom/build-host.sh"
-	(cd "$top/userland/pkgtools/heirloom" && ./build-host.sh) > "${TMPDIR:-/tmp}/build-host.$$.log" 2>&1 || {
-		cat "${TMPDIR:-/tmp}/build-host.$$.log" >&2
+	(cd "$top/userland/pkgtools/heirloom" && ./build-host.sh) > "$tmp/build-host.log" 2>&1 || {
+		cat "$tmp/build-host.log" >&2
 		echo "run-selftests: FAIL -- build-host.sh" >&2
 		exit 1
 	}
-	rm -f "${TMPDIR:-/tmp}/build-host.$$.log"
 fi
+# tools built for another directory (in the build container at /src, or
+# another checkout) are built again here
+amix_pkgtools_current "$pm" || { echo "run-selftests: FAIL -- build-host.sh" >&2; exit 1; }
 
 failed= skipped=
 for t in gate060 gate-gcc14 onever repro hosttools; do

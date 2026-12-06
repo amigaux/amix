@@ -20,7 +20,10 @@ toolchain; `test-fetch` the host test of `common/fetch.sh` (a source from
 (`AMIX_CROSS_ENV`, never the checkout's siblings); `test-kmroot` the host
 test of `common/kmodpkg.sh`'s `KM_ROOT`, the base of a module recipe's input
 paths, its `@PKG@` (the line's instance in the prototype and `KM_FILES`) and
-a recipe's `depend` file; `test-kdrv` the host test of `common/kdrv.sh`;
+a recipe's `depend` file; `test-pkgtoolshost` the host test of
+`common/pkgtools-host.sh` (host pkgtools built for another directory, such
+as the build container's `/src`, are built again where they are);
+`test-kdrv` the host test of `common/kdrv.sh`;
 `test-manpages` the host test of userland/packages/tools/manpages.sh's
 `amix_man_whatis` (pages and aliases listed, `whatis.d` and `replaces.d`
 skipped).
@@ -60,8 +63,10 @@ copies of `build/` at different paths, seconds apart, under other umasks and
 on another filesystem, must give byte-identical `.pkg` files, which the
 heirloom reader unpacks, scripts and all; another
 `SOURCE_DATE_EPOCH` must give other bytes). They need both cross toolchains and the host
-pkgtools, which `run-selftests` builds when missing; CI runs them in the
-build container.
+pkgtools, which `run-selftests` builds when missing or built for another
+directory; CI runs them in the build container. Their temporary files go in
+one directory under `TMPDIR` that `run-selftests` removes on exit
+(`REPRO_KEEP` keeps it).
 
 When a recipe changes there, copy its `package.sh` and its new references
 here in the same commit.

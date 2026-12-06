@@ -49,4 +49,7 @@ while IFS= read -r line; do
 	val=${val# }
 	set -- "-D$name=$val" "$@"
 done < "$T"
+# exec skips the EXIT trap: the defines are read, so the file goes now
+rm -f "$T"
+trap - EXIT
 exec "$here/libexec/makedepend" "$@"

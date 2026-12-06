@@ -619,7 +619,8 @@ roll_recipe() {	# roll_recipe <package dir>
 # compiles its absolute directory into the tools (BINDIR, where pkgtrans finds
 # its cpio), so tools built in the checkout on the host name a path the
 # container lacks. A stamp of the copied files' digest skips a rebuild of the
-# same sources.
+# same sources, unless the tools were built for another directory (the same
+# out/ in the container and on the host, DIST_HOST).
 host_pkgtools() {
 	_hp=$out/build/pkgtools-host
 	_hp_files=$(cd "$top/userland/pkgtools" && git ls-files -co --exclude-standard | LC_ALL=C sort)
@@ -627,8 +628,10 @@ host_pkgtools() {
 		sha256sum "$f"; done | sha256sum | cut -c1-64)
 	AMIX_PKGMK=$_hp/pkgtools/heirloom/build-host/bin/pkgmk AMIX_PKGTRANS=$_hp/pkgtools/heirloom/build-host/bin/pkgtrans
 	export AMIX_PKGMK AMIX_PKGTRANS
+	. "$top/build/pkg/common/pkgtools-host.sh"
 	if [ "$(cat "$_hp/stamp" 2>/dev/null)" = "$_hp_sum" ] && [ -x "$AMIX_PKGMK" ] && [ -x "$AMIX_PKGTRANS" ]; then
-		return 0
+		_hp_was=$(amix_pkgtools_builtfor "$AMIX_PKGMK") && return 0
+		echo "host pkgtools: out/build/pkgtools-host's tools were built for $_hp_was: building them again"
 	fi
 	echo "--- host pkgtools: userland/pkgtools/heirloom/build-host.sh, in out/build/pkgtools-host"
 	rm -rf "${_hp:?}"
