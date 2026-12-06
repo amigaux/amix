@@ -51,8 +51,9 @@
 #                not to be had, neither file without RELEASE_PUBLIC, or no git,
 #                tag or cc for the check, exits 3
 #   media        CD, netinstall, floppies: media/build.sh in the media image
-#                (toolchain/Containerfile.media), into out/media/; it exits 3
-#                while there is no media/build.sh or no media image
+#                (toolchain/Containerfile.media), into out/media/; MEDIA_TEST,
+#                when set, reaches media/build.sh (its label for test media).
+#                It exits 3 while there is no media/build.sh or no media image
 #   lock         out/lock, every input and output (release/README.md); with
 #                LOCK=<file>, refuses a build that is not that lock
 #
@@ -293,7 +294,7 @@ if [ -z "${AMIX_IN_CONTAINER:-}" ]; then
 	inputs= settings=
 	case $step in
 	release) inputs="STOCK RELEASE_PREVIOUS ROM_MANIFEST PRIVACY_PATTERNS"; settings="STOCK_URL RELEASE_PUBLIC" ;;
-	media) inputs="ROM_MANIFEST PRIVACY_PATTERNS"; settings="RELEASE_PUBLIC SOURCE_DATE_EPOCH" ;;
+	media) inputs="ROM_MANIFEST PRIVACY_PATTERNS"; settings="RELEASE_PUBLIC SOURCE_DATE_EPOCH MEDIA_TEST" ;;
 	lock) inputs=LOCK ;;
 	userland|recipes/*|catalogs) settings=VARIANT ;;
 	esac

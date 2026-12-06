@@ -161,7 +161,7 @@ own (`make kit`, `make recipes/zlib`), at the top of the checkout or in
 
 A step gets only its own inputs. `STOCK`, `STOCK_URL`, `RELEASE_PREVIOUS`,
 `ROM_MANIFEST`, `PRIVACY_PATTERNS` and `RELEASE_PUBLIC` reach `release`; the
-last three reach `media` too, with `SOURCE_DATE_EPOCH`, and `LOCK` reaches `lock`. So a name a kernel's
+last three reach `media` too, with `SOURCE_DATE_EPOCH` and `MEDIA_TEST`, and `LOCK` reaches `lock`. So a name a kernel's
 recipe reads for itself is never set by accident.
 
 **The stock packages.** The `release` step takes the Commodore datastreams

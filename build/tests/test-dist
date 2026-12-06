@@ -848,6 +848,15 @@ with open(os.path.join(o, "catalog.md5"), "w") as f:
                   AMIX_MEDIA_IMAGE="amix-toolchain:testmedia", SOURCE_DATE_EPOCH="1794044172")
     args = open(argf).read().split("\n") if os.path.exists(argf) else []
     check("media: SOURCE_DATE_EPOCH goes in by name", rc == 0 and "SOURCE_DATE_EPOCH=1794044172" in args, " ".join(args))
+    rc, out = run("media", DIST_HOST=None, PATH=os.path.dirname(fake) + ":" + base["PATH"], DOCKER_ARGS=argf,
+                  AMIX_MEDIA_IMAGE="amix-toolchain:testmedia", MEDIA_TEST="k303")
+    args = open(argf).read().split("\n") if os.path.exists(argf) else []
+    check("media: MEDIA_TEST goes in by name", rc == 0 and "MEDIA_TEST=k303" in args, " ".join(args))
+    rc, out = run("media", DIST_HOST=None, PATH=os.path.dirname(fake) + ":" + base["PATH"], DOCKER_ARGS=argf,
+                  AMIX_MEDIA_IMAGE="amix-toolchain:testmedia", MEDIA_TEST=None)
+    args = open(argf).read().split("\n") if os.path.exists(argf) else []
+    check("media: without MEDIA_TEST the container gets no word of it",
+          rc == 0 and not any("MEDIA_TEST" in x for x in args), " ".join(args))
     rc, out = run("kspace", DIST_HOST=None, PATH=os.path.dirname(fake) + ":" + base["PATH"], DOCKER_ARGS=argf,
                   AMIX_IMAGE="amix-toolchain:test", SOURCE_DATE_EPOCH="1794044172")
     args = open(argf).read().split("\n") if os.path.exists(argf) else []
