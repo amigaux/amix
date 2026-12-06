@@ -1,3 +1,7 @@
+## 2026-12-06 — apkg 0.3.23: a card numbers line once per transaction (53ee1201)
+
+A kbootset card numbers line is shown once per transaction. The build and commit at its end hold back a line equal, byte for byte, to one the compose check showed; a line that differs or is new is shown, and -v shows them all. kbootset's lines are read whole, however long.
+
 ## 2026-12-06 — apkg 0.3.22: /etc/vfstab in the compose check's shadow (1b1c70b5)
 
 The compose check's shadow carries /etc/vfstab, so kbootset's card numbers lines are shown before a transaction removes or adds anything, not only at its build and commit.
