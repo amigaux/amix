@@ -70,6 +70,7 @@
 
 static char *sh_dir = NULL;     /* the shadow being laid, for the handler */
 static int sh_child = 0;        /* the kbootset running on it             */
+static char *kc_shown = NULL;   /* the lines the last check showed (0.3.23) */
 
 static int sh_rm(const char *path)
 {
@@ -786,6 +787,34 @@ static int quiet_run(char **argv, int all, char *lines, unsigned linescap,
 
 /* ---------------- the check ---------------- */
 
+/* the length of line without its line end */
+static unsigned line_len(const char *line, unsigned n)
+{
+    while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r'))
+        n--;
+    return n;
+}
+
+int compose_shown(const char *line)
+{
+    const char *p;
+    const char *e;
+    unsigned n;
+
+    if (kc_shown == NULL || strncmp(line, "kbootset: card numbers change: ",
+                                    31) != 0)
+        return 0;
+    n = line_len(line, (unsigned)strlen(line));
+    for (p = kc_shown; *p != '\0'; p = *e != '\0' ? e + 1 : e) {
+        e = strchr(p, '\n');
+        if (e == NULL)
+            e = p + strlen(p);
+        if (line_len(p, (unsigned)(e - p)) == n && memcmp(p, line, n) == 0)
+            return 1;
+    }
+    return 0;
+}
+
 /* will this transaction run the kbootset trigger?  kp: the kbootset
  * package it installs, if any */
 static int will_trigger(const struct conf *cf, const struct txn *t,
@@ -923,6 +952,10 @@ int compose_check(const struct conf *cf, const struct txn *t)
         return EX_OK;
     t0 = time((time_t *)0);
     pass = NULL;
+    if (kc_shown != NULL) {
+        free(kc_shown);
+        kc_shown = NULL;
+    }
     done = strcmp(t->verb, "remove") == 0 ? "removed" : "installed";
     live = cat2(cf->root, cf->target);
     apkgdir = cat2(live, "/var/apkg");
@@ -1011,6 +1044,8 @@ int compose_check(const struct conf *cf, const struct txn *t)
             if (pass[strlen(pass) - 1] != '\n')
                 fputc('\n', stdout);
             fflush(stdout);
+            kc_shown = pass;    /* the trigger holds these back */
+            pass = NULL;
         }
     } else if (st != 0) {
         if (why[0] == '\0') {

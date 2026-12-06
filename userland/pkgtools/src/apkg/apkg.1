@@ -1,6 +1,6 @@
 .\" apkg.1 - manual page for apkg, the Amix remote package client.
 .\" Copyright (c) 2026 Jussi Alanärä.  MIT license - see LICENSE.
-.TH APKG 1 "December 2026" "apkg 0.3.22" "Amix User Commands"
+.TH APKG 1 "December 2026" "apkg 0.3.23" "Amix User Commands"
 .SH NAME
 apkg \- remote package client for Amiga Unix (SVR4)
 .SH SYNOPSIS
@@ -883,7 +883,11 @@ in
 it prints the two commands instead.  On success it repeats kbootset's
 outcome line ("generation N committed; power-cycle to boot it"), not a
 warning kbootset prints after it ("kbootset: warning: ...", "kbootset:
-card numbers change: ..."; from apkg 0.3.21), which is shown as it comes.  A refusal
+card numbers change: ..."; from apkg 0.3.21), which is shown as it comes,
+except a card numbers line the compose check already showed, byte for
+byte (from apkg 0.3.23; with
+.B \-v
+every line is shown).  A refusal
 (kbootset status 3 or 4) exits 7 with kbootset's line and "the committed
 generation is unchanged"; an error (status 1 or 2), or a kbootset that
 cannot run, exits 6 and keeps the journal, so
@@ -956,7 +960,13 @@ before anything is installed or removed (with
 it is passed through once, as it comes).  apkg does not judge these
 lines and adds none of its own: what a set changes on the box, as the
 disk names of controllers that follow a removed controller module, is
-kbootset's to say.
+kbootset's to say.  The build and commit at the end of the transaction
+print the same card numbers lines again; from apkg 0.3.23 a
+"kbootset: card numbers change: ..." line equal byte for byte to one
+the check showed is not shown a second time, and one that differs or
+is new is (with
+.BR \-v ,
+all of them are).
 .PP
 A plain build does not see the refusals only
 .B "kbootset commit"

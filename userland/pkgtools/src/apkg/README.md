@@ -140,7 +140,9 @@ NOTES.md 2026-10-25 is the record of what was built and how it was tested.
   run is one line and the transaction goes on.  The shadow goes on every
   exit, the four catchable signals included.  At status 0 every kbootset
   line but the outcome line (a warning, C2-4 §22) is shown whole before
-  anything changes (0.3.20).
+  anything changes (0.3.20); the trigger's build and commit then hold back
+  a card numbers line (C2-4 §23) equal byte for byte to one the check
+  showed, unless -v (0.3.23).
 - **Remove, several names** (0.3.20, `cmd_remove`).  One transaction: every
   name is checked first (not installed, essential: nothing is removed),
   one compose check, one journal, one build and commit at the end.

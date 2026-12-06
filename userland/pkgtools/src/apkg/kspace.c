@@ -1853,11 +1853,15 @@ static void print_cmdline(const char *pfx, char **argv)
     printf("\n");
 }
 
-/* pass one line of kbootset's stdout through; keep a "kbootset: " one */
+/* pass one line of kbootset's stdout through; keep a "kbootset: " one.
+ * A card numbers line the compose check already showed, byte for byte,
+ * is held back (0.3.23) */
 static void kb_line(const char *line, char *last, unsigned lastcap)
 {
     unsigned n;
 
+    if (compose_shown(line))
+        return;
     fputs(line, stdout);
     fflush(stdout);
     if (strncmp(line, "kbootset: ", 10) != 0)
@@ -1887,8 +1891,9 @@ static int kb_run(char **argv, char *last, unsigned lastcap)
     int st;
     int nullfd;
     char buf[512];
-    char line[1024];
+    char *line;         /* one whole line, however long (0.3.23)     */
     unsigned used;
+    unsigned cap;
     int r;
     int j;
 
@@ -1925,15 +1930,20 @@ static int kb_run(char **argv, char *last, unsigned lastcap)
     close(pfd[1]);
     /* read(2), not fdopen: the Amix <stdio.h> declares fdopen only for
      * non-ANSI compilations */
+    cap = 1024;
+    line = (char *)xmalloc(cap);
     used = 0;
     for (;;) {
         r = (int)read(pfd[0], buf, sizeof(buf));
         if (r <= 0)
             break;
         for (j = 0; j < r; j++) {
-            if (used < sizeof(line) - 1)
-                line[used++] = buf[j];
-            if (buf[j] == '\n' || used == sizeof(line) - 1) {
+            if (used + 1 >= cap) {
+                cap *= 2;
+                line = (char *)xrealloc(line, cap);
+            }
+            line[used++] = buf[j];
+            if (buf[j] == '\n') {
                 line[used] = '\0';
                 kb_line(line, last, lastcap);
                 used = 0;
@@ -1944,6 +1954,7 @@ static int kb_run(char **argv, char *last, unsigned lastcap)
         line[used] = '\0';
         kb_line(line, last, lastcap);
     }
+    free(line);
     close(pfd[0]);
     if (waitpid(pid, &st, 0) < 0) {
         warnx2("waitpid failed");

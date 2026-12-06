@@ -2573,7 +2573,8 @@ case "\$mode" in
     exit \$st ;;
 esac
 case "\$cmd" in
-build)  echo "kbootset: generation 7 built in /stand/gen/7" ;;
+build)  echo "kbootset: generation 7 built in /stand/gen/7"
+        [ -f $WORK/kbb.warn ] && cat $WORK/kbb.warn ;;
 commit) echo "kbootset: step 1 journal" >&2
         echo "kbootset: generation 7 committed; power-cycle to boot it"
         [ -f $WORK/kb.warn ] && cat $WORK/kb.warn ;;
@@ -2596,7 +2597,7 @@ REC=$ROOT/var/apkg/kpkg
 TXN=$ROOT/var/apkg/txn
 kreset() { : > "${SHIMLOG:?}"; : > "${KLOG:?}"; : > "${KCHK:?}"; : > "${KSTAT:?}"
     rm -f "${WORK:?}/kb.mode" "${WORK:?}/kshim.die" "${WORK:?}/kc.mode" "${WORK:?}/kc.has" \
-        "${WORK:?}/kc.line" "${WORK:?}/kc.pre" "${WORK:?}/kc.warn" "${WORK:?}/kb.warn" "${WORK:?}/kc.vfstab"; }
+        "${WORK:?}/kc.line" "${WORK:?}/kc.pre" "${WORK:?}/kc.warn" "${WORK:?}/kb.warn" "${WORK:?}/kc.vfstab" "${WORK:?}/kbb.warn"; }
 kreset
 
 # --- the parser ---
@@ -4583,8 +4584,59 @@ run 0 "remove with a kbootset that prints card-numbers lines at build check and 
 echo "$OUT" | grep -qx "apkg: generation 7 committed; power-cycle to boot it" && \
 ! echo "$OUT" | grep -q "^apkg: card numbers\|^apkg: warning" \
     && ok "... apkg repeats the commit's outcome line, not the warning after it" || bad "outcome after warnings" "$OUT"
-[ "$(echo "$OUT" | grep -cxF "$CARD")" = 2 ] \
-    && ok "... the card-numbers line is shown whole, from the check and from the commit" || bad "card line" "$OUT"
+[ "$(echo "$OUT" | grep -cxF "$CARD")" = 1 ] && \
+[ "$(echo "$OUT" | grep -cx "kbootset: warning: the root record names card 1")" = 2 ] \
+    && ok "... the card-numbers line is shown once (the commit's equals the check's), the other warning twice" \
+    || bad "card line" "$OUT"
+kreset
+
+# ------------------------------------------------ a card line is shown once (0.3.23)
+# the trigger's build and commit hold back a card-numbers line only when the
+# very same line, byte for byte, came from this transaction's check; with -v
+# every line is passed through as it comes
+C1="kbootset: card numbers change: /etc/vfstab / /dev/dsk/ced0s1: mobo:a3000-wd unit 6 now, nothing with this generation; mobo:a3000-wd unit 6 is /dev/dsk/c6d0s1 then (a4091 leaves: zorro:0202:54 no longer driven)"
+C2="kbootset: card numbers change: /etc/vfstab /home /dev/rdsk/ced0s4: mobo:a3000-wd unit 6 now, nothing with this generation; mobo:a3000-wd unit 6 is /dev/rdsk/c6d0s4 then (a4091 leaves: zorro:0202:54 no longer driven; $(printf 'y%.0s' $(seq 1 1300)) end)"
+C2X="kbootset: card numbers change: /etc/vfstab /home /dev/rdsk/ced0s4: mobo:a3000-wd unit 6 now, nothing with this generation; mobo:a3000-wd unit 6 is /dev/rdsk/c6d0s4 then (a4091 leaves: zorro:0202:54 no longer driven; $(printf 'y%.0s' $(seq 1 1300)) end) "
+xreset
+printf '%s\n%s\n' "$C1" "$C2" > "$WORK/kc.warn"; cp "$WORK/kc.warn" "$WORK/kbb.warn"; cp "$WORK/kc.warn" "$WORK/kb.warn"
+run 0 "check, build and commit print the same card lines" xa -c "$XS/confA" remove md
+c=$(echo "$OUT" | grep -n "^apkg: generation 7 committed" | cut -d: -f1)
+w=$(echo "$OUT" | grep -nxF "$C2" | cut -d: -f1); r=$(echo "$OUT" | grep -n "^removed MODD" | cut -d: -f1)
+[ "$(echo "$OUT" | grep -cxF "$C1")" = 1 ] && [ "$(echo "$OUT" | grep -cxF "$C2")" = 1 ] && \
+[ -n "$w" ] && [ -n "$r" ] && [ "$w" -lt "$r" ] && [ -n "$c" ] \
+    && ok "... each is shown once, from the check, the long one ($(printf '%s' "$C2" | wc -c) bytes) whole" \
+    || bad "card lines once" "$OUT"
+[ "$(echo "$OUT" | grep '^apkg: ' | tail -1)" = "apkg: generation 7 committed; power-cycle to boot it" ] \
+    && ok "... and apkg's own last line is the commit's outcome" || bad "outcome" "$OUT"
+xreset
+printf '%s\n%s\n' "$C1" "$C2" > "$WORK/kc.warn"; cp "$WORK/kc.warn" "$WORK/kbb.warn"
+printf '%s\n%s\n' "$C1" "$C2X" > "$WORK/kb.warn"
+run 0 "the commit prints one card line that differs by a byte" xa -c "$XS/confA" remove md
+[ "$(echo "$OUT" | grep -cxF "$C1")" = 1 ] && [ "$(echo "$OUT" | grep -cxF "$C2")" = 1 ] && \
+[ "$(echo "$OUT" | grep -cxF "$C2X")" = 1 ] \
+    && ok "... the differing line is shown at the commit, the equal ones are not shown again" \
+    || bad "differing card line" "$OUT"
+c=$(echo "$OUT" | grep -n "^kbootset: generation 7 committed" | cut -d: -f1)
+w=$(echo "$OUT" | grep -nxF "$C2X" | cut -d: -f1)
+[ -n "$c" ] && [ -n "$w" ] && [ "$c" -lt "$w" ] && ok "... after the commit's outcome line" || bad "differing order" "$OUT"
+xreset
+printf '%s\n%s\n' "$C1" "$C2" > "$WORK/kc.warn"; cp "$WORK/kc.warn" "$WORK/kbb.warn"; cp "$WORK/kc.warn" "$WORK/kb.warn"
+OUT=$(xa -v -c "$XS/confA" remove md 2>&1)
+[ "$(echo "$OUT" | grep -cxF "$C1")" = 3 ] && [ "$(echo "$OUT" | grep -cxF "$C2")" = 3 ] \
+    && ok "... with -v each is passed through as it comes: check, build and commit" || bad "-v card lines" "$OUT"
+xreset
+echo build=1 > "$WORK/kb.mode"
+xa -c "$XS/confA" remove md >/dev/null 2>&1
+grep -q "^state installed$" "$XR/var/apkg/txn" 2>/dev/null \
+    && ok "a failed build leaves the trigger owed" || bad "no journal" "$(ls "$XR/var/apkg")"
+kreset
+echo "$C1" > "$WORK/kbb.warn"; echo "$C1" > "$WORK/kb.warn"
+run 0 "apkg recover: the trigger runs with no check before it" xa -c "$XS/confA" recover
+b=$(echo "$OUT" | grep -n "^kbootset: generation 7 built" | cut -d: -f1)
+w=$(echo "$OUT" | grep -nxF "$C1" | head -1 | cut -d: -f1)
+[ "$(echo "$OUT" | grep -cxF "$C1")" = 2 ] && [ ! -s "$KCHK" ] && [ -n "$b" ] && [ -n "$w" ] && [ "$b" -lt "$w" ] \
+    && ok "... the card line is shown from the build (and the commit): nothing to hold it back" \
+    || bad "no check" "$OUT $(cat "$KCHK")"
 kreset
 
 # ------------------------------------------------ the shadow carries /etc/vfstab (0.3.22)

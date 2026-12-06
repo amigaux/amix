@@ -29,7 +29,7 @@
 
 #include <stdio.h>
 
-#define APKG_VERSION "0.3.22"
+#define APKG_VERSION "0.3.23"
 
 /*
  * Built-in defaults for every knob on the fetch path.  All seven are
@@ -627,6 +627,11 @@ extern int kb_argv(const struct conf *cf, const char *cmd, char **argv,
  * composes, or the check could not run: said in one line) or EX_BOOTGATE
  * (refused: nothing is installed) */
 extern int compose_check(const struct conf *cf, const struct txn *t);
+/* 1 when line (a "kbootset: card numbers change: " line, its newline
+ * optional) is byte for byte one this process's compose check showed;
+ * the trigger's build and commit hold such a line back (0.3.23).  Always
+ * 0 with -v, where the check's lines were passed through as they came */
+extern int compose_shown(const char *line);
 /* <target>/var/apkg/kspace.pending: written after a refused trigger,
  * shown by every command, cleared by a commit that succeeds */
 extern void kspace_pending_write(const struct conf *cf, const struct txn *t,
