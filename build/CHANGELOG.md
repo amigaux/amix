@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-06 — make lock refuses test media (07930b0a)
+
+A build whose out/media/MEDIA.txt starts "# TEST MEDIA" (MEDIA_TEST) is never locked, with or without LOCK; a build with release media or no media locks as before.
+
 ## 2026-12-06 — dist: the media step passes MEDIA_TEST (c84138ec)
 
 make dist's media step passes MEDIA_TEST into its container when it is set, so `make dist media MEDIA_TEST=<label>` makes test media; unset, the step runs as before.
