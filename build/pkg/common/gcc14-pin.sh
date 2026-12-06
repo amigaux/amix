@@ -94,6 +94,8 @@ amix_g14_pincheck() {
 		echo "[FAIL] TOOLCHAIN=gcc14: $1 is not the pinned toolchain" >&2
 		echo "       (gcc14-cross-amix $AMIX_GCC14_COMMIT, gcc14-pin.sh AMIX_GCC14_PINS):" >&2
 		echo "$_gp_bad" | sed 's/^/         /' >&2
+		echo "       A host tree holds one line's pin: run another line's job in the build" >&2
+		echo "       container (make dist), or extract its tree (toolchain/extract-g14.sh) and set G14." >&2
 		unset _gp_bad
 		return 1
 	fi

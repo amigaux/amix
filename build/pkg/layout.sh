@@ -31,7 +31,9 @@
 # container (toolchain/README.md). Unset, GCA is the gcc-cross-amix checkout
 # beside the main working tree of this checkout, and G14 the container's
 # gcc14 that toolchain/extract-g14.sh copies into that main working tree's
-# out/toolchain/gcc14-cross-amix.
+# out/toolchain/gcc14-cross-amix. That one tree is shared by every worktree
+# and holds one line's pin; a line whose pin differs is refused there and
+# builds in the container, or sets G14 to its own extracted tree.
 
 case "${0##*/}" in
 layout.sh)
