@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-06 — host pkgtools built for another directory are rebuilt; gcc14-pin's refusal (5000158c, 85540bc0)
+
+Host pkgtools built for another directory (the build container's /src, or another checkout) are built again where they are, with one line saying why: run-selftests, amix-env.sh and make dist's own copy in out/build/pkgtools-host (common/pkgtools-host.sh, test-pkgtoolshost). run-selftests keeps its temporary files in one directory removed on exit; the makedepend wrapper no longer leaves its file behind. gcc14-pin.sh: a refused host GCC 14 tree names the build container and toolchain/extract-g14.sh; layout.sh says the shared tree holds one line's pin.
+
 ## 2026-12-04 — nightly-dist: a line's extra step (4faf8947)
 
 NIGHTLY_EXTRA_<line> gives a line one more step after the lock, a script in the line's clone run on the host from the clone's top with DIST_OUT, SYSTEM and NIGHTLY_LINE set and the rest of the environment as given (so machine paths stay out of the repository); its exit status counts as a step's, and a path outside the clone or a script the clone lacks stops the line. Without the variable a line runs as before.
