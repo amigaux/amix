@@ -136,7 +136,10 @@ PKGTRANS="$HOSTBIN/pkgtrans"
 # 0.3.21 (2026-12-06): the line apkg repeats after a kbootset call is its
 # outcome, never a warning printed after it (C2-4 v38: kbootset -52's card
 # numbers lines follow commit's outcome line).
-VER_APKG="0.3.21"
+# 0.3.22 (2026-12-06): the compose check's shadow carries /etc/vfstab, so
+# kbootset -52's card numbers check (C2-4 v38 §23) speaks before the
+# transaction, not only at its build and commit.
+VER_APKG="0.3.22"
 # VER_ENG: 1.12.1 (2026-10-05) -- the first engine mint whose binaries carry
 # no 68060-unimplemented integer instruction (heirloom/amix-cc expands the
 # 64-bit multiply; scan060 gates it below).  1.12.0 names TWO different
@@ -192,7 +195,7 @@ VER_ENG="1.12.10"
 # file's last commit (which every arm here shares).  EPOCH_ENG:
 # 2026-11-06 00:00:00 UTC, the day 1.12.10 was set (1.12.9's was 1793836800,
 # 1.12.7's and 1.12.8's 1793750400, 1.12.6's 1793577600, 1.12.5's 1793318400); EPOCH_APKG: 2026-12-06
-# 00:00:00 UTC, the day 0.3.20 and 0.3.21 were set (0.3.19's was 1796083200, 0.3.18's was 1795996800, 0.3.17's 1795910400, 0.3.16's 1795737600, 0.3.15's 1795651200, 0.3.14's 1795478400, 0.3.12 and 0.3.13's 1794700800, 0.3.7 to 0.3.11's 1793750400, 0.3.6's 1793577600, 0.3.5's
+# 00:00:00 UTC, the day 0.3.20, 0.3.21 and 0.3.22 were set (0.3.19's was 1796083200, 0.3.18's was 1795996800, 0.3.17's 1795910400, 0.3.16's 1795737600, 0.3.15's 1795651200, 0.3.14's 1795478400, 0.3.12 and 0.3.13's 1794700800, 0.3.7 to 0.3.11's 1793750400, 0.3.6's 1793577600, 0.3.5's
 # 1793491200, 0.3.4's
 # 1793318400).  The other arms roll without one, as before.
 EPOCH_APKG=1796515200
