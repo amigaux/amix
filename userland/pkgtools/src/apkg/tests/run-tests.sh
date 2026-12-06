@@ -2535,6 +2535,7 @@ case "\$1 \$*" in
     S=\$2
     ls "\$S/var/apkg/kpkg" > $WORK/kc.records 2>/dev/null
     (cd "\$S" && find . -type f | sort) > $WORK/kc.files
+    cp "\$S/etc/vfstab" $WORK/kc.vfstab 2>/dev/null
     k=build; for a; do [ "\$a" = --check ] && k=check; done
     mode=\$(cat $WORK/kc.mode 2>/dev/null)
     case "\$mode" in
@@ -2595,7 +2596,7 @@ REC=$ROOT/var/apkg/kpkg
 TXN=$ROOT/var/apkg/txn
 kreset() { : > "${SHIMLOG:?}"; : > "${KLOG:?}"; : > "${KCHK:?}"; : > "${KSTAT:?}"
     rm -f "${WORK:?}/kb.mode" "${WORK:?}/kshim.die" "${WORK:?}/kc.mode" "${WORK:?}/kc.has" \
-        "${WORK:?}/kc.line" "${WORK:?}/kc.pre" "${WORK:?}/kc.warn" "${WORK:?}/kb.warn"; }
+        "${WORK:?}/kc.line" "${WORK:?}/kc.pre" "${WORK:?}/kc.warn" "${WORK:?}/kb.warn" "${WORK:?}/kc.vfstab"; }
 kreset
 
 # --- the parser ---
@@ -4584,6 +4585,17 @@ echo "$OUT" | grep -qx "apkg: generation 7 committed; power-cycle to boot it" &&
     && ok "... apkg repeats the commit's outcome line, not the warning after it" || bad "outcome after warnings" "$OUT"
 [ "$(echo "$OUT" | grep -cxF "$CARD")" = 2 ] \
     && ok "... the card-numbers line is shown whole, from the check and from the commit" || bad "card line" "$OUT"
+kreset
+
+# ------------------------------------------------ the shadow carries /etc/vfstab (0.3.22)
+# kbootset's card numbers check (C2-4 v38 §23) reads <root>/etc/vfstab:
+# without it in the shadow, the check saw no names and said nothing
+xreset
+printf '/dev/dsk/ced0s1\t/dev/rdsk/ced0s1\t/\tufs\t1\tno\t-\n' > "$XR/etc/vfstab"
+run 0 "a remove with /etc/vfstab on the target" xa -c "$XS/confA" remove md
+grep -qx "./etc/vfstab" "$WORK/kc.files" && cmp -s "$XR/etc/vfstab" "$WORK/kc.vfstab" \
+    && ok "... the compose check's shadow holds a copy of /etc/vfstab" || bad "shadow vfstab" "$(cat "$WORK/kc.files")"
+rm -f "$XR/etc/vfstab"
 kreset
 
 # ------------------------------------------------ exit-code sanity extras

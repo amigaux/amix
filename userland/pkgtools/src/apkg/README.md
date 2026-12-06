@@ -132,7 +132,7 @@ NOTES.md 2026-10-25 is the record of what was built and how it was tested.
 - **Compose check** (0.3.19, [compose.c](compose.c)).  Before the first
   pkgadd of a transaction that will run the trigger, kbootset composes the
   set in a shadow root, `/var/apkg/shadow.<pid>`: the line directories and
-  modules linked, parameters, records and bootset copied, the transaction's
+  modules linked, parameters, records, bootset and vfstab copied, the transaction's
   payloads and records laid over them.  The kbootset that will compose runs
   on it (the set's own when kbootset is in it): `build --check` when
   `kbootset --has build-check` says so (C2-4 v33), else a plain build.

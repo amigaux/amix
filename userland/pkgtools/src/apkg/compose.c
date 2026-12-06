@@ -13,7 +13,8 @@
  *      directories /stand/k<NN>/ and /etc/conf/mod.d/ (hard links where
  *      the filesystem allows; kbootset build only reads them), and
  *      copies of /etc/conf/modreg.d/, /etc/conf/modreg.local.d/, the
- *      install records /var/apkg/kpkg/ and /etc/default/bootset;
+ *      install records /var/apkg/kpkg/, /etc/default/bootset and
+ *      /etc/vfstab (the names C2-4 v38 §23's card numbers check reads);
  *   2. the files a package of the transaction replaces or removes (its
  *      record's `file` lines) leave S, and every kernel-space package's
  *      payload (its datastream's root/ archive) is laid in their place,
@@ -815,7 +816,7 @@ static int shadow_lay(const struct conf *cf, const char *live, const char *S,
     static const char *const linked[] = { "/etc/conf/mod.d", NULL };
     static const char *const copied[] = {
         "/etc/conf/modreg.d", "/etc/conf/modreg.local.d", "/var/apkg/kpkg",
-        "/etc/default/bootset", NULL };
+        "/etc/default/bootset", "/etc/vfstab", NULL };
     DIR *d;
     struct dirent *de;
     char *s;

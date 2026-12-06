@@ -1,6 +1,6 @@
 .\" apkg.1 - manual page for apkg, the Amix remote package client.
 .\" Copyright (c) 2026 Jussi Alanärä.  MIT license - see LICENSE.
-.TH APKG 1 "December 2026" "apkg 0.3.21" "Amix User Commands"
+.TH APKG 1 "December 2026" "apkg 0.3.22" "Amix User Commands"
 .SH NAME
 apkg \- remote package client for Amiga Unix (SVR4)
 .SH SYNOPSIS
@@ -908,8 +908,11 @@ and
 copies of
 .BR /etc/conf/modreg.d/ ,
 .BR /etc/conf/modreg.local.d/ ,
-the install records and
-.BR /etc/default/bootset .
+the install records,
+.B /etc/default/bootset
+and
+.B /etc/vfstab
+(from apkg 0.3.22: the disk names kbootset's card numbers check reads).
 The files of a package the transaction replaces or removes leave it,
 and each kernel-space package's payload and the record apkg would write
 for it take their place.  Then the kbootset that will compose runs on
