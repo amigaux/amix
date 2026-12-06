@@ -1,3 +1,7 @@
+## 2026-12-06 — apkg 0.3.21: the outcome line after a kbootset call (7e60d16a)
+
+After a kbootset call apkg repeats its outcome line ("generation N committed; power-cycle to boot it"), never a warning printed after it (kbootset -52's "card numbers change:" lines, C2-4 v38 §21/§23; the root-record warning, §22), which are shown as they come.
+
 ## 2026-12-06 — apkg 0.3.20: several names in one removal; a clearer kernel-set refusal (ba71b0e8)
 
 `apkg remove` and `purge` take several names as one transaction: every name is checked first and one refused name removes nothing; one compose check; one kbootset build and commit (three module packages: one generation, 2 min 51 s on an emulated A3000). A refused kernel set names the modules the catalog has no version of for the new kabi, with the `apkg remove` line, and no longer tells a no-name upgrade to run itself; the by-name hint names the loader and what it leaves out. kbootset's lines beside the compose check's outcome (C2-4 §22) are shown whole before anything changes. `purge` of a kernel-space package removes it.
