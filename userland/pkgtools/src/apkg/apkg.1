@@ -1,6 +1,6 @@
 .\" apkg.1 - manual page for apkg, the Amix remote package client.
 .\" Copyright (c) 2026 Jussi Alanärä.  MIT license - see LICENSE.
-.TH APKG 1 "December 2026" "apkg 0.3.19" "Amix User Commands"
+.TH APKG 1 "December 2026" "apkg 0.3.20" "Amix User Commands"
 .SH NAME
 apkg \- remote package client for Amiga Unix (SVR4)
 .SH SYNOPSIS
@@ -218,8 +218,7 @@ A file that the new version turns into a config file is compared with
 its installed entry first; an untouched one takes the new default (see
 .BR "CONFIG FILES" ).
 .TP
-.BR remove " [" \-\-purge ]
-.I name
+.BR remove " [" \-\-purge ] " \fIname\fP ..."
 Wrapper around
 .B pkgrm \-n \-a
 .IR admin .
@@ -237,8 +236,25 @@ of the instance owning its recorded files, its record is deleted, and
 the next generation is built and committed without it.
 An essential package is refused (see
 .BR "ESSENTIAL PACKAGES" ).
+.IP
+Several names are ONE transaction (from apkg 0.3.20): every name is
+checked before anything is removed, one journal covers them, and a
+transaction that changes kernel space ends with one kbootset build and
+commit, so removing sixteen module packages makes one generation, not
+sixteen.  A name that is not installed (exit 1) or an essential package
+(exit 5) refuses the whole call: each refused name is said, then
+"nothing was removed", and nothing is.  So does the compose check (see
+.BR "KERNEL SPACE" ),
+which builds the set without all of them first: removing the module of
+the root disk's controller with others is refused by kbootset's gate 3
+(exit 7, "nothing was removed").  A
+.B pkgrm
+that fails midway leaves the journal for
+.BR "apkg recover" ,
+which removes the rest and builds the generation; the boot store is
+untouched until then.
 .TP
-.BI purge " name"
+.BI purge " name ..."
 Remove the package if it is installed, then delete the config files
 .B remove
 keeps: your edited files, their
@@ -253,6 +269,9 @@ config files kept
 is purged without a pkgrm.  An installed essential package is refused,
 as by
 .BR remove .
+Several names are checked first and removed in one transaction, as by
+.BR remove ;
+a kernel-space package has no config files and is only removed.
 .TP
 .BR conffiles " [" list | resolve | prepare "] [\fIname\fR]"
 .B list
@@ -623,6 +642,33 @@ the generation; each misfit is named with the reason, then one summary:
 apkg: mc: kabi k46.1.0 does not match the kernel kset-k (kabi k46.2.0)
 apkg: the installed module mc must be upgraded or removed with the kernel kset-k
 apkg: 1 installed module would be left behind: mc
+apkg: the catalog has no kabi k46.2.0 version of: mc
+apkg: upgrade when the repository has it, or remove it: apkg remove mc
+.fi
+.RE
+.PP
+The summary says what the catalog has for each module left behind
+(from apkg 0.3.20).  When it has no version that fits the new kernel,
+the module is named with the kernel's kabi: wait until the repository
+has one, or remove it (several names are one
+.BR remove ).
+When it has a newer version that fits but the call did not take it (an
+.B install
+of another kernel package of the line), the advice is to name it in the
+same call ("'apkg upgrade' with no names takes every newer package"),
+or remove it.  A module that does not fit the installed kernel, or has
+no kernel of its line, is named last: upgrade or remove it.
+.PP
+A no-name
+.B upgrade
+refused here says what in it has no part in the kernel set and can go
+by name: the ordinary packages and the loader (it has no kabi and serves
+both lines), and names the kernel and modules it leaves out:
+.PP
+.RS
+.nf
+apkg: these have no part in that and can go by name: apkg upgrade kbootset amix-base loader-amix
+apkg: left out: the kernel set refused above: kernel-k30-m
 .fi
 .RE
 .PP
@@ -882,7 +928,9 @@ otherwise the same without
 a plain build, which writes only below the shadow.
 .PP
 kbootset status 3 or 4 refuses the transaction: apkg passes kbootset's
-lines on, says "nothing was installed" and exits 7, and the installed
+lines on, says "nothing was installed" ("nothing was removed" for a
+.BR remove )
+and exits 7, and the installed
 tree, the journal and the boot store are as they were.  When the check
 cannot be laid or run (no kbootset, too little space, kbootset status 1
 or 2) apkg says so in one line and the transaction goes on as it did
@@ -892,6 +940,18 @@ stopped first); a shadow left by an apkg that is gone (SIGKILL, a power
 cut) is removed by the next check.  With
 .B \-v
 apkg names the call, the time it took and the shadow's size.
+.PP
+At status 0 kbootset may say more than its outcome line ("check:
+generation N would commit ...", "... nothing to commit", or a plain
+build's "generation N built ..."): a warning, such as a root record that
+names another card than the mounted root's.  From apkg 0.3.20 every
+other line of kbootset's, before or after the outcome, is shown whole
+before anything is installed or removed (with
+.B \-v
+it is passed through once, as it comes).  apkg does not judge these
+lines and adds none of its own: what a set changes on the box, as the
+disk names of controllers that follow a removed controller module, is
+kbootset's to say.
 .PP
 A plain build does not see the refusals only
 .B "kbootset commit"

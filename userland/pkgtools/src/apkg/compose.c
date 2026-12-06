@@ -639,12 +639,42 @@ static void shadow_size(const char *path, long *own, long *linked)
 
 /* ---------------- running kbootset quietly ---------------- */
 
+/* a build's outcome line (C2-4 §21): "check: generation N would commit
+ * ...", "... nothing to commit ...", or a plain build's "generation N
+ * built ..."; any other "kbootset: " line at status 0 is something the
+ * user must read (§22's root-record warning, later ones) */
+static int outcome_line(const char *line)
+{
+    const char *m;
+
+    m = line + 10;                      /* after "kbootset: " */
+    if (strncmp(m, "check: generation ", 18) == 0 ||
+        strstr(m, "nothing to commit") != NULL)
+        return 1;
+    if (strncmp(m, "generation ", 11) == 0 && strstr(m, " built") != NULL)
+        return 1;
+    return 0;
+}
+
+/* append the n bytes at s to the malloced string *buf */
+static void buf_add(char **buf, const char *s, unsigned n)
+{
+    unsigned have;
+
+    have = *buf != NULL ? (unsigned)strlen(*buf) : 0;
+    *buf = (char *)xrealloc(*buf, have + n + 1);
+    memcpy(*buf + have, s, n);
+    (*buf)[have + n] = '\0';
+}
+
 /* one kbootset call, stdout and stderr read back: every line passed
  * through with -v (unless all); the "kbootset: " lines (all: every line)
  * kept in lines[] (cut at cap), the last "kbootset: " one in last[].
+ * pass (may be NULL): every "kbootset: " line but an outcome line,
+ * whole however long, into a malloced string (0.3.20).
  * Returns the exit status, -1 when it could not run or died on a signal. */
 static int quiet_run(char **argv, int all, char *lines, unsigned linescap,
-                     char *last, unsigned lastcap)
+                     char *last, unsigned lastcap, char **pass)
 {
     int pfd[2];
     int pid;
@@ -657,9 +687,13 @@ static int quiet_run(char **argv, int all, char *lines, unsigned linescap,
     unsigned k;
     int r;
     int j;
+    int cont;           /* the line read is the rest of a long one   */
+    int keep;           /* ... and that long line is passed on        */
 
     lines[0] = '\0';
     last[0] = '\0';
+    cont = 0;
+    keep = 0;
     fflush(stdout);
     fflush(stderr);
     if (pipe(pfd) != 0)
@@ -703,6 +737,16 @@ static int quiet_run(char **argv, int all, char *lines, unsigned linescap,
                 fputs(line, stdout);
                 fflush(stdout);
             }
+            if (pass != NULL) {
+                if (!cont)
+                    keep = strncmp(line, "kbootset: ", 10) == 0 &&
+                           !outcome_line(line);
+                if (keep)
+                    buf_add(pass, line, (unsigned)strlen(line));
+            }
+            /* a line longer than line[] comes in pieces: the next piece
+             * is its rest, not a new line */
+            cont = line[strlen(line) - 1] != '\n';
             if (!all && strncmp(line, "kbootset: ", 10) != 0)
                 continue;
             n = (unsigned)strlen(lines);
@@ -722,6 +766,14 @@ static int quiet_run(char **argv, int all, char *lines, unsigned linescap,
             memcpy(last, line + 10, n);
             last[n] = '\0';
         }
+    }
+    if (used > 0 && pass != NULL) {     /* a last line with no newline */
+        line[used] = '\0';
+        if (!cont)
+            keep = strncmp(line, "kbootset: ", 10) == 0 &&
+                   !outcome_line(line);
+        if (keep)
+            buf_add(pass, line, used);
     }
     close(pfd[0]);
     r = waitpid(pid, &st, 0);
@@ -863,10 +915,14 @@ int compose_check(const struct conf *cf, const struct txn *t)
     long own;
     long linked;
     time_t t0;
+    char *pass;         /* kbootset's lines the user must read       */
+    const char *done;
 
     if (opt_dryrun || !will_trigger(cf, t, &kp) || !bootset_auto(cf))
         return EX_OK;
     t0 = time((time_t *)0);
+    pass = NULL;
+    done = strcmp(t->verb, "remove") == 0 ? "removed" : "installed";
     live = cat2(cf->root, cf->target);
     apkgdir = cat2(live, "/var/apkg");
     sweep_stale(apkgdir);
@@ -911,7 +967,7 @@ int compose_check(const struct conf *cf, const struct txn *t)
         /* the probe (C2-4 v33): exit 0 and a build-check line; an older
          * kbootset's usage text is not shown, -v or not */
         check = quiet_run(argv, 1, lines, sizeof(lines), last,
-                          sizeof(last)) == 0 &&
+                          sizeof(last), (char **)0) == 0 &&
                 strstr(lines, "build-check") != NULL;
         journal = cat2(S, "/var/kbootset/journal");
         argv[1] = (char *)"-R";
@@ -923,7 +979,8 @@ int compose_check(const struct conf *cf, const struct txn *t)
         argv[7] = NULL;
         note("compose check: %s -R %s --journal %s build%s", kb, S, journal,
              check ? " --check" : "");
-        st = quiet_run(argv, 0, lines, sizeof(lines), last, sizeof(last));
+        st = quiet_run(argv, 0, lines, sizeof(lines), last, sizeof(last),
+                       &pass);
         free(journal);
         own = 0;
         linked = 0;
@@ -941,10 +998,19 @@ int compose_check(const struct conf *cf, const struct txn *t)
             fflush(stdout);
         }
         warnx2("the compose check refused this set (kbootset build%s, "
-               "status %d): nothing was installed", check ? " --check" : "",
-               st);
+               "status %d): nothing was %s", check ? " --check" : "",
+               st, done);
         warnx2("the generation committed before is unchanged");
         rc = EX_BOOTGATE;
+    } else if (st == 0 && pass != NULL) {
+        /* the set composes, and kbootset says more than that: shown
+         * whole before anything is changed (-v passed them through) */
+        if (!opt_verbose) {
+            fputs(pass, stdout);
+            if (pass[strlen(pass) - 1] != '\n')
+                fputc('\n', stdout);
+            fflush(stdout);
+        }
     } else if (st != 0) {
         if (why[0] == '\0') {
             if (st < 0)
@@ -963,6 +1029,8 @@ int compose_check(const struct conf *cf, const struct txn *t)
     }
     if (kb != NULL)
         free(kb);
+    if (pass != NULL)
+        free(pass);
     free(S);
     free(apkgdir);
     free(live);
@@ -1014,7 +1082,8 @@ static void default_generation(const struct conf *cf, long *def, long *trial)
     if (access(cf->kbootset, X_OK) != 0)
         return;
     (void)kb_argv(cf, "status", argv, &journal);
-    (void)quiet_run(argv, 1, out, sizeof(out), last, sizeof(last));
+    (void)quiet_run(argv, 1, out, sizeof(out), last, sizeof(last),
+                    (char **)0);
     free(journal);
     for (p = out; *p != '\0'; ) {
         if (strncmp(p, "control seq ", 12) == 0) {

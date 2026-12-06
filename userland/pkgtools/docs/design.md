@@ -70,7 +70,7 @@ apkg upgrade [<name>...]     if catalog version > installed: download, then one 
                              installed instance (instance=overwrite); no pkgrm runs; a journaled
                              transaction is finished first (recover), and a package an install
                              left partial (the engine's !I-Lock!) is installed again
-apkg remove <name>           pkgrm wrapper
+apkg remove <name>...        pkgrm wrapper; several names are one transaction
 apkg version                 client version
 Options: -n dry-run, -f force (reinstall same version), -v verbose, -c <conffile>
 ```

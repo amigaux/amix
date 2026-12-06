@@ -7,7 +7,7 @@
  * Verbs (docs/design.md section 2):
  *   update, list [installed|all], search <substr>, info <name>,
  *   download <name>, install <name>..., upgrade [<name>...],
- *   remove [--purge] <name>, purge <name>, conffiles [list|resolve]
+ *   remove [--purge] <name>..., purge <name>..., conffiles [list|resolve]
  *   [<name>], recover, version
  * Options (before the verb): -n dry-run, -f force (applies to the
  *   packages NAMED on the command line, never to their dependencies),
@@ -51,9 +51,10 @@ static void usage(void)
         "                      never uninstalls); no names: every newer\n"
         "                      package; a kernel brings its modules, the\n"
         "                      loader and kbootset\n"
-        "  remove [--purge] <name>  pkgrm; edited config files stay; an\n"
-        "                      essential package is refused\n"
-        "  purge <name>        remove, and delete its config files too\n"
+        "  remove [--purge] <name>...  pkgrm, one transaction; edited\n"
+        "                      config files stay; an essential package is\n"
+        "                      refused, and then nothing is removed\n"
+        "  purge <name>...     remove, and delete their config files too\n"
         "  conffiles [list|resolve] [<name>]\n"
         "                      list pending and edited config files, or\n"
         "                      decide the pending ones\n"
@@ -426,27 +427,57 @@ static const char *to_pkginst(struct catalog *cat, const char *name)
     return e != NULL ? e->pkginst : name;
 }
 
-/* remove, then delete the config files remove keeps (conffile(5)) */
+/* remove, then delete the config files remove keeps (conffile(5)).
+ * Several names: every one is checked first; the installed ones are
+ * removed in one transaction, then each one's config files go */
 static int cmd_purge(const struct conf *cf, struct catalog *cat,
-                     const char *name)
+                     char **names, int nnames)
 {
     const char *pkginst;
+    struct pkgent *e;
+    char **rm;
+    char *ks;
     char iver[128];
+    char key[256];
+    int nrm;
+    int i;
     int rc;
 
-    pkginst = to_pkginst(cat, name);
-    if (installed_version(cf, pkginst, iver, sizeof(iver))) {
-        rc = cmd_remove(cf, cat, name);
-        if (rc != EX_OK)
-            return rc;
-    } else if (!conffile_state(cf, pkginst)) {
-        warnx2("%s (pkginst %s) is not installed and has no config files",
-               name, pkginst);
-        return EX_USAGE;
+    rm = (char **)xmalloc((unsigned)(nnames * sizeof(char *)));
+    ks = (char *)xmalloc((unsigned)nnames);
+    nrm = 0;
+    rc = EX_OK;
+    for (i = 0; i < nnames; i++) {
+        /* a kernel-space package is known by its record and has no
+         * config files (pure files, C2-2 §1.2): it is removed only */
+        e = cat != NULL ? catalog_find(cat, names[i]) : NULL;
+        ks[i] = kpkg_find(cf, names[i], key, sizeof(key)) ||
+                (e != NULL && e->kspace &&
+                 kpkg_find(cf, e->pkginst, key, sizeof(key)));
+        pkginst = to_pkginst(cat, names[i]);
+        if (ks[i] || installed_version(cf, pkginst, iver, sizeof(iver)))
+            rm[nrm++] = names[i];
+        else if (!conffile_state(cf, pkginst)) {
+            warnx2("%s (pkginst %s) is not installed and has no config "
+                   "files", names[i], pkginst);
+            if (rc == EX_OK)
+                rc = EX_USAGE;
+        }
     }
-    rc = conffile_purge(cf, pkginst);
-    if (rc == EX_OK && !opt_dryrun)
-        printf("purged %s\n", pkginst);
+    if (rc != EX_OK && nnames > 1)
+        warnx2("nothing was removed");
+    if (rc == EX_OK && nrm > 0)
+        rc = cmd_remove(cf, cat, rm, nrm);
+    free((char *)rm);
+    for (i = 0; i < nnames && rc == EX_OK; i++) {
+        if (ks[i])
+            continue;
+        pkginst = to_pkginst(cat, names[i]);
+        rc = conffile_purge(cf, pkginst);
+        if (rc == EX_OK && !opt_dryrun)
+            printf("purged %s\n", pkginst);
+    }
+    free(ks);
     return rc;
 }
 
@@ -664,23 +695,23 @@ int main(int argc, char **argv)
         int purge;
 
         purge = strcmp(verb, "purge") == 0;
-        if (!purge && argc - i == 2 && strcmp(argv[i], "--purge") == 0) {
+        if (!purge && argc - i >= 2 && strcmp(argv[i], "--purge") == 0) {
             purge = 1;
             i++;
         }
-        if (argc - i != 1) {
+        if (argc - i < 1) {
             usage();
             return EX_USAGE;
         }
         /* the catalog is optional for remove: it only maps a friendly
-         * name to a pkginst */
+         * name to a pkginst.  Several names: one transaction (0.3.20) */
         if (catalog_load(cf.catalog, &cat) == CAT_OK) {
-            rc = purge ? cmd_purge(&cf, &cat, argv[i])
-                       : cmd_remove(&cf, &cat, argv[i]);
+            rc = purge ? cmd_purge(&cf, &cat, argv + i, argc - i)
+                       : cmd_remove(&cf, &cat, argv + i, argc - i);
             catalog_free(&cat);
         } else {
-            rc = purge ? cmd_purge(&cf, NULL, argv[i])
-                       : cmd_remove(&cf, NULL, argv[i]);
+            rc = purge ? cmd_purge(&cf, NULL, argv + i, argc - i)
+                       : cmd_remove(&cf, NULL, argv + i, argc - i);
         }
         return rc;
     }

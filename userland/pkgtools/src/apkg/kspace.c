@@ -1165,7 +1165,44 @@ static int installed_kernel(const struct conf *cf, const char *line,
     return found ? 0 : -1;
 }
 
-int kspace_preflight(const struct conf *cf, struct pkgent **todo, int nt)
+/* the left-behind modules of one kind, as one line each (0.3.20) */
+struct leftlist {
+    char *names;                /* "a b c", malloced; "" when none   */
+    int n;
+};
+
+static void left_add(struct leftlist *l, const char *name)
+{
+    char *s;
+
+    s = cat3(l->names, l->names[0] != '\0' ? " " : "", name);
+    free(l->names);
+    l->names = s;
+    l->n++;
+}
+
+/* 1 when the catalog has a newer version of the installed module mname
+ * (at version) that fits the kernel k: what kspace_expand() takes, and a
+ * call that does not expand (install) leaves out unless it is named */
+static int catalog_fits(struct catalog *cat, const char *mname,
+                        const char *version, const struct pkgent *k)
+{
+    struct pkgent *e;
+    char why[768];
+
+    if (cat == NULL)
+        return 0;
+    e = catalog_find(cat, mname);
+    if (e == NULL || !e->kspace || e->refused != NULL ||
+        strcmp(e->role, "module") != 0 ||
+        apkg_vercmp(e->version, version) <= 0)
+        return 0;
+    return module_why(e->kline, e->kabi, e->pin, k->name, k->kabi, k->pin,
+                      why, sizeof(why)) == 0;
+}
+
+int kspace_preflight(const struct conf *cf, struct catalog *cat,
+                     struct pkgent **todo, int nt, int all)
 {
     struct pkgent *k;
     struct krec kr;
@@ -1177,13 +1214,13 @@ int kspace_preflight(const struct conf *cf, struct pkgent **todo, int nt)
     struct dirent *de;
     const char *mname;
     char why[768];
-    char left[1024];
     char kbver[128];
     struct pkgent *kb;
+    struct pkgent *nofitk;
+    struct leftlist all_l, nofit, fit, other;
     int i, j;
     int bad;
     int nk;
-    int nleft;
 
     bad = 0;
     nk = 0;
@@ -1278,8 +1315,11 @@ int kspace_preflight(const struct conf *cf, struct pkgent **todo, int nt)
      * whole set is checked here, before anything is fetched).  -f does
      * not override: a kernel without its modules may not boot.  Every
      * misfit is named, then one summary says what to do. */
-    nleft = 0;
-    left[0] = '\0';
+    all_l.names = xstrdup(""); all_l.n = 0;
+    nofit.names = xstrdup(""); nofit.n = 0;
+    fit.names = xstrdup(""); fit.n = 0;
+    other.names = xstrdup(""); other.n = 0;
+    nofitk = NULL;
     d = (nk > 0) ? opendir(cf->kpkgdir) : NULL;
     while (d != NULL && (de = readdir(d)) != NULL) {
         if (rec_skip(de->d_name) || rec_read(cf, de->d_name, &mr) != 0 ||
@@ -1310,6 +1350,16 @@ int kspace_preflight(const struct conf *cf, struct pkgent **todo, int nt)
             warnx2("%s: %s", mname, why);
             warnx2("the installed module %s must be upgraded or "
                    "removed with the kernel %s", mname, k->name);
+            /* what the catalog offers for it decides the advice: a
+             * version that fits the new kernel, or none (one kabi per
+             * line is named; a second kernel's misfits join "other") */
+            if (catalog_fits(cat, mname, mr.version, k))
+                left_add(&fit, mname);
+            else if (nofitk == NULL || nofitk == k) {
+                nofitk = k;
+                left_add(&nofit, mname);
+            } else
+                left_add(&other, mname);
         } else if (installed_kernel(cf, mr.line, kname, sizeof(kname),
                                     &kr) == 0) {
             if (module_why(mr.line, mr.kabi, mr.pin, kname, kr.kabi,
@@ -1318,28 +1368,49 @@ int kspace_preflight(const struct conf *cf, struct pkgent **todo, int nt)
             warnx2("%s: %s", mname, why);
             warnx2("the installed module %s does not fit the installed "
                    "kernel %s", mname, kname);
+            left_add(&other, mname);
         } else {
             warnx2("the installed module %s has no kernel of line %s "
                    "installed or in this transaction", mname, mr.line);
+            left_add(&other, mname);
         }
         bad = 1;
-        nleft++;
-        if (strlen(left) + strlen(mname) + 2 < sizeof(left)) {
-            if (left[0] != '\0')
-                strcat(left, " ");
-            strcat(left, mname);
-        }
+        left_add(&all_l, mname);
     }
     if (d != NULL)
         closedir(d);
-    if (nleft > 0) {
-        warnx2("%d installed module%s would be left behind: %s", nleft,
-               nleft == 1 ? "" : "s", left);
-        warnx2("upgrade %s in the same call when the catalog has a "
-               "version that fits ('apkg upgrade' with no names takes "
-               "every newer package), or 'apkg remove' %s",
-               nleft == 1 ? "it" : "them", nleft == 1 ? "it" : "them");
+    /* one summary: every module left behind, then what to do about each
+     * kind -- the catalog has no version that fits (wait for the
+     * repository, or remove them), it has one that was not named
+     * (upgrade them in the same call), or the trouble is elsewhere */
+    if (all_l.n > 0)
+        warnx2("%d installed module%s would be left behind: %s", all_l.n,
+               all_l.n == 1 ? "" : "s", all_l.names);
+    if (nofit.n > 0) {
+        warnx2("the catalog has no kabi %s version of: %s", nofitk->kabi,
+               nofit.names);
+        warnx2("upgrade when the repository has %s, or remove %s: "
+               "apkg remove %s", nofit.n == 1 ? "it" : "them",
+               nofit.n == 1 ? "it" : "them", nofit.names);
     }
+    if (fit.n > 0) {
+        if (all)        /* kspace_expand() takes these: not reached */
+            warnx2("upgrade or 'apkg remove' %s: %s",
+                   fit.n == 1 ? "it" : "them", fit.names);
+        else
+            warnx2("upgrade %s in the same call when the catalog has a "
+                   "version that fits ('apkg upgrade' with no names takes "
+                   "every newer package), or 'apkg remove' %s: %s",
+                   fit.n == 1 ? "it" : "them", fit.n == 1 ? "it" : "them",
+                   fit.names);
+    }
+    if (other.n > 0)
+        warnx2("upgrade or 'apkg remove' %s: %s",
+               other.n == 1 ? "it" : "them", other.names);
+    free(all_l.names);
+    free(nofit.names);
+    free(fit.names);
+    free(other.names);
     return bad ? EX_DEPS : EX_OK;
 }
 

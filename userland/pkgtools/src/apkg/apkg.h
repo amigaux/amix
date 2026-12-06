@@ -29,7 +29,7 @@
 
 #include <stdio.h>
 
-#define APKG_VERSION "0.3.19"
+#define APKG_VERSION "0.3.20"
 
 /*
  * Built-in defaults for every knob on the fetch path.  All seven are
@@ -433,7 +433,7 @@ extern int cmd_install(const struct conf *cf, struct catalog *cat,
 extern int cmd_upgrade(const struct conf *cf, struct catalog *cat,
                        char **names, int nnames);
 extern int cmd_remove(const struct conf *cf, struct catalog *cat,
-                      const char *name);
+                      char **names, int nnames);
 extern int cmd_recover(const struct conf *cf);
 extern int cmd_clean(const struct conf *cf);
 extern int cmd_licence(const struct conf *cf, const char *name,
@@ -550,9 +550,11 @@ extern int kpkg_owner(const struct conf *cf, const char *key,
 extern int kpkg_remove_record(const struct conf *cf, const char *key);
 /* the pure-files pre-flight over the kernel-space members of a transaction:
  * refused entries, kabi family/major/minor, compiler pin, line.  0 ok,
- * EX_* on refusal (message printed). */
-extern int kspace_preflight(const struct conf *cf, struct pkgent **todo,
-                            int nt);
+ * EX_* on refusal (message printed).  cat (may be NULL) says whether a
+ * module left behind has a version that fits; all: `apkg upgrade` with
+ * no names, which is not told to run itself. */
+extern int kspace_preflight(const struct conf *cf, struct catalog *cat,
+                            struct pkgent **todo, int nt, int all);
 /* the catalog name and pkginst of the kbootset package (an ordinary entry,
  * C2-2 §1.1) */
 #define KBOOTSET_PKG "kbootset"

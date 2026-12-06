@@ -27,8 +27,8 @@ install <name>...       resolve deps -> download+verify all -> pkgadd each;
 upgrade <name>...       catalog newer than installed: ONE pkgadd over each
                         installed instance (instance=overwrite, no pkgrm);
                         several names = one transaction, one kbootset trigger
-remove [--purge] <name> pkgrm wrapper; edited config files stay
-purge <name>            remove, and delete the config files remove keeps
+remove [--purge] <name>... pkgrm wrapper, one transaction; edited config files stay
+purge <name>...         remove, and delete the config files remove keeps
 conffiles [list|resolve] [<name>]
                         pending/edited config files; decide pending ones
 recover                 finish an interrupted transaction from /var/apkg/txn
@@ -138,7 +138,12 @@ NOTES.md 2026-10-25 is the record of what was built and how it was tested.
   `kbootset --has build-check` says so (C2-4 v33), else a plain build.
   Status 3/4 refuses with exit 7 and nothing installed; a check that cannot
   run is one line and the transaction goes on.  The shadow goes on every
-  exit, the four catchable signals included.
+  exit, the four catchable signals included.  At status 0 every kbootset
+  line but the outcome line (a warning, C2-4 §22) is shown whole before
+  anything changes (0.3.20).
+- **Remove, several names** (0.3.20, `cmd_remove`).  One transaction: every
+  name is checked first (not installed, essential: nothing is removed),
+  one compose check, one journal, one build and commit at the end.
 - **Pending note.**  A trigger refused after the install writes
   `/var/apkg/kspace.pending` (kbootset's line, the set, the generations
   `kbootset status` names); every command shows it until a commit succeeds,

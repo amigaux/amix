@@ -1339,7 +1339,7 @@ int cmd_install(const struct conf *cf, struct catalog *cat,
     rc = txn_refuse_if_pending(cf) != 0 ? EX_USAGE :
          kspace_replaces(cf, todo, nt, &rep, &nrep);
     if (rc == EX_OK)
-        rc = kspace_preflight(cf, todo, nt);
+        rc = kspace_preflight(cf, cat, todo, nt, 0);
     if (rc == EX_OK)
         rc = medium_check(cf, todo, nt);    /* 0.3.17: CD on /cdrom */
     if (rc != EX_OK) {
@@ -1601,18 +1601,26 @@ static void warn_partial_elsewhere(const struct conf *cf,
     closedir(d);
 }
 
-/* a no-name upgrade refused for its kernel space: the userland packages in
- * it have no part in that, and go when named */
+/* a no-name upgrade refused for its kernel space: the userland packages
+ * and the loader in it have no part in that, and go when named (the
+ * loader serves both lines and has no kabi, C2-2 v3 §1.1); the kernels
+ * and modules wait for the set, and are named as left out */
 static void hint_by_name(struct pkgent **todo, int nt)
 {
     char *line;
+    char *out;
     char *next;
     int i;
 
     line = xstrdup("");
+    out = xstrdup("");
     for (i = 0; i < nt; i++) {
-        if (todo[i]->kspace)
+        if (todo[i]->kspace && strcmp(todo[i]->role, "loader") != 0) {
+            next = cat3(out, " ", todo[i]->name);
+            free(out);
+            out = next;
             continue;
+        }
         next = cat3(line, " ", todo[i]->name);
         free(line);
         line = next;
@@ -1620,7 +1628,10 @@ static void hint_by_name(struct pkgent **todo, int nt)
     if (line[0] != '\0')
         warnx2("these have no part in that and can go by name: apkg upgrade%s",
                line);
+    if (line[0] != '\0' && out[0] != '\0')
+        warnx2("left out: the kernel set refused above:%s", out);
     free(line);
+    free(out);
 }
 
 /* `apkg upgrade` with no names: every installed package the catalog has a
@@ -1767,7 +1778,7 @@ int cmd_upgrade(const struct conf *cf, struct catalog *cat,
     rc = txn_refuse_if_pending(cf) != 0 ? EX_USAGE :
          kspace_replaces(cf, todo, nt, &rep, &nrep);
     if (rc == EX_OK) {
-        rc = kspace_preflight(cf, todo, nt);
+        rc = kspace_preflight(cf, cat, todo, nt, upgrading_all);
         if (rc != EX_OK && upgrading_all) {
             warnx2("nothing was changed");
             hint_by_name(todo, nt);
@@ -1877,35 +1888,38 @@ int cmd_upgrade(const struct conf *cf, struct catalog *cat,
     return rc;
 }
 
-/* remove one package: pkgrm, and for kernel space its record and the
- * trigger (a generation without the package is built and committed) */
-int cmd_remove(const struct conf *cf, struct catalog *cat,
-               const char *name)
+/* one name of a remove, resolved and checked before anything is removed */
+struct rmplan {
+    const char *name;
+    char pkginst[256];
+    char key[256];      /* kernel space: the record's file (C2-2 v4 §2)  */
+    int kspace;
+};
+
+/* resolve and check one name: 0, or the EX_* of its refusal (printed).
+ * A kernel-space package is known by its record -- the file named by
+ * its pkginst, found by name or pkginst (C2-2 v4 §2); its pkginst is the
+ * one owning its recorded files in the contents database */
+static int remove_plan(const struct conf *cf, struct catalog *cat,
+                       const char *name, struct rmplan *r)
 {
     struct pkgent *ent;
-    struct pkgent kent;
-    struct txn t;
     const char *pkginst;
     char iver[128];
     char ess[64];
     char kinst[64];
-    char key[256];
-    char *pkgrm;
-    int kspace;
-    int rc;
 
-    /* a kernel-space package is known by its record -- the file named by
-     * its pkginst, found by name or pkginst (C2-2 v4 §2); its pkginst is
-     * the one owning its recorded files in the contents database */
+    memset((char *)r, 0, sizeof(*r));
+    r->name = name;
     pkginst = name;
     ent = NULL;
     if (cat != NULL)
         ent = catalog_find(cat, name);
-    kspace = kpkg_find(cf, name, key, sizeof(key));
-    if (!kspace && ent != NULL && ent->kspace)
-        kspace = kpkg_find(cf, ent->pkginst, key, sizeof(key));
-    if (kspace) {
-        if (kpkg_owner(cf, key, kinst, sizeof(kinst)) == 0)
+    r->kspace = kpkg_find(cf, name, r->key, sizeof(r->key));
+    if (!r->kspace && ent != NULL && ent->kspace)
+        r->kspace = kpkg_find(cf, ent->pkginst, r->key, sizeof(r->key));
+    if (r->kspace) {
+        if (kpkg_owner(cf, r->key, kinst, sizeof(kinst)) == 0)
             pkginst = kinst;
         else if (ent != NULL)
             pkginst = ent->pkginst;
@@ -1914,7 +1928,12 @@ int cmd_remove(const struct conf *cf, struct catalog *cat,
          * (or when the name is unknown there) treat it as a pkginst */
         pkginst = ent->pkginst;
     }
-    if (!installed_version(cf, pkginst, iver, sizeof(iver)) && !kspace) {
+    if (strlen(pkginst) >= sizeof(r->pkginst)) {
+        warnx2("%s: the pkginst is too long", name);
+        return EX_USAGE;
+    }
+    strcpy(r->pkginst, pkginst);
+    if (!installed_version(cf, pkginst, iver, sizeof(iver)) && !r->kspace) {
         warnx2("%s (pkginst %s) is not installed", name, pkginst);
         return EX_USAGE;
     }
@@ -1930,44 +1949,108 @@ int cmd_remove(const struct conf *cf, struct catalog *cat,
                "(--force-remove-essential)", name, pkginst,
                APKG_ESSENTIAL_PARAM, ess);
     }
-    if (txn_refuse_if_pending(cf) != 0)
-        return EX_USAGE;
-    announce_kspace(kspace);
-    pkgrm = conf_pkgcmd(cf, 1);
-    if (pkgrm == NULL)
-        return EX_USAGE;
+    return EX_OK;
+}
 
-    memset((char *)&kent, 0, sizeof(kent));
-    kent.name = (char *)name;
-    kent.version = (char *)"-";
-    kent.filename = (char *)"-";
-    kent.kspace = kspace;
-    kent.md5 = (char *)"-";
-    kent.pkginst = key;                 /* the record's file (txn_add) */
+/* remove packages: pkgrm each, and for kernel space its record; then the
+ * trigger, once (one generation without them is built and committed).
+ * Several names are ONE transaction (0.3.20): every name is checked
+ * before anything is removed, and one refused name -- not installed,
+ * essential -- refuses the whole call, as does the compose check. */
+int cmd_remove(const struct conf *cf, struct catalog *cat,
+               char **names, int nnames)
+{
+    struct rmplan *pl;
+    struct pkgent kent;
+    struct txn t;
+    char *pkgrm;
+    int np;
+    int nk;
+    int first;
+    int i, j;
+    int r;
+    int rc;
+
+    pl = (struct rmplan *)xmalloc(
+        (unsigned)((nnames > 0 ? nnames : 1) * sizeof(struct rmplan)));
+    np = 0;
+    nk = 0;
+    first = EX_OK;
+    for (i = 0; i < nnames; i++) {
+        for (j = 0; j < i; j++)
+            if (strcmp(names[j], names[i]) == 0)
+                break;
+        if (j < i)
+            continue;                         /* named twice */
+        r = remove_plan(cf, cat, names[i], &pl[np]);
+        if (r != EX_OK) {
+            if (first == EX_OK)
+                first = r;
+            continue;                         /* every name is checked */
+        }
+        for (j = 0; j < np; j++)
+            if (strcmp(pl[j].pkginst, pl[np].pkginst) == 0)
+                break;
+        if (j < np)
+            continue;                         /* two names, one package */
+        nk += pl[np].kspace;
+        np++;
+    }
+    if (first != EX_OK) {
+        if (nnames > 1)
+            warnx2("nothing was removed");
+        free((char *)pl);
+        return first;
+    }
+    if (txn_refuse_if_pending(cf) != 0) {
+        free((char *)pl);
+        return EX_USAGE;
+    }
+    announce_kspace(nk);
+    pkgrm = conf_pkgcmd(cf, 1);
+    if (pkgrm == NULL) {
+        free((char *)pl);
+        return EX_USAGE;
+    }
+
     txn_init(&t, "remove");
-    txn_add(&t, &kent, pkginst, "-", 0, "-");
-    if ((rc = compose_check(cf, &t)) != EX_OK) {
+    for (i = 0; i < np; i++) {
+        memset((char *)&kent, 0, sizeof(kent));
+        kent.name = (char *)pl[i].name;
+        kent.version = (char *)"-";
+        kent.filename = (char *)"-";
+        kent.kspace = pl[i].kspace;
+        kent.md5 = (char *)"-";
+        kent.pkginst = pl[i].key;       /* the record's file (txn_add) */
+        txn_add(&t, &kent, pl[i].pkginst, "-", 0, "-");
+    }
+    if ((rc = compose_check(cf, &t)) != EX_OK || txn_save(cf, &t) != 0) {
+        if (rc == EX_OK)
+            rc = EX_USAGE;
         txn_free(&t);
         free(pkgrm);
+        free((char *)pl);
         return rc;
     }
-    if (txn_save(cf, &t) != 0) {
-        txn_free(&t);
-        free(pkgrm);
-        return EX_USAGE;
-    }
 
-    rc = remove_one(cf, pkgrm, name, pkginst, kspace ? key : NULL);
-    if (rc == EX_OK) {
-        t.p[0].done = 1;
+    rc = EX_OK;
+    for (i = 0; i < np && rc == EX_OK; i++) {
+        rc = remove_one(cf, pkgrm, pl[i].name, pl[i].pkginst,
+                        pl[i].kspace ? pl[i].key : NULL);
+        if (rc != EX_OK)
+            break;
+        t.p[i].done = 1;
         (void)txn_save(cf, &t);
         if (!opt_dryrun)
-            printf("removed %s\n", pkginst);
-        conffile_prune(cf, pkginst);
+            printf("removed %s\n", pl[i].pkginst);
+        conffile_prune(cf, pl[i].pkginst);
     }
+    if (rc != EX_OK && np > 1)
+        warnx2("%d of %d packages removed", i, np);
     rc = txn_finish(cf, &t, rc);
     txn_free(&t);
     free(pkgrm);
+    free((char *)pl);
     return rc;
 }
 

@@ -2540,6 +2540,7 @@ case "\$1 \$*" in
     case "\$mode" in
     "\$k"=hang) echo \$\$ > $WORK/kc.pid; exec sleep 30 ;;
     "\$k"=*) st=\${mode#*=}
+        if [ -f $WORK/kc.line ]; then cat $WORK/kc.line; exit \$st; fi
         case \$st in
         3) echo "kbootset: refused: the boot store is read-only" ;;
         4) echo "kbootset: gate 0 refused: 33 module parameter records, at most 32" ;;
@@ -2548,7 +2549,11 @@ case "\$1 \$*" in
         exit \$st ;;
     esac
     mkdir -p "\$S/stand/gen/8"; echo built > "\$S/stand/gen/8/build"
-    echo "kbootset: generation 8 built in /stand/gen/8"; exit 0 ;;
+    [ -f $WORK/kc.pre ] && cat $WORK/kc.pre
+    if [ \$k = check ]; then echo "kbootset: check: generation 8 would commit (4096 bytes, 65536 free)"
+    else echo "kbootset: generation 8 built in /stand/gen/8"; fi
+    [ -f $WORK/kc.warn ] && cat $WORK/kc.warn
+    exit 0 ;;
 esac
 for cmd; do :; done
 if [ "\$cmd" = status ]; then
@@ -2588,7 +2593,8 @@ mkkconf "$KCONF" "file://$KR"
 REC=$ROOT/var/apkg/kpkg
 TXN=$ROOT/var/apkg/txn
 kreset() { : > "${SHIMLOG:?}"; : > "${KLOG:?}"; : > "${KCHK:?}"; : > "${KSTAT:?}"
-    rm -f "${WORK:?}/kb.mode" "${WORK:?}/kshim.die" "${WORK:?}/kc.mode" "${WORK:?}/kc.has"; }
+    rm -f "${WORK:?}/kb.mode" "${WORK:?}/kshim.die" "${WORK:?}/kc.mode" "${WORK:?}/kc.has" \
+        "${WORK:?}/kc.line" "${WORK:?}/kc.pre" "${WORK:?}/kc.warn"; }
 kreset
 
 # --- the parser ---
@@ -3868,8 +3874,10 @@ echo "$OUT" | grep -q "the installed module mc must be upgraded or removed with 
 echo "$OUT" | grep -q "the installed module md must be upgraded or removed with the kernel kset-k" && \
 echo "$OUT" | grep "2 installed modules would be left behind:" | grep -q " mc" && \
 echo "$OUT" | grep "2 installed modules would be left behind:" | grep -q " md" && \
-echo "$OUT" | grep -q "'apkg upgrade' with no names takes every newer package), or 'apkg remove' them" \
-    && ok "the refusal names mc and md, then one summary with the two ways out" \
+echo "$OUT" | grep -qx "apkg: the catalog has no kabi k46.2.0 version of: mc md" && \
+echo "$OUT" | grep -qx "apkg: upgrade when the repository has them, or remove them: apkg remove mc md" && \
+! echo "$OUT" | grep -q "'apkg upgrade' with no names" \
+    && ok "the refusal names mc and md, then says the catalog has no kabi k46.2.0 version of them" \
     || bad "misfit listing" "$OUT"
 echo "$OUT" | grep -qx "apkg: mc: kabi k46.1.0 does not match the kernel kset-k (kabi k46.2.0)" \
     && ok "... each with why (the kabi major)" || bad "misfit why" "$OUT"
@@ -4417,8 +4425,14 @@ xa -c "$XS/confL" update >/dev/null 2>&1
 run 5 "no names, a misfit in the set: refused" xa -c "$XS/confL" upgrade
 [ "$(echo "$OUT" | grep -c 'nothing was changed')" = 1 ] && [ ! -s "$SHIMLOG" ] \
     && ok "... 'nothing was changed', once, and no pkgadd" || bad "no-name refusal" "$OUT"
-echo "$OUT" | grep -qx "apkg: these have no part in that and can go by name: apkg upgrade kbootset" \
-    && ok "... and the userland that can go by name is named" || bad "by-name hint" "$OUT"
+echo "$OUT" | grep -qx "apkg: these have no part in that and can go by name: apkg upgrade kbootset loader" \
+    && ok "... and what can go by name is named, the loader too" || bad "by-name hint" "$OUT"
+echo "$OUT" | grep -qx "apkg: left out: the kernel set refused above: ma mb kset-k" \
+    && ok "... and the kernel and its fitting modules are named as left out" || bad "left-out line" "$OUT"
+echo "$OUT" | grep -qx "apkg: the catalog has no kabi k46.2.0 version of: mc md" && \
+! echo "$OUT" | grep -q "'apkg upgrade' with no names" \
+    && ok "... no-name upgrade: the missing versions are named, and it is not told to run itself" \
+    || bad "no-name misfit advice" "$OUT"
 run 5 "the same by name" xa -c "$XS/confL" upgrade kset-k
 echo "$OUT" | grep -q "nothing was changed" && ! echo "$OUT" | grep -q "can go by name" \
     && ok "... says the same, without the hint" || bad "named refusal" "$OUT"
@@ -4451,6 +4465,109 @@ kreset
 run 0 "only a refused entry is newer" xa -c "$XS/confS" upgrade
 echo "$OUT" | grep -qx "no other installed package has a newer version" && [ ! -s "$SHIMLOG" ] \
     && ok "... it does not say everything is up to date" || bad "only refused" "$OUT"
+
+# ------------------------------------------------ a module the catalog has, not named (0.3.20)
+# install of another kernel package of the line does not bring the
+# modules: the ones the catalog has a fitting version of keep the old
+# advice, the ones it has none of are named with the kabi
+xds kernel/ksetj-2.0.pkg KSETJ 2.0 ksetjunix
+xcat "$XS/repoJ" $KB35 "$(xk kset-j 2.0 kernel k46.2.0 $NEWPIN kernel/ksetj-2.0.pkg)" \
+    "$(xmods 2.0 k46.2.0 $NEWPIN 'a b'; xmods 1.0 k46.1.0 $PIN 'c d')" 4
+mkkconf "$XS/confJ" "file://$XS/repoJ"
+sed -i -e "s|^cachedir=.*|cachedir=$XR/var/apkg/cache|" -e "s|^admin=.*|admin=$XR/var/apkg/admin|" "$XS/confJ"
+xreset
+xa -c "$XS/confJ" update >/dev/null 2>&1
+kreset
+run 5 "install another kernel of the line over four old modules: refused" xa -c "$XS/confJ" install kset-j
+echo "$OUT" | grep -Eqx "apkg: the catalog has no kabi k46.2.0 version of: (mc md|md mc)" && \
+echo "$OUT" | grep -Eqx "apkg: upgrade when the repository has them, or remove them: apkg remove (mc md|md mc)" \
+    && ok "... the modules with no fitting version are named with the kabi" || bad "no-fit advice" "$OUT"
+echo "$OUT" | grep -Eqx "apkg: upgrade them in the same call when the catalog has a version that fits \('apkg upgrade' with no names takes every newer package\), or 'apkg remove' them: (ma mb|mb ma)" \
+    && ok "... the ones it has a fitting version of keep the advice to name them" || bad "fit advice" "$OUT"
+[ ! -s "$SHIMLOG" ] && [ ! -s "$KLOG" ] && ok "... and nothing ran" || bad "install refusal ran" "$(cat "$SHIMLOG" "$KLOG")"
+
+# ------------------------------------------------ remove: several names, one transaction (0.3.20)
+xreset
+run 0 "remove three modules in one call" xa -c "$XS/confA" remove ma mb mc
+[ "$(grep -c '^pkgrm' "$SHIMLOG")" = 3 ] && [ "$(grep -c . "$KLOG")" = 2 ] && \
+sed -n 1p "$KLOG" | grep -q " build$" && sed -n 2p "$KLOG" | grep -q " commit$" \
+    && ok "... three pkgrm, then ONE kbootset build + commit" || bad "multi remove calls" "$(cat "$SHIMLOG" "$KLOG")"
+echo "$OUT" | grep -q "kernel space: 3 packages in this transaction" && \
+[ "$(echo "$OUT" | grep -c '^removed MOD[ABC]$')" = 3 ] && \
+[ "$(echo "$OUT" | grep -c '^apkg: generation 7 committed')" = 1 ] \
+    && ok "... it says three packages, removes each, and one generation" || bad "multi remove output" "$OUT"
+[ ! -f "$XR/var/apkg/kpkg/ma" ] && [ ! -f "$XR/var/apkg/kpkg/mb" ] && [ ! -f "$XR/var/apkg/kpkg/mc" ] && \
+[ -f "$XR/var/apkg/kpkg/md" ] && [ ! -f "$XR/var/apkg/txn" ] \
+    && ok "... the three records are gone, md stays, the journal is cleared" \
+    || bad "multi remove records" "$(ls "$XR/var/apkg/kpkg" "$XR/var/apkg")"
+xreset
+run 1 "remove with one name not installed: refused" xa -c "$XS/confA" remove ma nosuch mb
+echo "$OUT" | grep -qx "apkg: nosuch (pkginst nosuch) is not installed" && \
+echo "$OUT" | grep -qx "apkg: nothing was removed" && [ ! -s "$SHIMLOG" ] && [ ! -s "$KLOG" ] && \
+[ ! -s "$KCHK" ] && [ -f "$XR/var/apkg/kpkg/ma" ] && [ -f "$XR/var/apkg/kpkg/mb" ] && [ ! -f "$XR/var/apkg/txn" ] \
+    && ok "... it names the name, says nothing was removed, and nothing ran" \
+    || bad "refused name" "$OUT $(cat "$SHIMLOG" "$KLOG")"
+echo "APKG_ESSENTIAL=yes" >> "$XR/var/sadm/pkg/MODB/pkginfo"
+run 5 "remove with an essential package among the names: refused" xa -c "$XS/confA" remove ma mb mc
+echo "$OUT" | grep -q "mb (pkginst MODB) is essential" && echo "$OUT" | grep -qx "apkg: nothing was removed" && \
+[ ! -s "$SHIMLOG" ] && [ ! -s "$KLOG" ] && [ -f "$XR/var/apkg/kpkg/ma" ] \
+    && ok "... nothing is removed, the others neither" || bad "essential among names" "$OUT"
+run 1 "every refused name is named, before anything" xa -c "$XS/confA" remove nosuch mb
+echo "$OUT" | grep -q "nosuch (pkginst nosuch) is not installed" && echo "$OUT" | grep -q "mb (pkginst MODB) is essential" \
+    && ok "... both refusals are said (the first one's exit code)" || bad "two refusals" "$OUT"
+xreset
+echo "build=4" > "$WORK/kc.mode"
+echo "kbootset: gate 3 refused: the root-class set has no module for the root disk's controller zorro:0202:54 (card 0)" > "$WORK/kc.line"
+run 7 "remove the root controller's module with two others: the compose check refuses" \
+    xa -c "$XS/confA" remove ma mb mc
+echo "$OUT" | grep -qx "kbootset: gate 3 refused: the root-class set has no module for the root disk's controller zorro:0202:54 (card 0)" && \
+echo "$OUT" | grep -q "the compose check refused this set (kbootset build, status 4): nothing was removed" && \
+[ ! -s "$SHIMLOG" ] && [ ! -s "$KLOG" ] && [ -f "$XR/var/apkg/kpkg/ma" ] && [ -f "$XR/var/apkg/kpkg/mc" ] && \
+[ ! -f "$XR/var/apkg/txn" ] \
+    && ok "... kbootset's line, 'nothing was removed', no pkgrm, records kept" \
+    || bad "root module removal" "$OUT $(cat "$SHIMLOG" "$KLOG")"
+grep -c . "$WORK/kc.records" | grep -qx 3 && ! grep -qx "ma\|mb\|mc" "$WORK/kc.records" \
+    && ok "... the check composed the set without all three" || bad "shadow records" "$(cat "$WORK/kc.records")"
+xreset
+run 0 "remove --purge with two names" xa -c "$XS/confA" remove --purge ma mb
+[ "$(grep -c '^pkgrm' "$SHIMLOG")" = 2 ] && [ "$(grep -c . "$KLOG")" = 2 ] && \
+echo "$OUT" | grep -qx "removed MODA" && echo "$OUT" | grep -qx "removed MODB" && \
+! echo "$OUT" | grep -q "^purged" && [ ! -f "$XR/var/apkg/kpkg/ma" ] \
+    && ok "... one transaction; kernel space has no config files to purge" || bad "purge two" "$OUT"
+
+# ------------------------------------------------ the compose check's warnings reach the user (0.3.20)
+# kbootset build --check at status 0 may say more than its outcome line
+# (C2-4 §22: a root record that names another card): every such line is
+# shown whole, before anything is removed or installed; the outcome line
+# is not
+xreset
+echo yes > "$WORK/kc.has"
+echo "kbootset: warning: before the outcome, the root record names card 1" > "$WORK/kc.pre"
+LONG="kbootset: warning: the root record \"zorro:0202:54 c0d6s0\" names card 0, but the mounted root c8d0s0 is on card 1 (mobo:a3000-wd): $(printf 'x%.0s' $(seq 1 1400)) end"
+printf '%s\n' "$LONG" > "$WORK/kc.warn"
+run 0 "remove with a kbootset that warns at status 0" xa -c "$XS/confA" remove md
+echo "$OUT" | grep -qxF "$LONG" && \
+echo "$OUT" | grep -qx "kbootset: warning: before the outcome, the root record names card 1" \
+    && ok "... both warning lines are shown, the long one whole ($(printf '%s' "$LONG" | wc -c) bytes)" \
+    || bad "warnings not shown" "$OUT"
+! echo "$OUT" | grep -q "would commit" \
+    && ok "... the outcome line is not" || bad "outcome shown" "$OUT"
+w=$(echo "$OUT" | grep -n "end$" | cut -d: -f1); r=$(echo "$OUT" | grep -n "^removed MODD" | cut -d: -f1)
+[ -n "$w" ] && [ -n "$r" ] && [ "$w" -lt "$r" ] \
+    && ok "... before the package is removed" || bad "warning order" "$OUT"
+OUT=$(xa -v -c "$XS/confA" remove mc 2>&1)
+[ "$(echo "$OUT" | grep -c "before the outcome")" = 1 ] \
+    && ok "... with -v it is passed through once, not twice" || bad "-v warning twice" "$OUT"
+xreset
+xa -c "$XS/confM" update >/dev/null 2>&1
+kreset
+echo "kbootset: warning: the default generation is on trial" > "$WORK/kc.warn"
+run 0 "upgrade with a kbootset that warns at status 0 (plain build)" xa -c "$XS/confM" upgrade ma
+w=$(echo "$OUT" | grep -n "^kbootset: warning: the default generation is on trial$" | cut -d: -f1)
+c=$(echo "$OUT" | grep -n "^apkg: generation 7 committed" | cut -d: -f1)
+[ -n "$w" ] && [ -n "$c" ] && [ "$w" -lt "$c" ] && ! echo "$OUT" | grep -q "generation 8 built" \
+    && ok "... the warning is shown before the commit, the outcome line is not" || bad "upgrade warning" "$OUT"
+kreset
 
 # ------------------------------------------------ exit-code sanity extras
 run 1 "unknown verb fails with exit 1" "$APKG" frobnicate
