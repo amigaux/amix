@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-06 — the 2026-12-06 1.1 package update (1afcf6e7, fed4d2c1)
+
+Lock of the 2026-12-06 1.1 package update: kbootset 1.1.0.261206-49 and amix-base 1.0-42 (catalog e5f07c17, on the 2026-12-01 tree 67435a06). carried-1.1 keeps kbootset -48 and amix-base 1.0-41.
+
 ## 2026-12-01 — notes for the amix-base 1.0-41 package update (ce2ae0cf)
 
 release/README.md describes the 2026-12-01 update: amix-base 1.0-41 on the 1.1.4 tree, its lock and served catalog md5 67435a06.
