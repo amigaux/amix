@@ -1862,6 +1862,12 @@ static void kb_line(const char *line, char *last, unsigned lastcap)
     fflush(stdout);
     if (strncmp(line, "kbootset: ", 10) != 0)
         return;
+    /* the warnings that follow the outcome line at status 0 (C2-4 §21:
+     * §22's root record, §23's card numbers) are shown, never taken as
+     * the line apkg repeats */
+    if (strncmp(line + 10, "warning: ", 9) == 0 ||
+        strncmp(line + 10, "card numbers change: ", 21) == 0)
+        return;
     n = (unsigned)strlen(line + 10);
     while (n > 0 && (line[10 + n - 1] == '\n' || line[10 + n - 1] == '\r'))
         n--;
@@ -1872,7 +1878,7 @@ static void kb_line(const char *line, char *last, unsigned lastcap)
 }
 
 /* run one kbootset call; its stdout is passed through line by line and
- * the last "kbootset: " line kept in last[].  Returns the exit status
+ * the last "kbootset: " line that is not a warning kept in last[].  Returns the exit status
  * (0..255), or -1 when it could not run or died on a signal. */
 static int kb_run(char **argv, char *last, unsigned lastcap)
 {

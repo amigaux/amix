@@ -2574,7 +2574,8 @@ esac
 case "\$cmd" in
 build)  echo "kbootset: generation 7 built in /stand/gen/7" ;;
 commit) echo "kbootset: step 1 journal" >&2
-        echo "kbootset: generation 7 committed; power-cycle to boot it" ;;
+        echo "kbootset: generation 7 committed; power-cycle to boot it"
+        [ -f $WORK/kb.warn ] && cat $WORK/kb.warn ;;
 *)      exit 2 ;;
 esac
 exit 0
@@ -2594,7 +2595,7 @@ REC=$ROOT/var/apkg/kpkg
 TXN=$ROOT/var/apkg/txn
 kreset() { : > "${SHIMLOG:?}"; : > "${KLOG:?}"; : > "${KCHK:?}"; : > "${KSTAT:?}"
     rm -f "${WORK:?}/kb.mode" "${WORK:?}/kshim.die" "${WORK:?}/kc.mode" "${WORK:?}/kc.has" \
-        "${WORK:?}/kc.line" "${WORK:?}/kc.pre" "${WORK:?}/kc.warn"; }
+        "${WORK:?}/kc.line" "${WORK:?}/kc.pre" "${WORK:?}/kc.warn" "${WORK:?}/kb.warn"; }
 kreset
 
 # --- the parser ---
@@ -4567,6 +4568,22 @@ w=$(echo "$OUT" | grep -n "^kbootset: warning: the default generation is on tria
 c=$(echo "$OUT" | grep -n "^apkg: generation 7 committed" | cut -d: -f1)
 [ -n "$w" ] && [ -n "$c" ] && [ "$w" -lt "$c" ] && ! echo "$OUT" | grep -q "generation 8 built" \
     && ok "... the warning is shown before the commit, the outcome line is not" || bad "upgrade warning" "$OUT"
+kreset
+
+# ------------------------------------------------ the commit's warnings are not its outcome (C2-4 §21, §23)
+# kbootset -52 prints card-numbers lines (and §22's root-record warning)
+# AFTER the commit's outcome line: they are shown, and apkg still repeats
+# the outcome, not the last line
+xreset
+CARD="kbootset: card numbers change: /etc/vfstab /home /dev/dsk/ced0s4: mobo:a3000-wd unit 6 now, nothing with this generation; mobo:a3000-wd unit 6 is /dev/dsk/c6d0s4 then (a4091 leaves: zorro:0202:54 no longer driven)"
+{ echo "$CARD"; echo "kbootset: warning: the root record names card 1"; } > "$WORK/kb.warn"
+cp "$WORK/kb.warn" "$WORK/kc.warn"
+run 0 "remove with a kbootset that prints card-numbers lines at build check and commit" xa -c "$XS/confA" remove md
+echo "$OUT" | grep -qx "apkg: generation 7 committed; power-cycle to boot it" && \
+! echo "$OUT" | grep -q "^apkg: card numbers\|^apkg: warning" \
+    && ok "... apkg repeats the commit's outcome line, not the warning after it" || bad "outcome after warnings" "$OUT"
+[ "$(echo "$OUT" | grep -cxF "$CARD")" = 2 ] \
+    && ok "... the card-numbers line is shown whole, from the check and from the commit" || bad "card line" "$OUT"
 kreset
 
 # ------------------------------------------------ exit-code sanity extras
