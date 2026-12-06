@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-06 — dist: the media step passes MEDIA_TEST (c84138ec)
+
+make dist's media step passes MEDIA_TEST into its container when it is set, so `make dist media MEDIA_TEST=<label>` makes test media; unset, the step runs as before.
+
 ## 2026-12-06 — host pkgtools built for another directory are rebuilt; gcc14-pin's refusal (5000158c, 85540bc0)
 
 Host pkgtools built for another directory (the build container's /src, or another checkout) are built again where they are, with one line saying why: run-selftests, amix-env.sh and make dist's own copy in out/build/pkgtools-host (common/pkgtools-host.sh, test-pkgtoolshost). run-selftests keeps its temporary files in one directory removed on exit; the makedepend wrapper no longer leaves its file behind. gcc14-pin.sh: a refused host GCC 14 tree names the build container and toolchain/extract-g14.sh; layout.sh says the shared tree holds one line's pin.
