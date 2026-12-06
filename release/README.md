@@ -170,6 +170,27 @@ whose `carried-1.1` names amix-base 1.0-40. Its lock:
   1.1.4 tree. Its `previous` line is the digest of 1.1.4's catalog, and it has
   no lines for the media.
 
+## A package update: 2026-12-06
+
+Packages added to the 1.1 repository, with no release number and no tag. The
+update is built the same way, at amix 52bcb02e, on the published tree as served
+after the 2026-12-01 update (catalog md5 `67435a06a6900860af5042f90bd60287`).
+It adds kbootset 1.1.0.261206-49, whose boot-time namelist reads only what it
+is made from, and amix-base 1.0-42, whose `devnodes` lists only the driver
+modules' nodes at boot while the package database is unchanged: 2 new files.
+kbootset 1.1.0.261130-48 and amix-base 1.0-41 move to the older block, and the
+191 published files are kept byte for byte. In emulation, on 1.1.4 systems with
+64 MB, the time from the loader to the login prompt drops from 87 s to 35 s on
+a 68030 kernel and from 82 s to about 60 s on a 68040/68060 kernel. The lock is
+written at amix 1afcf6e7, whose `carried-1.1` names kbootset 1.1.0.261130-48
+and amix-base 1.0-41. Its lock:
+
+- `amix-1.1-2026-12-06-published.lock` (sha256 `1e79305b61b0919472278359f784ce393c1a4feb5d71f4b472c656127332c121`):
+  the record of what `http://pkg.amigaux.org/1.1` holds with this update
+  (catalog md5 `e5f07c17c9640b94a27158c8960353b8`), the build on the published
+  2026-12-01 tree. Its `previous` line is the digest of the 2026-12-01 catalog,
+  and it has no lines for the media.
+
 ## The format
 
 Text, one item per line, fields separated by single spaces. The first line
