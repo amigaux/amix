@@ -118,6 +118,8 @@ once APKG 0.3.15 is in, by `apkg upgrade apkg` or in the next upgrade;
 `make lock LOCK=<file>` writes nothing; it refuses a build in `out/` whose
 lock differs from `<file>`, and prints each line that differs (`-` in the lock
 of record, `+` in this build).
+Test media (`MEDIA_TEST`, whose `out/media/MEDIA.txt` starts `# TEST MEDIA`)
+are never locked: `make lock` refuses them, with or without `LOCK`.
 
 ## A package update: 2026-11-29
 

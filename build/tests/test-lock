@@ -156,6 +156,35 @@ try:
     got = open(os.path.join(d, "lock")).read().splitlines()
     check("a file beside the packages: its line, with its size and sha256",
           rc == 0 and "beside kspace amix-cdboot 4 %s" % sha("boot") in got, e)
+    # test media are never locked; release media and no media are as before
+    rel_txt = "# amix 1.1.4 media\n# tools: xorriso\n"
+    d = os.path.join(tmp, "out-relmedia")
+    shutil.copytree(out, d)
+    write(os.path.join(d, "media/MEDIA.txt"), rel_txt)
+    rc, o, e = run(top, d)
+    got = open(os.path.join(d, "lock")).read().splitlines() if rc == 0 else []
+    check("release media: locked, MEDIA.txt a media line like any file",
+          rc == 0 and "media MEDIA.txt %d %s" % (len(rel_txt), sha(rel_txt)) in got, e)
+    d = os.path.join(tmp, "out-testmedia")
+    shutil.copytree(out, d)
+    os.remove(os.path.join(d, "lock"))
+    write(os.path.join(d, "media/MEDIA.txt"), "# TEST MEDIA (k303), not a release: the files are renamed\n" + rel_txt)
+    rc, o, e = run(top, d)
+    check("test media: refused by name, no lock written",
+          rc == 1 and "MEDIA.txt says TEST MEDIA (k303): test media are never locked as a release" in e
+          and not os.path.exists(os.path.join(d, "lock")), e)
+    rc, o, e = run(top, d, "--check", os.path.join(out, "lock"))
+    check("--check of test media: refused by name",
+          rc == 1 and "says TEST MEDIA (k303)" in e and "is not the lock" not in e, e)
+    write(os.path.join(d, "media/MEDIA.txt"), rel_txt + "# TEST MEDIA (k303)\n")
+    rc, o, e = run(top, d)
+    check("only a first line of TEST MEDIA refuses", rc == 0, e)
+    d = os.path.join(tmp, "out-nomedia")
+    shutil.copytree(out, d)
+    shutil.rmtree(os.path.join(d, "media"))
+    rc, o, e = run(top, d)
+    got = open(os.path.join(d, "lock")).read().splitlines() if rc == 0 else []
+    check("no media: locked, no media lines", rc == 0 and got and not any(l.startswith("media ") for l in got), e)
     # a lock with nothing behind it is refused
     nothing = os.path.join(tmp, "out-nothing")
     os.makedirs(os.path.join(nothing, "build"))

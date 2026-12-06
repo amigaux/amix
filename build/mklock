@@ -13,7 +13,8 @@ has one lock. It is written to OUT/lock. With --check, the lock of OUT is
 compared with LOCK instead, and every differing line is printed: a rebuild
 that differs from the lock of record is refused. A build with no output, or a
 step's output directory that holds nothing, is refused either way: a lock of
-it would pass with nothing looked at.
+it would pass with nothing looked at. So is a build of test media (an
+OUT/media/MEDIA.txt whose first line starts "# TEST MEDIA").
 
 Exit status: 0 written or equal, 1 refused, 2 usage.
 """
@@ -254,6 +255,16 @@ def lock(top, out):
         built += len(lines)
         sections.append(sorted(lines))
     media = os.path.join(out, "media")
+    # test media (media/build.sh's MEDIA_TEST) are never a release's
+    try:
+        with open(os.path.join(media, "MEDIA.txt"), errors="replace") as fp:
+            first = fp.readline()
+    except FileNotFoundError:
+        first = ""
+    if first.startswith("# TEST MEDIA"):
+        label = re.match(r"# TEST MEDIA \(([^)]*)\)", first)
+        raise LockError("%s/MEDIA.txt says TEST MEDIA%s: test media are never locked as a release"
+                        % (media, " (%s)" % label.group(1) if label else ""))
     if os.path.isdir(media):
         sections.append(["media %s %d %s" % (rel, os.path.getsize(os.path.join(media, rel)),
                                              sha256(os.path.join(media, rel)))
