@@ -1,3 +1,7 @@
+## 2026-12-06 — apkg 0.3.22: /etc/vfstab in the compose check's shadow (1b1c70b5)
+
+The compose check's shadow carries /etc/vfstab, so kbootset's card numbers lines are shown before a transaction removes or adds anything, not only at its build and commit.
+
 ## 2026-12-06 — apkg 0.3.21: the outcome line after a kbootset call (7e60d16a)
 
 After a kbootset call apkg repeats its outcome line ("generation N committed; power-cycle to boot it"), never a warning printed after it (kbootset -52's "card numbers change:" lines, C2-4 v38 §21/§23; the root-record warning, §22), which are shown as they come.
