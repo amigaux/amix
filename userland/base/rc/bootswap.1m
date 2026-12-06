@@ -47,6 +47,44 @@ below: by default, to the end of the slice.
 .I a file
 is added whole.
 .PP
+A slice is added only when it is on the root disk, the disk of the root
+file system as the running kernel names it at this boot
+.RB ( "/etc/devnm /" ,
+which finds the node of the root's device number), or when its line has
+.B otherdisk
+among its mount options, the last field
+.RB ( \-
+becomes
+.BR otherdisk ),
+for swap meant on another disk.
+When a controller's driver is added or removed, the card numbers in the
+disk names can change, and a name in
+.B /etc/vfstab
+can come to name no disk, or another one, whose slice swapping would
+overwrite.
+Such a slice is left, and the console and
+.B /var/adm/rc.log
+say so:
+.PP
+.nf
+.ft CW
+swap: /dev/dsk/c6d0s2: not added: not on the root disk, c8d0 (were cards
+renumbered? a slice meant for swap on another disk has otherdisk in its
+vfstab options)
+.ft R
+.fi
+.PP
+Correct the name in
+.B /etc/vfstab
+.RB ( "kbootset cards"
+lists the cards as this boot numbers them).
+A line marked
+.B otherdisk
+is used as it stands: check it after changing controllers.
+When
+.B /etc/devnm
+names no root disk, no slice without the mark is added.
+.PP
 At shutdown the files are removed first, then every area after the first.
 .PP
 Each area added, and each one the kernel refused, is said on the console

@@ -63,6 +63,15 @@ case "$1" in
 *) exit 1 ;;
 esac
 EOF
+# devnm /: the root's node, "<name> /", the name from $T/root (default
+# dsk/c6d0s1, as the stock devnm prints it, under /dev)
+cat > "$T/bin/devnm" <<EOF
+#!/bin/sh
+[ "\$1" = / ] || exit 1
+if [ -f $T/root ]; then r=\`cat $T/root\`; else r=dsk/c6d0s1; fi
+[ -n "\$r" ] && echo "\$r /"
+exit 0
+EOF
 # adb -k <namelist> <kmem>: "<sym>/D" lines in, "<sym>:  <value>" out, the
 # values from $T/adb.<sym>
 cat > "$T/bin/adb" <<EOF
@@ -82,9 +91,13 @@ cat > "$T/bin/sed" <<EOF
 #!/bin/sh
 for a; do l=\$a; done
 [ -f "\$l" ] && exec $REALSED "\$@"
-cat > $T/sed.in
-[ -n "\`tail -c 1 $T/sed.in\`" ] && { $REALSED '\$d' $T/sed.in > $T/sed.cut; mv "${T:?}/sed.cut" "${T:?}/sed.in"; }
-exec $REALSED "\$@" $T/sed.in
+# each call its own input file: two seds in one pipeline run at once
+i=$T/sed.in.\$\$
+cat > "\$i"
+[ -n "\`tail -c 1 "\$i"\`" ] && { $REALSED '\$d' "\$i" > "\$i.cut"; mv "\$i.cut" "\$i"; }
+$REALSED "\$@" "\$i"; s=\$?
+rm -f "\$i"
+exit \$s
 EOF
 # uname -a: the kernel's build id names its CPU; $T/uname, else a 68030's
 cat > "$T/bin/uname" <<EOF
@@ -100,7 +113,7 @@ run() { # run start|stop: the step, its output; the calls in calls
 	: > "$T/calls"
 	: > "$T/rc.log"
 	env RC_SUBR="$here/rc.subr" RC_LOG="$T/rc.log" RC_CONF="$T/rc.conf" RC_RUN="$T" \
-	    SWAP="$T/bin/swap" RDB="$T/bin/rdb" SWAP_ADB="${ADB:-$T/bin/adb}" SWAP_UNIX="$T/unix" SWAP_KMEM=/dev/null \
+	    SWAP="$T/bin/swap" RDB="$T/bin/rdb" DEVNM="$T/bin/devnm" SWAP_ADB="${ADB:-$T/bin/adb}" SWAP_UNIX="$T/unix" SWAP_KMEM=/dev/null \
 	    SWAP_VFSTAB="$T/vfstab" SWAP_FILES="$T/SWAPFILE $T/SRCSWAP" PATH="$T/bin:$PATH" \
 	    $SH "$here/swap" "$@" 2>&1
 }
@@ -183,11 +196,50 @@ run start > /dev/null
 same "two slices: each its own length" "-a /dev/dsk/c6d0s2 0 102400
 -a /dev/dsk/c6d0s3 0 40000" "$(cat "$T/calls")"
 
-# a disk the RDB tool cannot read: left, and said
-printf '/dev/dsk/c5d0s2\t-\t-\tswap\t-\tno\t-\n' | vfstab
+# a disk the RDB tool cannot read, marked as meant: left, and said
+printf '/dev/dsk/c5d0s2\t-\t-\tswap\t-\tno\totherdisk\n' | vfstab
 run start > /dev/null
 same "no RDB: nothing" "" "$(cat "$T/calls")"
 expect "no RDB: logged" "swap: /dev/dsk/c5d0s2: no length in the RDB of c5d0; left" "$(cat "$T/rc.log")"
+
+# a swap slice not on the root disk (the running kernel's name for it): a
+# name a card renumbering left behind is not added, whether it opens no
+# disk or another one, and said on the console and in rc.log
+printf '/dev/dsk/c5d0s2\t-\t-\tswap\t-\tno\t-\n' | vfstab
+o=$(run start)
+same "stale name, no disk: nothing" "" "$(cat "$T/calls")"
+expect "stale name, no disk: said" "swap: /dev/dsk/c5d0s2: not added: not on the root disk, c6d0 (were cards renumbered?" "$o"
+expect "stale name, no disk: logged" "swap: /dev/dsk/c5d0s2: not added: not on the root disk, c6d0" "$(cat "$T/rc.log")"
+# the root now c8d0 (the cards renumbered): vfstab's c6d0s2 opens another
+# disk, which is left alone; vfstab's root line is not consulted
+echo dsk/c8d0s1 > "$T/root"
+printf '%s\n' "$STOCK" | vfstab
+: | areas
+o=$(run start)
+same "stale name, another disk: nothing" "" "$(cat "$T/calls")"
+expect "stale name, another disk: said" "swap: /dev/dsk/c6d0s2: not added: not on the root disk, c8d0" "$o"
+# marked otherdisk (one option of several): added
+printf '/dev/dsk/c6d0s2\t-\t-\tswap\t-\tno\tro,otherdisk\n' | vfstab
+o=$(run start)
+same "otherdisk: added" "-a /dev/dsk/c6d0s2 0 102400" "$(cat "$T/calls")"
+refuse "otherdisk: no refusal" "not added" "$o"
+# a word like it is not the mark
+printf '/dev/dsk/c6d0s2\t-\t-\tswap\t-\tno\totherdisks\n' | vfstab
+: | areas
+run start > /dev/null
+same "otherdisks: not the mark" "" "$(cat "$T/calls")"
+# the root disk not known (devnm names nothing): no slice without the mark
+: > "$T/root"
+printf '%s\n' "$STOCK" | vfstab
+o=$(run start)
+same "root unknown: nothing" "" "$(cat "$T/calls")"
+expect "root unknown: said" "swap: /dev/dsk/c6d0s2: not added: the root disk is not known" "$o"
+# a file needs no mark, wherever it is
+dd if=/dev/zero of="$T/more" bs=512 count=32 2> /dev/null
+printf '%s/more\t-\t-\tswap\t-\tno\t-\n' "$T" | vfstab
+run start > /dev/null
+same "root unknown, a file: added" "-a $T/more 0 32" "$(cat "$T/calls")"
+rm -f "${T:?}/root" "${T:?}/more"
 
 # swap files: the stock two when present, and a vfstab file line; the
 # slices first, so that the partition has the kernel's memory first
@@ -335,6 +387,7 @@ run start > /dev/null
 same "larger after a refusal: skipped" "-a /dev/dsk/c6d0s2 20480 77824
 -a /dev/dsk/c6d0s2 20480 40960" "$(cat "$T/calls")"
 # the tries are bounded: 8 at most (an 8 GiB slice, nothing taken)
+echo dsk/c7d0s1 > "$T/root"
 printf '/dev/dsk/c7d0s2\t-\t-\tswap\t-\tno\t-\n' | vfstab
 echo "swap_add=all" > "$T/rc.conf"
 echo "/dev/dsk/c7d0s2 0 20476" | areas
@@ -453,6 +506,7 @@ same "file refused: halves" "-a $T/SWAPFILE 0 65536
 -a $T/SWAPFILE 0 32768" "$(cat "$T/calls")"
 expect "file refused: said" "swap: $T/SWAPFILE: 16 of 32 MiB added" "$o"
 rm -f "${T:?}/max" "${T:?}/SWAPFILE"
+rm -f "${T:?}/root"
 printf '%s\n' "$STOCK" | vfstab
 # a 48 that ends where all does (a 40 MiB slice) is not tried again
 printf '/dev/dsk/c6d0s3\t-\t-\tswap\t-\tno\t-\n' | vfstab

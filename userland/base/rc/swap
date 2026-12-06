@@ -23,6 +23,11 @@
 # first. This folds the 030 installer's S89rootswap: its kernel swaps only
 # the first 20476 blocks of slice 2.
 #
+# A slice is added only when it is on the root disk, as devnm names it at
+# this boot, or when its line has otherdisk in its mount options: a name a
+# card renumbering moved to no disk, or to another one, is left, said and
+# logged.
+#
 # When the kernel refuses an area for want of memory (ENOMEM: its array must
 # fit in kernel memory), the step steps down: to the largest size below the
 # refused one among the rest of swap_add and the kernel's own limit (68040/
@@ -48,6 +53,7 @@
 RC_SUBR=${RC_SUBR:-/usr/lib/amix/rc.subr}
 SWAP=${SWAP:-/usr/sbin/swap}
 RDB=${RDB:-/usr/amiga/bin/rdb}
+DEVNM=${DEVNM:-/etc/devnm}
 UNAME=${UNAME:-uname}
 SWAP_VFSTAB=${SWAP_VFSTAB:-/etc/vfstab}
 SWAP_FILES=${SWAP_FILES:-"/SWAPFILE /usr/src/SWAPFILE"}
@@ -203,6 +209,27 @@ file() {
 	fit $1 0 file `expr $6 / 512`:
 }
 
+# rootslice <path> <options>: is the slice on the root disk, or its vfstab
+# line marked otherdisk (in the mount options)? Else said and logged. The
+# root disk is the running kernel's name for it (rootdisk, from devnm), so
+# a vfstab name a card renumbering left pointing at another disk is caught
+rootslice() {
+	_k=`echo $1 | sed -n 's:^/dev/dsk/\(c[0-9a-f]*d[0-9]*\)s[0-9]*$:\1:p'`
+	[ -n "$_k" ] && [ "$_k" = "$rootdisk" ] && return 0
+	case ",$2," in
+	*,otherdisk,*) return 0 ;;
+	esac
+	if [ -z "$rootdisk" ]
+	then
+		_s="$1: not added: the root disk is not known ($DEVNM / named none)"
+	else
+		_s="$1: not added: not on the root disk, $rootdisk (were cards renumbered? a slice meant for swap on another disk has otherdisk in its vfstab options)"
+	fi
+	echo "swap: $_s"
+	rc_log swap "$_s"
+	return 1
+}
+
 # slice <path>: from block 0, or past the kernel's boot area, to the first
 # size of swap_add, then down as the kernel takes
 slice() {
@@ -288,12 +315,17 @@ start)
 	fi
 	# the slices first, then the files: the partition is added while the
 	# kernel's memory is free
+	# the root disk as the running kernel names it: devnm finds the node
+	# of /'s device number, so the name follows the cards as they are now
+	rootdisk=`"$DEVNM" / 2>/dev/null | sed -n 's:^[^ ]*dsk/\(c[0-9a-f]*d[0-9]*\)s[0-9]* .*:\1:p'`
 	files=
-	for p in `awk '$4 == "swap" && $1 !~ /^#/ { print $1 }' "$SWAP_VFSTAB" 2>/dev/null`
+	for l in `awk '$4 == "swap" && $1 !~ /^#/ { print $1 "|" $7 }' "$SWAP_VFSTAB" 2>/dev/null`
 	do
+		p=`expr "$l" : '\([^|]*\)|'`
+		o=`expr "$l" : '[^|]*|\(.*\)'`
 		case $p in
 		/dev/dsk/*)
-			slice $p
+			rootslice $p "$o" && slice $p
 			;;
 		*)
 			if [ -f $p ]
