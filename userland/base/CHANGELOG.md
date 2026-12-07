@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-07 — syslog 1.0-3 on 1.1: the pid file checked by ps (fa227b1c)
+
+init.d/syslogd takes /etc/syslog.pid as the daemon's only when `ps -p` names that pid syslogd. The file outlives the boot: on the first boot after the 1.1.4 update to the published tree, another process held its pid when the script checked, and syslogd was not started (k30 and k46). Stop also sent that process TERM. A file naming anything else is now removed and said in rc.log; start then starts the daemon, stop signals nothing. The same package as next's 1.0-3 (md5 f06271d7; SOURCE_EPOCH pinned to its build).
+
 ## 2026-12-06 — amix-base 1.0-44: boot swap only on the root disk (c8b27682, 160ca41c, 76b2c251)
 
 The boot swap step adds a swap slice only when it is on the root disk as `/etc/devnm /` names it at that boot, or when its /etc/vfstab line has `otherdisk` in its mount options. After a controller's driver or board is added or removed, the card numbers in disk names can move. A vfstab swap name that then opens no disk, or another disk, is left alone, with one console line and one rc.log line naming it and the reason; before, its slice was added as swap and overwritten. Swap files need no mark. bootswap(1M) says how to mark and correct a line. SOURCE_EPOCH is pinned to the build of record (md5 134535cf143af4dbc7c1a2f234ea4268). The update from the 2026-12-06 tree passes on k30 and k46 with the conffiles and vfstab untouched. Tests: test-swap's mock sed no longer races.

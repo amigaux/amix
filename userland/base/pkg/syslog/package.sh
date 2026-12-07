@@ -3,6 +3,7 @@ NAME=syslog
 PKG=syslog
 VERSION=1.0
 PKGREV=3
+SOURCE_EPOCH=1796289617   # -3's first build (2026-12-03 09:20:17 UTC), the same bytes on both lines
 SUMMARY="System log: the syslogd boot step and /etc/syslog.conf"
 DESC="init.d/syslogd on rc.subr (on unless rc.conf says syslogd=no; /etc/syslog.pid trusted only when ps names that pid syslogd), the stock syslog.conf as a conffile, /var/log and /dev/conslog; the daemon is the system's /usr/sbin/syslogd"
 CATEGORY=system
