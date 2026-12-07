@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-07 — dropbear 2026.94-8: a session with no pty runs without one (963e2fd6, fa4ca2f7, f8c2de05, f0d84ea3)
+
+When no pty can be had, the session runs without one: the client reports the failed pty request and the shell or command works, where it used to fail with "shell request failed" and close. The pty failure paths close the master; the copy SVR4's grantpt returned after a failed exec of pt_chmod now exits; a pt_chmod failure is logged by name. dropbear(8) gains DIAGNOSTICS: the /var/log/security lines, the 32-pty limit, `ssh -T`, and the devnodes repair. The stop command in BOOT SCRIPT is run with sh; a sharing client (ControlMaster) keeps the old server's session until `ssh -O exit`. Package 8cbe195e.
+
 ## 2026-12-04 — README: building one package in the build container
 
 A newcomer section, "Building one package, the easy way": from a fresh clone to one .pkg in the build container (`make tools`, `make recipes/<name>`), where it lands, how to stage it for pkg-smoke, and how to start a new package from a template. The old section is now "Building a package on your own host". Followed literally in a fresh clone: grep-2.5.1a-10.pkg came out equal to the published one, and a copied gzip recipe built after the SRCDIR and prototype edits the text names.

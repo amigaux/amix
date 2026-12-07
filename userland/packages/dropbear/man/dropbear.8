@@ -295,7 +295,7 @@ The run's shell and
 are recorded in
 .BR /etc/dropbear/keygen.pid ,
 so
-.B "/etc/init.d/dropbear stop"
+.B "sh /etc/init.d/dropbear stop"
 ends them, and the server, at any stage.
 A key is written under a new name and renamed when it is complete, so a
 run stopped part-way, by
@@ -447,6 +447,10 @@ server that is already running keeps the old one until it is restarted
 then
 .BR start )
 or the system is rebooted.
+A client that shares one connection among its sessions (OpenSSH's
+.BR ControlMaster )
+keeps reaching the old server's session until that connection closes
+.RB ( "ssh \-O exit" ).
 A session also gets
 .B TERM
 when it has a terminal, and:
@@ -466,6 +470,52 @@ The command the client asked for, under a forced command.
 .BR rc.conf (4),
 .BR rc.subr (1M),
 .BR inetd (1M)
+.SH DIAGNOSTICS
+The system has 32 ptys.
+When the server cannot give a session one, the client reports that the
+pty request failed, and the shell or command runs without a pty, as with
+.BR "ssh \-T" :
+no job control and no line editing.
+OpenSSH's client goes on only when it asked for the pty itself: with
+.B "ssh \-t"
+it closes the session instead.
+The server logs the cause, with the facility
+.BR auth ,
+in
+.BR /var/log/security ,
+on the line before
+.RB \(lq "No pty: the session runs without one" \(rq:
+.TP
+.B "pty_allocate: /dev/ptmx: No such device"
+All 32 ptys are in use;
+.BR who (1)
+lists the sessions that hold them.
+.TP
+.B "pty_allocate: /dev/ptmx: No such file or directory"
+.B /dev/ptmx
+is missing.
+.TP
+.B "grantpt: /usr/lib/pt_chmod: No such file or directory"
+followed by
+.BR "grantpt: /usr/lib/pt_chmod failed" :
+.B /usr/lib/pt_chmod
+is missing.
+.TP
+.B "grantpt: /usr/lib/pt_chmod failed"
+alone:
+.B pt_chmod
+could not set the pty up, which means the
+.B /dev/pts
+nodes are missing.
+.PP
+A missing
+.B /dev/ptmx
+or
+.BI /dev/pts/ N
+is made again from its package record by
+.BR "sh /etc/init.d/devnodes start" ,
+as root; see
+.BR devnodes (1M).
 .SH NOTES
 SFTP is not served: a modern OpenSSH
 .B scp

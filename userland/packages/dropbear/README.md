@@ -257,6 +257,7 @@ otherwise.
 | `05-svr4-pty-child.patch` | Upstream pushes `ptem`, `ldterm` and `ttcompat` in the connection process, which is a session leader with no controlling tty. On SVR4, pushing `ldterm` there makes the pty that process's controlling tty, so the session's child, after its own `setsid()`, could never get it: `/dev/tty` failed with `ENXIO`, so there was no job control and ^C didn't reach the foreground job. The child now pushes the modules after `setsid()`, as SVR4's `telnetd` does. The master has no line discipline, so `tcgetattr` on it fails: the pty request's window size and the client's terminal modes are kept and set on the slave by the child once the modules are pushed. Before, every session had `ldterm`'s defaults, where `intr` is DEL, the key a modern terminal's Backspace sends. |
 | `06-curve25519-mulsw.patch` | Dropbear's curve25519 and ed25519 code (TweetNaCl) keeps a field element as sixteen 64-bit limbs and multiplies them as 64×64 products. `-m68020-60` never emits the 64-bit `MULU.L`/`MULS.L` the 68060 lacks, so GCC makes each product a call to libgcc's `__muldi3` (four `MULU.W` and two `MULS.L` plus the call): 256 calls per field multiply. The multiply and square now carry each operand into sixteen signed 16-bit limbs and sum `MULS.W` products in 64 bits by add/addx, and the reduction by 38 is shifts and adds. The same values mod p, the same output bytes, constant time. |
 | `07-poly1305-muluw.patch` | libtomcrypt's Poly1305 makes 25 32×32→64 products per 16-byte block, the same `__muldi3` calls. They are now 16×16→32 `MULU.W` products of the operands' halves: with the limbs under 2^27 and r and 5r under 2^29, only the low halves' sum needs 64 bits. The same tags, constant time. |
+| `08-pty-fallback.patch` | When no pty can be had, the shell or command runs without one, as with OpenSSH's sshd, instead of failing the shell request and closing the connection. `pty_allocate` closes the master on every failure path (a failed `grantpt` or `unlockpt` left it open, holding a pty for the connection's life) and no longer copies a NULL `ptsname`. SVR4's `grantpt` forks and execs `/usr/lib/pt_chmod`; when the exec fails, its child returns from `grantpt` as a second server process on the same connection, and now logs why and exits at once. When `pt_chmod` runs and fails, `grantpt` leaves `errno` as it was, so that failure is logged by name. |
 
 ### 68LC060 and 68030: the 64-bit arithmetic
 
@@ -319,7 +320,28 @@ covers the big-endian and 32-bit word paths.
   binary, and this system has no re-exec (upstream's is Linux-only), so after
   an upgrade a server that is already running keeps the old list until
   `sh /etc/init.d/dropbear stop` and `start`, or a reboot; the package has no
-  install script to do it.
+  install script to do it. A client that shares one connection among its
+  sessions (OpenSSH's `ControlMaster`) keeps reaching the old server's
+  session until that connection closes (`ssh -O exit box`).
+- **A login with no pty.** The system has 32 ptys. When the server cannot
+  give a session one, the client says "PTY allocation request failed" and
+  the shell or command runs without one (no job control, no line editing),
+  as with `ssh -T`. OpenSSH's client goes on only when it asked for the pty
+  itself: with `ssh -t` it closes the session instead. Until 2026.94-7 the
+  shell request failed too and the connection closed. `/var/log/security`
+  (facility `auth`) names the cause before "No pty: the session runs
+  without one":
+  - `pty_allocate: /dev/ptmx: No such device`: all 32 ptys are in use
+    (`who` lists the sessions holding them);
+  - `pty_allocate: /dev/ptmx: No such file or directory`: `/dev/ptmx` is
+    gone;
+  - `grantpt: /usr/lib/pt_chmod: No such file or directory`, then
+    `grantpt: /usr/lib/pt_chmod failed`: `/usr/lib/pt_chmod` is gone;
+  - `grantpt: /usr/lib/pt_chmod failed` alone: `pt_chmod` could not set
+    the pty up, which means the `/dev/pts` nodes are gone.
+
+  amix-base's `devnodes` makes a missing `/dev/ptmx` or `/dev/pts/N` again
+  from its package record: as root, `sh /etc/init.d/devnodes start`.
 - **Root logins** are allowed by password and by key, as on the console; an
   empty password is refused. `dropbear_flags=-w` refuses root, `-g` allows root
   by key only. The server does not read `/etc/default/login` (`CONSOLE=`).

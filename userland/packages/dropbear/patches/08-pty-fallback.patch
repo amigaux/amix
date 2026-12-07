@@ -1,0 +1,97 @@
+When the server cannot allocate a pty, the session's shell or command
+runs without one, as OpenSSH's sshd does: the client still reports that
+the pty request failed, and the user gets a working session instead of
+"shell request failed" and a closed connection.  pty_allocate closes the
+master on every failure path (before, a failed grantpt or unlockpt left
+it open, holding one of the system's ptys for the connection's life) and
+no longer copies a NULL ptsname.  SVR4's grantpt forks and execs
+/usr/lib/pt_chmod; when the exec fails its child returns from grantpt,
+so a second server process went on with the same connection: that copy
+now logs why the exec failed and exits at once.  When pt_chmod runs and
+fails, grantpt leaves errno as it was, so that failure is logged by name
+instead of with a stale error.
+
+diff -ru a/src/sshpty.c b/src/sshpty.c
+--- a/src/sshpty.c	2026-12-07 12:21:13.102808878 +0200
++++ b/src/sshpty.c	2026-12-07 12:53:40.987069094 +0200
+@@ -100,6 +100,7 @@
+ 	 */
+ 	int ptm;
+ 	char *pts;
++	pid_t self;
+ 
+ 	ptm = open("/dev/ptmx", O_RDWR | O_NOCTTY);
+ 	if (ptm < 0) {
+@@ -107,32 +108,52 @@
+ 				"pty_allocate: /dev/ptmx: %.100s", strerror(errno));
+ 		return 0;
+ 	}
++	/* SVR4's grantpt forks and execs /usr/lib/pt_chmod; when the exec
++	 * fails, the forked copy returns here as a second server process on
++	 * the same connection: it must end at once.  When pt_chmod runs and
++	 * fails, grantpt leaves errno as it was. */
++	self = getpid();
++	errno = 0;
+ 	if (grantpt(ptm) < 0) {
+-		dropbear_log(LOG_WARNING,
+-				"grantpt: %.100s", strerror(errno));
++		if (getpid() != self) {
++			dropbear_log(LOG_WARNING,
++					"grantpt: /usr/lib/pt_chmod: %.100s", strerror(errno));
++			_exit(1);
++		}
++		if (errno != 0) {
++			dropbear_log(LOG_WARNING,
++					"grantpt: %.100s", strerror(errno));
++		} else {
++			dropbear_log(LOG_WARNING,
++					"grantpt: /usr/lib/pt_chmod failed");
++		}
++		close(ptm);
+ 		return 0;
+ 	}
+ 	if (unlockpt(ptm) < 0) {
+ 		dropbear_log(LOG_WARNING,
+ 				"unlockpt: %.100s", strerror(errno));
++		close(ptm);
+ 		return 0;
+ 	}
+ 	pts = ptsname(ptm);
+ 	if (pts == NULL) {
+ 		dropbear_log(LOG_WARNING,
+ 				"Slave pty side name could not be obtained.");
++		close(ptm);
++		return 0;
+ 	}
+ 	strlcpy(namebuf, pts, namebuflen);
+-	*ptyfd = ptm;
+ 
+ 	/* Open the slave side. */
+ 	*ttyfd = open(namebuf, O_RDWR | O_NOCTTY);
+ 	if (*ttyfd < 0) {
+ 		dropbear_log(LOG_ERR,
+ 			"error opening pts %.100s: %.100s", namebuf, strerror(errno));
+-		close(*ptyfd);
++		close(ptm);
+ 		return 0;
+ 	}
++	*ptyfd = ptm;
+ 	/* the streams modules are pushed by the child (pty_make_controlling_tty) */
+ 	return 1;
+ #else /* USE_DEV_PTMX */
+diff -ru a/src/svr-chansession.c b/src/svr-chansession.c
+--- a/src/svr-chansession.c	2026-12-07 12:21:13.107352412 +0200
++++ b/src/svr-chansession.c	2026-12-07 12:21:24.350222409 +0200
+@@ -637,6 +637,12 @@
+ 		dropbear_exit("Multiple pty requests");
+ 	}
+ 	if (pty_allocate(&chansess->master, &chansess->slave, namebuf, 64) == 0) {
++		/* the shell or command then runs without a pty, as OpenSSH's
++		 * sshd does; the client is told the pty request failed */
++		dropbear_log(LOG_WARNING, "No pty: the session runs without one");
++		m_free(chansess->term);
++		chansess->master = -1;
++		chansess->slave = -1;
+ 		TRACE(("leave sessionpty: failed to allocate pty"))
+ 		return DROPBEAR_FAILURE;
+ 	}
