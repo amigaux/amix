@@ -1,3 +1,7 @@
+## 2026-12-08 — apkg 0.3.24: an unreadable download is reported as unreadable (9e6f6a20)
+
+A catalog or package that cannot be read after download is reported as unreadable, with the reason, instead of as an md5/sha256 mismatch with a hash that was never computed.
+
 ## 2026-12-06 — apkg 0.3.23: a card numbers line once per transaction (53ee1201)
 
 A kbootset card numbers line is shown once per transaction. The build and commit at its end hold back a line equal, byte for byte, to one the compose check showed; a line that differs or is new is shown, and -v shows them all. kbootset's lines are read whole, however long.
