@@ -193,6 +193,25 @@ and amix-base 1.0-41. Its lock:
   2026-12-01 tree. Its `previous` line is the digest of the 2026-12-01 catalog,
   and it has no lines for the media.
 
+## A package update: 2026-12-07
+
+Packages added to the 1.1 repository, with no release number and no tag. The
+update is built the same way, at amix 8eefdb4d, on the published tree as served
+after the 2026-12-06 update (catalog md5 `e5f07c17c9640b94a27158c8960353b8`).
+It adds amix-base 1.0-44, whose boot swap step adds a swap slice only on the
+root disk. Before, when a disk controller was added or removed and the disks
+were renumbered, the step could add the swap slice `/etc/vfstab` names on
+another disk, and swapping overwrote that disk's data. 1 new file. amix-base
+1.0-42 moves to the older block, and the 193 published files are kept byte for
+byte. The lock is written at amix 9f8ae3c1, whose `carried-1.1` names amix-base
+1.0-42. Its lock:
+
+- `amix-1.1-2026-12-07-published.lock` (sha256 `f0c9e34e102c6c375ef436f9785970c151f5897f2d6e664a70eb9523270f9511`):
+  the record of what `http://pkg.amigaux.org/1.1` holds with this update
+  (catalog md5 `03af5936291dd274329905af702cf15b`), the build on the published
+  2026-12-06 tree. Its `previous` line is the digest of the 2026-12-06 catalog,
+  and it has no lines for the media.
+
 ## The format
 
 Text, one item per line, fields separated by single spaces. The first line

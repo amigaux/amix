@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-07 — lock of the 2026-12-07 package update (9f8ae3c1, fcc525ad, 4cbaf37b, 44bc6cbf)
+
+Lock of the 2026-12-07 1.1 package update: amix-base 1.0-44, whose boot swap step adds a slice only on the root disk; served catalog md5 03af5936, on the 2026-12-06 tree e5f07c17. carried-1.1 keeps amix-base 1.0-42. release/README.md describes the update.
+
 ## 2026-12-06 — notes for the 2026-12-06 package update (c530db95)
 
 release/README.md describes the 2026-12-06 update: kbootset 1.1.0.261206-49 and amix-base 1.0-42, its lock and served catalog md5 e5f07c17.
