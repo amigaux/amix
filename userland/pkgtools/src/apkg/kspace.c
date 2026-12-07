@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <ctype.h>
 #include <fcntl.h>
 #include <time.h>
@@ -55,6 +56,7 @@ int sha256_file(const char *path, char hexout[65])
     unsigned n;
     int i;
 
+    hexout[0] = '\0';
     fp = fopen(path, "rb");
     if (fp == NULL)
         return -1;
@@ -62,7 +64,9 @@ int sha256_file(const char *path, char hexout[65])
     while ((n = (unsigned)fread(buf, 1, sizeof(buf), fp)) > 0)
         ax_sha256_update(&s, buf, (ax_u32)n);
     if (ferror(fp)) {
+        n = (unsigned)errno;
         fclose(fp);
+        errno = (int)n;
         return -1;
     }
     fclose(fp);

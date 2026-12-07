@@ -25,6 +25,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <errno.h>
 
 #include "md5.h"
 
@@ -260,7 +261,8 @@ void MD5Transform(uint32 buf[4], uint32 const in[16])
 
 /*
  * md5_file: apkg helper.  Hashes a whole file; writes 32 lowercase
- * hex chars + NUL into hexout.  Returns 0 ok, -1 on read error.
+ * hex chars + NUL into hexout.  Returns 0 ok, -1 on read error, with
+ * hexout empty and errno that of the failed open or read.
  */
 int md5_file(const char *path, char hexout[33])
 {
@@ -272,6 +274,7 @@ int md5_file(const char *path, char hexout[33])
     unsigned n;
     int i;
 
+    hexout[0] = '\0';
     fp = fopen(path, "rb");
     if (fp == NULL)
         return -1;
@@ -283,7 +286,9 @@ int md5_file(const char *path, char hexout[33])
         MD5Update(&ctx, buf, n);
     }
     if (ferror(fp)) {
+        n = (unsigned)errno;
         fclose(fp);
+        errno = (int)n;
         return -1;
     }
     fclose(fp);

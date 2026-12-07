@@ -388,6 +388,9 @@ cmp -s "$CACHE/foo-1.0.pkg" "$P/foo-1.0.pkg" \
     && ok "downloaded file matches repo bytes" \
     || bad "downloaded foo differs from repo copy"
 run 3 "download with corrupted md5 fails with exit 3" "$APKG" download corrupt
+echo "$OUT" | grep -Eq "md5 mismatch \(got [0-9a-f]{32}, catalog f{32}\)" \
+    && ok "a mismatch names the hash it got" \
+    || bad "mismatch message wrong" "$OUT"
 [ ! -f "$CACHE/corrupt-1.0.pkg" ] \
     && ok "corrupt download was removed from cache" \
     || bad "corrupt file left in cache"
@@ -1138,6 +1141,20 @@ if grep -q "pkgadd -n -S -a $ROOT/var/apkg/admin -d $CACHE/zpkg-1.0.pkg ZPKG" "$
     ok "file:// .Z verified in place, decompressed to cache"
 else
     bad "file:// .Z handling wrong" "$(cat $SHIMLOG)"
+fi
+# a package that cannot be read is said to be unreadable, with the
+# reason, never a hash mismatch with an unset hash (0.3.24)
+if [ "$(id -u)" -ne 0 ]; then
+    chmod 000 "$WORK/repo/pkgs/foo-1.0.pkg"
+    run 3 "file:// unreadable package fails with exit 3" \
+        "$APKG" -c "$WORK/conf-file" install foo
+    chmod 644 "$WORK/repo/pkgs/foo-1.0.pkg"
+    if echo "$OUT" | grep -q "foo-1.0.pkg: cannot read it (Permission denied)" &&
+       ! echo "$OUT" | grep -q "mismatch"; then
+        ok "an unreadable package is reported as unreadable"
+    else
+        bad "unreadable package message wrong" "$OUT"
+    fi
 fi
 # a pkgadd failure on the FILE arm propagates too (shared install loop)
 mkconf "$WORK/conf-file-fail" "file://$WORK/repo" "$WORK/bin/pkgadd-fail"

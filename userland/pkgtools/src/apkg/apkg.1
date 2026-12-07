@@ -1,6 +1,6 @@
 .\" apkg.1 - manual page for apkg, the Amix remote package client.
 .\" Copyright (c) 2026 Jussi Alanärä.  MIT license - see LICENSE.
-.TH APKG 1 "December 2026" "apkg 0.3.23" "Amix User Commands"
+.TH APKG 1 "December 2026" "apkg 0.3.24" "Amix User Commands"
 .SH NAME
 apkg \- remote package client for Amiga Unix (SVR4)
 .SH SYNOPSIS
@@ -1576,8 +1576,9 @@ nameserver, connect, inactivity timeout with the configured retries
 exhausted, HTTP error status).
 .TP
 .B 3
-Verification failure: md5, sha256 or size mismatch, bad catalog
-header, malformed catalog, a refused kernel-space entry, a datastream
+Verification failure: md5, sha256 or size mismatch, a downloaded
+catalog or package that cannot be read back (reported as such, with
+the reason, from apkg 0.3.24), bad catalog header, malformed catalog, a refused kernel-space entry, a datastream
 whose header contradicts the catalog, a kernel-space datastream that
 is not pure files, a malformed
 .BR APKG_FSTYPE .
