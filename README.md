@@ -10,10 +10,29 @@ Amix 1.1 is out: the install media are on
 packages at <http://pkg.amigaux.org/1.1>. Installing it:
 <https://amigaux.org/install/>.
 
+## Just want to build one package, or a program of your own?
+
+You need no cross compiler of your own, and you need not clone or build
+gcc14-cross-amix. `make tools` pulls the build container, which holds both
+cross toolchains and the Amix sysroot, and `make recipes/<name>` builds one
+package in it, in minutes:
+
+```sh
+git clone https://github.com/amigaux/amix.git && cd amix
+system/fetch-amix-system ../amix-system
+make tools SYSTEM=../amix-system
+make recipes/grep SYSTEM=../amix-system    # out/userland/pkgs/grep-2.5.1a-10.pkg
+```
+
+The full guide is
+[Building one package, the easy way](userland/packages/README.md#building-one-package-the-easy-way);
+its "A new package" part shows how to port your own software.
+
 ## Build it yourself
 
-`make dist` builds the whole release from this repository, in a container, the
-same bytes on any machine:
+`make dist` builds the whole release from this repository, every kernel,
+module, driver and package and the install media, in a container, the same
+bytes on any machine:
 
 ```sh
 git clone https://github.com/amigaux/amix.git && cd amix
@@ -33,10 +52,22 @@ every download is pinned, and what was fetched is kept.
 to check a build against a release; [docs/RELEASING.md](docs/RELEASING.md) how
 releases are made.
 
+## Which repository do I need?
+
+- To install and use Amix: <https://amigaux.org> and the media on
+  [amigaux/amix-media](https://github.com/amigaux/amix-media/releases).
+- To build or port software for Amix, one package or the whole release: this
+  repository.
+- To work on the compiler itself: [toolchain/README.md](toolchain/README.md)
+  and [amigaux/gcc14-cross-amix](https://github.com/amigaux/gcc14-cross-amix).
+  Building packages does not need it.
+- Facts about the platform (the hardware, the kernel, the system):
+  [amigaux/grimoire](https://github.com/amigaux/grimoire).
+
 ## Status
 
-Projects move in one at a time, each with its history kept. Until a directory
-holds its project, its README says what will live there.
+Every directory below holds its project, moved in with its history kept.
+Projects that other developers lead are pinned by commit (see Principles).
 
 ## Layout
 
