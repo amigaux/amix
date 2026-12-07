@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-07 — lock of the second 2026-12-07 package update (0881d456, 6ccff639)
+
+Lock of the second 2026-12-07 1.1 package update: dropbear 2026.94-8, which runs a session without a terminal when none can be allocated; served catalog md5 c7aa6602, on the 2026-12-07 tree 03af5936. carried-1.1 keeps dropbear 2026.94-7.
+
 ## 2026-12-07 — lock of the 2026-12-07 package update (9f8ae3c1, fcc525ad, 4cbaf37b, 44bc6cbf)
 
 Lock of the 2026-12-07 1.1 package update: amix-base 1.0-44, whose boot swap step adds a slice only on the root disk; served catalog md5 03af5936, on the 2026-12-06 tree e5f07c17. carried-1.1 keeps amix-base 1.0-42. release/README.md describes the update.
