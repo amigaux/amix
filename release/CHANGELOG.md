@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-07 — notes for the second 2026-12-07 package update (050f1037)
+
+release/README.md describes the second 2026-12-07 update: dropbear 2026.94-8, its lock and served catalog md5 c7aa6602.
+
 ## 2026-12-07 — lock of the second 2026-12-07 package update (0881d456, 6ccff639)
 
 Lock of the second 2026-12-07 1.1 package update: dropbear 2026.94-8, which runs a session without a terminal when none can be allocated; served catalog md5 c7aa6602, on the 2026-12-07 tree 03af5936. carried-1.1 keeps dropbear 2026.94-7.

@@ -212,6 +212,25 @@ byte. The lock is written at amix 9f8ae3c1, whose `carried-1.1` names amix-base
   2026-12-06 tree. Its `previous` line is the digest of the 2026-12-06 catalog,
   and it has no lines for the media.
 
+## A second package update: 2026-12-07
+
+Packages added to the 1.1 repository, with no release number and no tag. The
+update is built the same way, at amix 56bfcfab, on the published tree as served
+after the first 2026-12-07 update (catalog md5
+`03af5936291dd274329905af702cf15b`). It adds dropbear 2026.94-8: when no pty
+can be had, a session runs without one, where it used to fail with "shell
+request failed" and close. 1 new file. dropbear 2026.94-7 moves to the older
+block, and the 194 published files are kept byte for byte. The running server
+keeps the old binary until it is restarted (`sh /etc/init.d/dropbear stop`,
+then `start`) or the system is rebooted. The lock is written at amix 0881d456,
+whose `carried-1.1` names dropbear 2026.94-7. Its lock:
+
+- `amix-1.1-2026-12-07-2-published.lock` (sha256 `aa0bee7d48416390277a63a58248f65622abaa4f622ac385fa4abf9da150a27d`):
+  the record of what `http://pkg.amigaux.org/1.1` holds with this update
+  (catalog md5 `c7aa6602e2b630360e6d7b195c3032a0`), the build on the tree of
+  the first 2026-12-07 update. Its `previous` line is the digest of that tree's
+  catalog, and it has no lines for the media.
+
 ## The format
 
 Text, one item per line, fields separated by single spaces. The first line
