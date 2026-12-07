@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <signal.h>
 #include <unistd.h>
 
@@ -189,8 +190,12 @@ static int cmd_update(const struct conf *cf)
             warnx2("unparsable catalog.md5 from %s, ignoring it", cf->repo);
         } else if (md5_file(tmp, got) != 0 ||
                    strcmp(got, expect) != 0) {
-            warnx2("catalog md5 mismatch (got %s, expected %s)",
-                   got, expect);
+            if (got[0] == '\0')
+                warnx2("cannot read the fetched catalog %s.new (%s)",
+                       cf->catalog, strerror(errno));
+            else
+                warnx2("catalog md5 mismatch (got %s, expected %s)",
+                       got, expect);
             unlink(tmp);
             unlink(md5tmp);
             src_close(&src);

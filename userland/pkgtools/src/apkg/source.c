@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <ctype.h>
 #include <fcntl.h>
 #include <sys/types.h>
@@ -169,16 +170,22 @@ static int verify_file(const char *path, const struct pkgent *ent)
             return -1;
         }
         if (sha256_file(path, hex) != 0 || strcmp(hex, ent->sha256) != 0) {
-            warnx2("%s: sha256 mismatch (got %s, catalog %s)",
-                   path, hex, ent->sha256);
+            if (hex[0] == '\0')
+                warnx2("%s: cannot read it (%s)", path, strerror(errno));
+            else
+                warnx2("%s: sha256 mismatch (got %s, catalog %s)",
+                       path, hex, ent->sha256);
             return -1;
         }
         note("sha256 verified: %s", ent->filename);
         return 0;
     }
     if (md5_file(path, hex) != 0 || strcmp(hex, ent->md5) != 0) {
-        warnx2("%s: md5 mismatch (got %s, catalog %s)",
-               path, hex, ent->md5);
+        if (hex[0] == '\0')
+            warnx2("%s: cannot read it (%s)", path, strerror(errno));
+        else
+            warnx2("%s: md5 mismatch (got %s, catalog %s)",
+                   path, hex, ent->md5);
         return -1;
     }
     note("md5 verified: %s", ent->filename);
