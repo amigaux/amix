@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-07 — lock and notes of the third 2026-12-07 package update (ed189db3, 3bafc4cf, cf3043a0)
+
+Lock of the third 2026-12-07 1.1 package update: syslog 1.0-3, whose boot step starts the system log on every boot; served catalog md5 51ac79ce, on the second 2026-12-07 tree c7aa6602. carried-1.1 keeps syslog 1.0-2. release/README.md describes the update.
+
 ## 2026-12-07 — notes for the second 2026-12-07 package update (050f1037)
 
 release/README.md describes the second 2026-12-07 update: dropbear 2026.94-8, its lock and served catalog md5 c7aa6602.

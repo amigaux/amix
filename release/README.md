@@ -220,7 +220,7 @@ after the first 2026-12-07 update (catalog md5
 `03af5936291dd274329905af702cf15b`). It adds dropbear 2026.94-8: when no pty
 can be had, a session runs without one, where it used to fail with "shell
 request failed" and close. 1 new file. dropbear 2026.94-7 moves to the older
-block, and the 194 published files are kept byte for byte. The running server
+block, and the 192 published packages are kept byte for byte. The running server
 keeps the old binary until it is restarted (`sh /etc/init.d/dropbear stop`,
 then `start`) or the system is rebooted. The lock is written at amix 0881d456,
 whose `carried-1.1` names dropbear 2026.94-7. Its lock:
@@ -230,6 +230,25 @@ whose `carried-1.1` names dropbear 2026.94-7. Its lock:
   (catalog md5 `c7aa6602e2b630360e6d7b195c3032a0`), the build on the tree of
   the first 2026-12-07 update. Its `previous` line is the digest of that tree's
   catalog, and it has no lines for the media.
+
+## A third package update: 2026-12-07
+
+Packages added to the 1.1 repository, with no release number and no tag. The
+update is built the same way, at amix d499c97c, on the published tree as served
+after the second 2026-12-07 update (catalog md5
+`c7aa6602e2b630360e6d7b195c3032a0`). It adds syslog 1.0-3: the boot step takes
+`/etc/syslog.pid` as the daemon's only when `ps` names that pid syslogd. The
+file outlives the boot, and when a later boot gave its pid to another process,
+syslogd was not started and stop signalled that process; a file naming anything
+else is now removed and said in rc.log. 1 new file. syslog 1.0-2 moves to the
+older block, and the 193 published packages are kept byte for byte. The lock is
+written at amix ed189db3, whose `carried-1.1` names syslog 1.0-2. Its lock:
+
+- `amix-1.1-2026-12-07-3-published.lock` (sha256 `6066141972ea74796bf9ce8d14f12663971d9ec979b79cd0fe9ad028589c1fc6`):
+  the record of what `http://pkg.amigaux.org/1.1` holds with this update
+  (catalog md5 `51ac79ce0784ba1ebde5be72cefb049c`), the build on the tree of
+  the second 2026-12-07 update. Its `previous` line is the digest of that
+  tree's catalog, and it has no lines for the media.
 
 ## The format
 
