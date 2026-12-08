@@ -4820,6 +4820,11 @@ K=$(echo "$OUT" | grep -n "would run: .*ksetk-1.5f.pkg KSETK$" | cut -d: -f1)
 echo "$OUT" | grep -qx "upgrading amix-base 1.0-43 -> 1.0-46 (kset-k 1.5 needs 1.0-46 or newer)" \
     && [ -n "$B" ] && [ -n "$K" ] && [ "$B" -lt "$K" ] \
     && ok "  ... said, and in the plan before the kernel" || bad "-n floor plan" "$OUT"
+xa -c "$XS/confZ46" -n upgrade kset-k > "$XS/plan.out" 2>&1
+U=$(grep -n "^upgrading amix-base 1.0-43 -> 1.0-46 " "$XS/plan.out" | cut -d: -f1)
+B=$(grep -n "would run: .*amixbase-1.0-46.pkg AMXBASE$" "$XS/plan.out" | cut -d: -f1)
+[ -n "$U" ] && [ -n "$B" ] && [ "$U" -lt "$B" ] \
+    && ok "  ... into a file: the upgrading line before the would-run lines" || bad "file order" "$(cat "$XS/plan.out")"
 run 0 "upgrade kset-k" xa -c "$XS/confZ46" upgrade kset-k
 B=$(grep -n "AMXBASE$" "$SHIMLOG" | head -1 | cut -d: -f1); K=$(grep -n "KSETK$" "$SHIMLOG" | head -1 | cut -d: -f1)
 grep -q "^VERSION=1.0-46" "$XR/var/sadm/pkg/AMXBASE/pkginfo" && [ -n "$B" ] && [ -n "$K" ] && [ "$B" -lt "$K" ] \

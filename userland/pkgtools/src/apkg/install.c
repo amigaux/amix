@@ -219,6 +219,7 @@ static void print_argv(const char *pfx, char **argv)
 {
     int i;
 
+    fflush(stdout);         /* a plan line before it stays before it in a file */
     fprintf(stderr, "apkg: %s", pfx);
     for (i = 0; argv[i] != NULL; i++)
         fprintf(stderr, " %s", argv[i]);
