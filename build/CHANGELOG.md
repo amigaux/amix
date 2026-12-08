@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-08 — a hand-in store; the nightly keeps a green tree (90cd98cf, e4a1efe6)
+
+build/pkg/handin keeps the objects make dist does not build in a store outside the repository, by sha256 (put, get, check, key). With HANDIN_STORE set, the kspace step places the pins' hand-ins from it first; one the store lacks is a [MISSING] line naming the directory that hands it in. Without HANDIN_STORE nothing changes.
+
+nightly-dist keeps a GREEN line's release tree at NIGHTLY_TREE_<line>/<line>-<commit>, with a MANIFEST line and <line>-current; the three newest stay, and any with KEEP.
+
 ## 2026-12-06 — make lock refuses test media (07930b0a)
 
 A build whose out/media/MEDIA.txt starts "# TEST MEDIA" (MEDIA_TEST) is never locked, with or without LOCK; a build with release media or no media locks as before.
