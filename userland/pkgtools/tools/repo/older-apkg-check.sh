@@ -25,10 +25,23 @@
 # such a row in a tree whose own apkg row is older than 0.3.14 fails: no
 # apkg of the tree could install it.
 #
+# A #kpkg row an older apkg refuses for a mandatory key it predates
+# (!loader-min= from apkg 0.3.25, !deps= from 0.3.26, !apkg=<v>) is the
+# design of such a key: that apkg skips the row, upgrades itself first, and
+# the new apkg installs it.  It waits (named on a WAIT line) when the tree's
+# own apkg row knows every key of the row and the row is new since that
+# release: its bytes are not in the release's published lock
+# (release/amix-<tag>-published.lock; --published-lock for --apkg-bin).
+# A row of the release itself refused, a key the tree's apkg does not know,
+# an unknown key, or a tag without its lock fails.
+#
 #   --ref TAG        a release tag to take an apkg from (repeatable).
 #                    Default: every tag of TREE's release series (TREE's
 #                    last path component, 1.1: the tags 1.1, 1.1.1, ...).
 #   --apkg-bin PATH  a host apkg binary, checked as well (repeatable).
+#   --published-lock FILE  the published lock of the release the
+#                    --apkg-bin binaries come from; without it their
+#                    mandatory-key rows are not checked against one.
 #   --floor-base V   the module-floor-base; default: the one line in
 #                    --kbootset-conf FILE (default amix's
 #                    kernel/conf/kbootset.conf).  None: every refused
@@ -42,6 +55,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 TOP=$(cd "$HERE/../../../.." && pwd)
 refs=""
 bins=""
+publock=""
 base=""
 base_set=0
 kbconf=$TOP/kernel/conf/kbootset.conf
@@ -49,6 +63,7 @@ tree=""
 
 usage() {
 	echo "usage: older-apkg-check.sh [--ref TAG]... [--apkg-bin PATH]..." >&2
+	echo "       [--published-lock FILE]" >&2
 	echo "       [--floor-base V | --kbootset-conf FILE] TREE" >&2
 	exit 2
 }
@@ -57,6 +72,7 @@ while [ $# -gt 0 ]; do
 	case $1 in
 	--ref) [ $# -ge 2 ] || usage; refs="$refs $2"; shift 2 ;;
 	--apkg-bin) [ $# -ge 2 ] || usage; bins="$bins $2"; shift 2 ;;
+	--published-lock) [ $# -ge 2 ] || usage; publock=$2; shift 2 ;;
 	--floor-base) [ $# -ge 2 ] || usage; base=$2; base_set=1; shift 2 ;;
 	--kbootset-conf) [ $# -ge 2 ] || usage; kbconf=$2; shift 2 ;;
 	-*) usage ;;
@@ -125,6 +141,46 @@ floored=$(awk -F'|' '!/^#/ && NF >= 9 && $7 ~ />=/ { print $1 "|" $7 }' "$tree/c
 treeapkg=$(awk -F'|' '!/^#/ && $1 == "apkg" { print $2; exit }' "$tree/catalog")
 FLOOR_APKG=0.3.14
 
+# keywait LINE OLDVER LOCK: is the #kpkg LINE refused by apkg OLDVER for a
+# mandatory key it predates?  1: no such key (decided elsewhere).  0: yes,
+# and the row waits; 2: yes, and it fails.  Prints the reason for 0 and 2.
+keywait() {
+	need=""
+	keys=""
+	for t in $1; do
+		case $t in
+		'!'*=*)
+			k=${t%%=*}
+			case $k in
+			'!loader-min') v=0.3.25 ;;
+			'!deps') v=0.3.26 ;;
+			'!apkg') v=${t#*=} ;;
+			*) echo "$k is a key no apkg knows"; return 2 ;;
+			esac
+			keys="$keys $k="
+			if [ -z "$need" ] || [ "$(vgt "$v" "$need")" = 1 ]; then
+				need=$v
+			fi ;;
+		esac
+	done
+	[ -n "$need" ] && [ "$(vgt "$need" "$2")" = 1 ] || return 1
+	keys=${keys# }
+	if [ -z "$treeapkg" ] || [ "$(vgt "$need" "$treeapkg")" = 1 ]; then
+		echo "$keys needs apkg $need; the tree's apkg is ${treeapkg:-missing}"
+		return 2
+	fi
+	if [ -n "$3" ]; then
+		[ -f "$3" ] || { echo "no published lock $3 to tell a new row from one of that release"; return 2; }
+		sha=$(printf '%s\n' "$1" | tr ' ' '\n' | sed -n 's/^sha256=//p')
+		if [ -n "$sha" ] && awk -v h="$sha" '$1 == "pkg" && $NF == h { f = 1 } END { exit !f }' "$3"; then
+			echo "a package of that release (its bytes are in $(basename "$3")) carries $keys"
+			return 2
+		fi
+	fi
+	echo "$keys needs apkg $need; new since that release, it installs once 'apkg upgrade apkg' has brought apkg $treeapkg"
+	return 0
+}
+
 rc=0
 if [ -n "$floored" ] && { [ -z "$treeapkg" ] || [ "$(vgt "$FLOOR_APKG" "$treeapkg")" = 1 ]; }; then
 	for f in $floored; do
@@ -134,8 +190,9 @@ if [ -n "$floored" ] && { [ -z "$treeapkg" ] || [ "$(vgt "$FLOOR_APKG" "$treeapk
 fi
 for b in $bins; do
 	case $b in
-	*"("*")") bin=${b%(*}; from=${b##*(}; from=${from%)} ;;
-	*) bin=$b; from=$b ;;
+	*"("*")") bin=${b%(*}; from=${b##*(}; from=${from%)}
+		lock=$TOP/release/amix-$from-published.lock ;;
+	*) bin=$b; from=$b; lock=$publock ;;
 	esac
 	[ -x "$bin" ] || { echo "older-apkg-check: $bin is not executable" >&2; exit 2; }
 	ver=$("$bin" version 2>/dev/null)
@@ -158,6 +215,7 @@ for b in $bins; do
 	esac
 	refused=$(APKG_ROOT=$root "$bin" -c "$root/apkg.conf" list 2>/dev/null |
 		awk '$3 == "[refused]" { print $1 }')
+	bare=${ver#apkg }
 	bad=0
 	wait=0
 	for name in $refused; do
@@ -173,12 +231,18 @@ for b in $bins; do
 		if [ "$above" = 1 ]; then
 			echo "WAIT $ver ($from): $name: $why (kbootset=$kb is above module-floor-base $base; it installs once the first upgrade has brought a newer apkg)"
 			wait=$((wait + 1))
-		else
-			echo "FAIL $ver ($from): $name is refused: $why"
-			bad=$((bad + 1))
+			continue
 		fi
+		kw=$(keywait "$line" "$bare" "$lock")
+		case $? in
+		0)	echo "WAIT $ver ($from): $name: $why ($kw)"
+			wait=$((wait + 1)) ;;
+		2)	echo "FAIL $ver ($from): $name is refused: $why ($kw)"
+			bad=$((bad + 1)) ;;
+		*)	echo "FAIL $ver ($from): $name is refused: $why"
+			bad=$((bad + 1)) ;;
+		esac
 	done
-	bare=${ver#apkg }
 	if [ -n "$floored" ] && [ "$(vgt "$FLOOR_APKG" "$bare")" = 1 ]; then
 		for f in $floored; do
 			echo "WAIT $ver ($from): ${f%%|*}: a dependency floor (${f#*|}); it installs once 'apkg upgrade apkg' has brought apkg $FLOOR_APKG or newer"

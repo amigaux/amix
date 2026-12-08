@@ -3736,7 +3736,7 @@ case $3 in
 update) s=s; [ "${F39_ROWS:-1}" = 1 ] && s=
     echo "catalog updated: ${F39_ROWS:-1} package$s, ${F39_K:-3} kernel-space" ;;
 list) for n in ${F39_REF:-}; do echo "$n 1.0 [refused] module x"; done; echo "toy 1.0 - system toy" ;;
-info) echo "Refused:     only a kernel entry may carry kbootset=" ;;
+info) echo "Refused:     ${F39_WHY:-only a kernel entry may carry kbootset=}" ;;
 esac
 EOS
 chmod +x "$S39/bin/apkg"
@@ -3777,6 +3777,48 @@ sed -i 's/^apkg|0.3.14|APKG|base\/APKG-0.3.14.pkg|/apkg|0.3.13|APKG|base\/APKG-0
 F39_ROWS=2 oac39 --floor-base 1.1.0.261114-45
 check "  ... the tree's apkg 0.3.13: FAIL, rc 1" \
     bash -c "test $? -eq 1 && grep -q '^FAIL toy: its dependency floor (apkg>=0.3.14) needs apkg 0.3.14 or newer; the tree.s apkg is 0.3.13' '$S39/out'"
+cp "$S39/cat.save" "$S39/tree/1.1/catalog"
+# a mandatory key an older apkg predates (!deps= from 0.3.26): the row waits
+# when the tree's apkg knows the key and the row is new since that release
+k39() {     # k39 <keys on kern-k46> <tree apkg version or "">: the tree
+    cp "$S39/cat.save" "$S39/tree/1.1/catalog"
+    sed -i "/^#kpkg kern-k46 /s/ size=/ $1 size=/" "$S39/tree/1.1/catalog"
+    [ -z "$2" ] || sed -i "/^toy|/a apkg|$2|APKG|base/APKG-$2.pkg|00000000000000000000000000000000|1|none|admin|apkg" "$S39/tree/1.1/catalog"
+}
+WHY39="unknown mandatory key !deps (this apkg is too old for it)"
+k39 '!deps=amix-base>=1.0-46' 0.3.26
+F39_ROWS=2 F39_REF=kern-k46 F39_WHY="$WHY39" oac39 --floor-base 1.1.0.261114-45
+check "a kernel row's !deps= new in the tree, the tree's apkg 0.3.26: WAIT, rc 0" \
+    bash -c "test $? -eq 0 && grep -q '^WAIT apkg 0.3.9 .*: kern-k46: $WHY39 (!deps= needs apkg 0.3.26; new since that release' '$S39/out' && grep -q ', 1 waiting$' '$S39/out'"
+printf 'pkg kspace kern.pkg 512 %s\n' "$SHA39" > "$S39/lock"
+F39_ROWS=2 F39_REF=kern-k46 F39_WHY="$WHY39" oac39 --floor-base 1.1.0.261114-45 --published-lock "$S39/lock"
+check "  ... the same bytes in the release's published lock (a package of that release): FAIL, rc 1" \
+    bash -c "test $? -eq 1 && grep -q '^FAIL apkg 0.3.9 .*: kern-k46 is refused: .*(a package of that release (its bytes are in lock)' '$S39/out'"
+printf 'pkg kspace other.pkg 512 %064d\n' 1 > "$S39/lock"
+F39_ROWS=2 F39_REF=kern-k46 F39_WHY="$WHY39" oac39 --floor-base 1.1.0.261114-45 --published-lock "$S39/lock"
+check "  ... a lock without them: WAIT, rc 0" bash -c "test $? -eq 0 && grep -q '^WAIT .*kern-k46' '$S39/out'"
+F39_ROWS=2 F39_REF=kern-k46 F39_WHY="$WHY39" oac39 --floor-base 1.1.0.261114-45 --published-lock "$S39/nosuch"
+check "  ... a named lock that is not there: FAIL, rc 1" bash -c "test $? -eq 1 && grep -q '^FAIL .*no published lock' '$S39/out'"
+k39 '!deps=amix-base>=1.0-46' 0.3.25
+F39_ROWS=2 F39_REF=kern-k46 F39_WHY="$WHY39" oac39 --floor-base 1.1.0.261114-45
+check "  ... the tree's apkg 0.3.25 does not know !deps=: FAIL, rc 1 (no apkg of the tree installs it)" \
+    bash -c "test $? -eq 1 && grep -q '^FAIL .*kern-k46 is refused: .*(!deps= needs apkg 0.3.26; the tree.s apkg is 0.3.25)' '$S39/out'"
+k39 '!deps=amix-base>=1.0-46' ""
+F39_REF=kern-k46 F39_WHY="$WHY39" oac39 --floor-base 1.1.0.261114-45
+check "  ... no apkg row (the old apkg cannot upgrade itself): FAIL, rc 1" \
+    bash -c "test $? -eq 1 && grep -q '^FAIL .*the tree.s apkg is missing' '$S39/out'"
+k39 '!frob=1' 0.3.26
+F39_ROWS=2 F39_REF=kern-k46 F39_WHY="unknown mandatory key !frob" oac39 --floor-base 1.1.0.261114-45
+check "an unknown mandatory key: FAIL, rc 1" bash -c "test $? -eq 1 && grep -q '^FAIL .*(!frob is a key no apkg knows)' '$S39/out'"
+k39 '!apkg=0.3.20' 0.3.26
+F39_ROWS=2 F39_REF=kern-k46 F39_WHY="it needs apkg 0.3.20" oac39 --floor-base 1.1.0.261114-45
+check "!apkg=0.3.20, the tree's apkg 0.3.26: WAIT, rc 0" bash -c "test $? -eq 0 && grep -q '^WAIT .*(!apkg= needs apkg 0.3.20' '$S39/out'"
+k39 '!apkg=0.3.30' 0.3.26
+F39_ROWS=2 F39_REF=kern-k46 F39_WHY="it needs apkg 0.3.30" oac39 --floor-base 1.1.0.261114-45
+check "  ... !apkg=0.3.30: FAIL, rc 1" bash -c "test $? -eq 1 && grep -q '^FAIL .*(!apkg= needs apkg 0.3.30; the tree.s apkg is 0.3.26)' '$S39/out'"
+k39 '!deps=amix-base>=1.0-46' 0.3.26
+F39_ROWS=2 F39_REF=toy F39_WHY="$WHY39" oac39 --floor-base 1.1.0.261114-45
+check "an ordinary row refused (no mandatory key to wait on): FAIL, rc 1" bash -c "test $? -eq 1 && grep -q '^FAIL apkg 0.3.9 .*: toy is refused' '$S39/out'"
 cp "$S39/cat.save" "$S39/tree/1.1/catalog"
 # the real thing: apkg 0.3.11 from the release tag 1.1.1, when the clone has it
 if git -C "$HERE" rev-parse -q --verify "refs/tags/1.1.1^{}" >/dev/null 2>&1; then
