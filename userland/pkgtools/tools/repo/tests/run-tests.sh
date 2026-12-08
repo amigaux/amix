@@ -2833,6 +2833,32 @@ python3 "$GEN" --kbootset-table none "$S33/h/stg" >/dev/null 2>&1
 check "module-floor-base: a kernel row keeps its kbootset= even at or below it" \
     bash -c "grep '^#kpkg kernel-kd060a ' '$S33/h/stg/catalog' | grep -q ' kbootset=$KBV '"
 
+# ---------------------------------------------------------------- T33l ---
+# A kernel row's loader keys (C2-2): from the sidecar's loader-min=, memcap=
+# and idmap=, !loader-min=<n> (mandatory) and loader-gain=<n> (plain), each
+# written only above --loader-base (default 4).
+echo "T33l: a kernel row's !loader-min= and loader-gain= from the sidecar"
+lrow() {   # lrow <name> <sidecar extra lines> [gen-catalog options]: the row's keys after pin=
+    kpkg33 "$S33/$1" "$2"
+    python3 "$GEN" ${3-} "$S33/$1/stg" >/dev/null 2>"$WORK/t33l-$1.err"
+    krow33 "$S33/$1" | sed -e 's/^.* pin=[^ ]*//' -e 's/ size=.*$//'
+}
+check "no memcap= or idmap=: the row as before" \
+    test "$(lrow l0 '')" = ""
+check "memcap= at 1 GiB with idmap=0x80000000: loader-gain=5 only (the floor, 4, is the base)" \
+    test "$(lrow l1 "$(printf 'memcap=0x20000000\nidmap=0x80000000')")" = " loader-gain=5"
+check "memcap= above 1 GiB: !loader-min=5, and no loader-gain= at the floor" \
+    test "$(lrow l2 "$(printf 'memcap=0x60000000\nidmap=0x80000000')")" = " !loader-min=5"
+check "--loader-base 3: memcap= alone gives !loader-min=4" \
+    test "$(lrow l3 'memcap=0x20000000' '--loader-base 3')" = " !loader-min=4"
+check "--loader-base 3 with idmap=0x80000000: !loader-min=4 loader-gain=5" \
+    test "$(lrow l4 "$(printf 'memcap=0x20000000\nidmap=0x80000000')" '--loader-base 3')" = " !loader-min=4 loader-gain=5"
+check "the keys follow kbootset=" \
+    test "$(lrow l5 "$(printf 'kbootset-min=%s\nmemcap=0x60000000' "$KBV")")" = " kbootset=$KBV !loader-min=5"
+lrow l6 'memcap=1G' >/dev/null
+check "an unusable memcap= refuses the package" \
+    bash -c "! grep -q '^#kpkg kernel-kd060a ' '$S33/l6/stg/catalog' && grep -q 'unusable memcap=' '$WORK/t33l-l6.err'"
+
 # ---------------------------------------------------------------- T34 ----
 # assemble-release.py: one release tree from make dist's userland and kspace
 # outputs, APKG/APKGENG and the stock datastreams its lock names; every
