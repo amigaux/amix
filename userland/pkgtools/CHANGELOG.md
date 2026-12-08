@@ -1,3 +1,9 @@
+## 2026-12-08 — apkg 0.3.26: kernel-space floors checked before anything is touched (523eb44c, f7fa4c0b, ce39cea8)
+
+- A kernel-space record that apkg did not write, under another file name, is refused before anything is fetched, with the step that retires it.
+- A kernel row's kabi-min= is a floor on its modules' kabi minor: a kernel upgrade that raises it brings the modules below it, or is refused before anything is laid. gen-catalog copies it from the kernel's sidecar.
+- A kernel-space row's !deps= names the packages it needs, with floors. An installed one below a floor is upgraded first, a floor the catalog cannot meet refuses the transaction, and the record keeps the floors, so removing that package or laying it below one is refused. gen-catalog takes it from the package's APKG_DEPS, else deps.conf.
+
 ## 2026-12-08 — APKGENG 1.12.11: a removal no longer parses every contents line (7936b928)
 
 - pkgrm copies the contents lines of other packages as they are. A removal took about 70 s on an emulated 68030 with a stock 1.1 contents file and 20–30 min on real hardware; it now takes about 2 s on the emulator (rows E2511k k30, E2511q k46), and the contents file is the same bytes.
