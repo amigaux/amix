@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-08 — lock and notes of the 2026-12-08 package update (3f522fbc, d44ab84d, 28a0ce85)
+
+Lock of the 2026-12-08 1.1 package update: dropbear 2026.94-9, with which users other than root can log in over ssh; served catalog md5 cbd81d45, on the third 2026-12-07 tree 51ac79ce. carried-1.1 keeps dropbear 2026.94-8. release/README.md describes the update.
+
 ## 2026-12-07 — lock and notes of the third 2026-12-07 package update (ed189db3, 3bafc4cf, cf3043a0)
 
 Lock of the third 2026-12-07 1.1 package update: syslog 1.0-3, whose boot step starts the system log on every boot; served catalog md5 51ac79ce, on the second 2026-12-07 tree c7aa6602. carried-1.1 keeps syslog 1.0-2. release/README.md describes the update.

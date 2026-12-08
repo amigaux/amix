@@ -250,6 +250,26 @@ written at amix ed189db3, whose `carried-1.1` names syslog 1.0-2. Its lock:
   the second 2026-12-07 update. Its `previous` line is the digest of that
   tree's catalog, and it has no lines for the media.
 
+## A package update: 2026-12-08
+
+Packages added to the 1.1 repository, with no release number and no tag. The
+update is built the same way, at amix 3f522fbc, on the published tree as served
+after the third 2026-12-07 update (catalog md5
+`51ac79ce0784ba1ebde5be72cefb049c`). It adds dropbear 2026.94-9: users other
+than root can log in over ssh (the session takes a user licence, as login
+does), a login gets its terminal also when the pty helper is slow to start,
+and an upgrade restarts a running server. Known: on a 68030 the first login
+after the server starts can end without output; the next one works. 1 new
+file. dropbear 2026.94-8 moves to the older block, and the 194 published
+packages are kept byte for byte. The lock is written at amix 3f522fbc, whose
+`carried-1.1` names dropbear 2026.94-8. Its lock:
+
+- `amix-1.1-2026-12-08-published.lock` (sha256 `e337ef72c0032c52dd39d03905754a9fab6535d39b5c8877891b10ab5bbde6d5`):
+  the record of what `http://pkg.amigaux.org/1.1` holds with this update
+  (catalog md5 `cbd81d454650343b22508c821add4e66`), the build on the tree of
+  the third 2026-12-07 update. Its `previous` line is the digest of that
+  tree's catalog, and it has no lines for the media.
+
 ## The format
 
 Text, one item per line, fields separated by single spaces. The first line
