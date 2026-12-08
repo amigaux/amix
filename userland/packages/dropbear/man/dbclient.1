@@ -250,3 +250,14 @@ and add its public half, which
 .B "dropbearkey \-y"
 prints, to the server's
 .BR authorized_keys .
+.PP
+The standard input may be
+.B /dev/null
+or another device that
+.BR select (3C)
+cannot wait on; it then reads as an empty one: from
+.BR /dev/zero ,
+too, the command gets end of file at once.
+Before 2026.94-11, such an input ended the client with
+.RB \(lq "Error in select" \(rq,
+before the command ran.

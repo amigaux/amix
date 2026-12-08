@@ -542,6 +542,27 @@ Before 2026.94-10, on a 68030 about one short command in four run on a pty
 (
 .BR "ssh \-t" )
 ended with its exit status and no output.
+.PP
+A user's login shell, the last field of
+.BR /etc/passwd
+(empty means
+.BR /bin/sh ),
+must be listed in
+.BR /etc/shells ,
+which the system ships as a link to
+.BR /etc/inet/shells ;
+otherwise every login of that user is refused with
+.RB \(lq "Permission denied" \(rq
+and
+.B /var/log/security
+says
+.RB \(lq "User '\fIname\fB' has invalid shell, rejected" \(rq.
+Without the file the server accepts only
+.B /bin/sh
+and
+.BR /bin/csh .
+Add a shell installed by hand as a line of its own in
+.BR /etc/inet/shells .
 .SH NOTES
 SFTP is not served: a modern OpenSSH
 .B scp

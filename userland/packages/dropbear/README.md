@@ -261,6 +261,7 @@ otherwise.
 | `09-user-licence.patch` | The session child takes the user licence the kernel counts login sessions against, as stock `login` does: as root, after `initgroups` and before `setuid`, `sysm68k(_m68k_LIMUSER, EUA_ADD_USER)` (`EUA_UUCP` for a `uucico` shell). Without it the kernel killed a user other than root at the first fork in a session with a pty ("Un-licensed user attempted to fork"). The child of a session without a pty first becomes the leader of its own session, as under OpenSSH's sshd, so the licence is its own and goes back when it exits. Errors as in `login`: at the limit a user other than root is refused with `login`'s message; `EINVAL` is ignored. |
 | `10-grantpt-sigchld.patch` | SVR4's `grantpt` forks `/usr/lib/pt_chmod` and waits for it with `waitpid`. The session's `SIGCHLD` handler is installed without `SA_RESTART`, so when `pt_chmod` was still running as the wait began, its exit interrupted the wait: `grantpt` failed with `EINTR` and the session had no pty ("grantpt: Interrupted system call"). `pt_chmod` is slow when it has to be read from the disk, as after the large reads of a package upgrade. `SIGCHLD` is now held while `grantpt` runs and is delivered after it returns. OpenSSH's `openpty` sets it to the default there instead, which would lose a session's exit in the meantime. |
 | `11-pty-close-flush.patch` | A pty session reads and writes one fd, the pty master. When the child had exited, upstream closed the channel's write side, and for that fd this is `close()`: the read side went with it, even when the flushing step just before had kept it open because output was waiting. When the child's exit interrupted `select` before the server had read the output, the session sent the exit status and none of the output: on a 68030 about one short command in four run on a pty (`ssh -t host command`) ended with no output. The write side of a fd that is also the read side now waits for the flushing step, which closes both once nothing more is to be read. |
+| `12-client-stdin-select.patch` | `select()` fails with `ENODEV` on a descriptor that is neither a file nor a STREAMS device, such as `/dev/null` or `/dev/zero`. `dbclient host cmd < /dev/null`, and `dbclient -B`, ended with "Error in select" before the command ran. When the channel is set up, such a stdin is replaced by an empty pipe, which reads as end of file at once (from `/dev/zero` too). stdout and stderr need nothing: the channel writes to them before it waits on them, and these devices take every write at once, so `> /dev/null` already worked. |
 
 ### 68LC060 and 68030: the 64-bit arithmetic
 
@@ -334,6 +335,15 @@ covers the big-endian and 32-bit word paths.
   its shell sets PATH from `/etc/profile`. The list is built into the
   binary; until 2026.94-9 a server that was already running kept the old
   list after an upgrade until it was restarted.
+- **A login shell must be listed in `/etc/shells`.** A user whose shell
+  (the last field of `/etc/passwd`; empty means `/bin/sh`) is not in the list
+  is refused whatever the password or key: the client says "Permission
+  denied", `/var/log/security` "User '…' has invalid shell, rejected". The
+  stock system ships the list (`/etc/shells`, a link to `/etc/inet/shells`:
+  `sh`, `ksh`, `csh` and `jsh` in `/bin`, `/usr/bin`, and `sh`, `jsh` in
+  `/sbin`). Without the file the server takes only `/bin/sh` and `/bin/csh`.
+  A shell built or installed by hand is added as a line of its own, as root:
+  `echo /usr/local/bin/bash >> /etc/inet/shells`.
 - **A login with no pty.** The system has 32 ptys. When the server cannot
   give a session one, the client says "PTY allocation request failed" and
   the shell or command runs without one (no job control, no line editing),
@@ -395,6 +405,28 @@ covers the big-endian and 32-bit word paths.
   `dropbearkey` instead.
 
 ## Acceptance
+
+**Emulator, 2026-12-08, 2026.94-11: PASS.** `dropbear-2026.94-11.pkg`,
+414208 bytes, md5 `e24bee3fcc8961c7428b920b501261f0`, sha256 `80f881ce…ee5c`
+(two rolls identical). The binary is 280586+3816+9500 bytes (text+data+bss).
+Kernel: the released kern30m -78 (68030), the 1.1.4 image after its first
+boot; `dbclient` to the box's own server, by password:
+
+- **Before, on 2026.94-7:** with stdin `/dev/null` or `/dev/zero`, and
+  `dbclient -B` with stdin `/dev/null`, the client ended with "Error in
+  select"; a pipe or a file as stdin, and `> /dev/null`, `2> /dev/null`,
+  worked.
+- **After `apkg upgrade` to 2026.94-11:** every case ran its command and
+  ended with rc 0: stdin `/dev/null`, `/dev/zero`, a pipe, a file;
+  `> /dev/null`, `2> /dev/null`, both with stdin `/dev/null`; `-B` (the
+  server's banner came back); `scp` with stdin `/dev/null`. No `dbclient`
+  process left.
+- **`tests/smoke.sh` with `tests/host.sh`:** box 25 ok, no FAIL; host 23 ok
+  and 1 FAIL: one of the three timed OpenSSH handshakes with
+  mlkem768x25519-sha256 and aes128-ctr hit the client's 120 s connect
+  timeout while the host ran 16 emulators (load 30); the other two took
+  about 6 s each. That path is the server's, which this version does not
+  change.
 
 **Emulator, 2026-12-08, 2026.94-10: PASS.** `dropbear-2026.94-10.pkg`,
 413184 bytes, md5 `790ec18ac2430fefcb45a8f9b1b94366`, sha256 `5345f520…d833`

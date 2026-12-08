@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-08 — dropbear 2026.94-11: dbclient with stdin from /dev/null (510ca240, 5ac1cf3f, 9e808f46, 65f367f9, 921da624, a8f885cb)
+
+dbclient runs its command with stdin /dev/null or /dev/zero (and -B) instead of ending with "Error in select": select and poll fail on those devices on Amix, so an empty pipe takes their place (patch 12, client only; 65f367f9 drops the output relay of 510ca240, which was not needed). The README and dropbear(8) say a login shell must be listed in /etc/shells. Row on k30: the three failing forms on 2026.94-7 pass on -11, scp with stdin /dev/null included.
+
 ## 2026-12-08 — dropbear 2026.94-10: a short command on a pty keeps its output (afecbb22, 36fbb416, d0569b3d)
 
 A short command run on a pty (ssh -t host command) no longer ends with its exit status and no output: the pty master is closed only after the child's last output is read (patch 11, one condition in check_close). About one such command in four lost its output on a 68030, in 2026.94-7 to -9 alike; row on k30: 3 of 20 lost on -9, 0 of 20 on -10. release/carried-1.1 keeps 2026.94-9.

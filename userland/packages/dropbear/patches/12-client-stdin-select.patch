@@ -1,0 +1,47 @@
+dbclient's standard input may be /dev/null.
+select() fails with ENODEV on a descriptor that is neither a file nor a
+STREAMS device, such as /dev/null or /dev/zero, and the session loop then
+ended with "Error in select" before the command ran: `dbclient host cmd
+< /dev/null`, and the netcat channel (-B) the same.  At channel set-up
+such a stdin is replaced by an empty pipe, which reads as end of file at
+once (from /dev/zero too).  stdout and stderr need nothing: the channel
+writes to them before it ever waits on them, and these devices take every
+write at once, so `> /dev/null` already worked.
+
+--- a/src/cli-chansession.c
++++ b/src/cli-chansession.c
+@@ -331,8 +331,34 @@
+ 	TRACE(("leave send_chansess_shell_req"))
+ }
+ 
++/* select() fails with ENODEV on a descriptor that is neither a file nor a
++ * STREAMS device, such as /dev/null or /dev/zero, and the session loop would
++ * end with "Error in select".  Such a stdin is replaced by an empty pipe,
++ * which reads as end of file at once.  stdout and stderr need nothing: the
++ * channel writes to them before it waits on them, and these devices take
++ * every write at once. */
++static void stdin_selectable(void) {
++	fd_set fds;
++	struct timeval tv;
++	int p[2];
++
++	DROPBEAR_FD_ZERO(&fds);
++	FD_SET(STDIN_FILENO, &fds);
++	tv.tv_sec = 0;
++	tv.tv_usec = 0;
++	if (select(STDIN_FILENO + 1, &fds, NULL, NULL, &tv) >= 0
++			|| errno != ENODEV || pipe(p) < 0) {
++		return;
++	}
++	close(p[1]);
++	dup2(p[0], STDIN_FILENO);
++	close(p[0]);
++}
++
+ /* Shared for normal client channel and netcat-alike */
+ static int cli_init_stdpipe_sess(struct Channel *channel) {
++	stdin_selectable();
++
+ 	channel->writefd = STDOUT_FILENO;
+ 	setnonblocking(STDOUT_FILENO);
+ 
