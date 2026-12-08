@@ -633,9 +633,21 @@ line is recorded and not acted on, the catalog block is reported
 .PP
 Before anything is fetched, a transaction is pre-flighted: a module
 must match the kernel of its line (in the transaction, or installed)
-in kabi family and major, its minor must not exceed the kernel's, and
+in kabi family and major, its minor must not exceed the kernel's, nor
+fall below the kernel row's
+.B kabi\-min=
+when it has one (apkg 0.3.26; the floor kbootset's gate 2 reads from the
+kernel's own sidecar), and
 the compiler pins must be equal; a static kernel takes no modules; a
-new kernel may not strand an installed module of its line.  Every
+new kernel may not strand an installed module of its line.  A kernel
+upgrade that raises the floor brings each installed module below it from
+the catalog, at or above the floor, in the same transaction; with no such
+version the upgrade is refused before anything is laid:
+.RS
+.nf
+apkg: mc: built for kabi k46.1.0, below the kernel kset-k's floor kabi-min k46.1.1: upgrade its package
+.fi
+.RE  Every
 installed module the transaction does not move is checked against the
 kernel its line will have, in every line, as kbootset's gate 2 checks
 the generation; each misfit is named with the reason, then one summary:

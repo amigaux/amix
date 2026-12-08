@@ -4707,6 +4707,63 @@ grep -qx "./etc/vfstab" "$WORK/kc.files" && cmp -s "$XR/etc/vfstab" "$WORK/kc.vf
 rm -f "$XR/etc/vfstab"
 kreset
 
+# ------------------------------------------------ a kernel's kabi-min= (0.3.26)
+# C2-2: the lowest module kabi minor a kernel takes, kbootset gate 2's
+# floor.  On the old era (kset-k 1.0 and ma..md 1.0 at k46.1.0): kset-k
+# 1.5 at k46.1.1 with kabi-min=k46.1.1.  A k46.1.0 module fits it by kabi
+# alone, so only the floor refuses one -- before anything is laid.
+xds kernel/ksetk-1.5f.pkg KSETK 1.5 ksetunix
+for m in a b c d; do xds kernel/m$m-1.5.pkg MOD$(echo $m | tr a-d A-D) 1.5 mod$m; done
+KFLOOR=$(xk kset-k 1.5 kernel k46.1.1 $PIN kernel/ksetk-1.5f.pkg kabi-min=k46.1.1)
+KNOFL=$(xk kset-k 1.5 kernel k46.1.1 $PIN kernel/ksetk-1.5f.pkg)
+xcat "$XS/repoF1" $KB33 "$KFLOOR" "$(xmods 1.5 k46.1.1 $PIN 'a b c d')" 3
+xcat "$XS/repoF2" $KB33 "$KFLOOR" "$(xmods 1.5 k46.1.1 $PIN 'a b'; xmods 1.0 k46.1.0 $PIN 'c d')" 3
+xcat "$XS/repoF3" $KB33 "$KNOFL" "$(xmods 1.5 k46.1.1 $PIN 'a b'; xmods 1.0 k46.1.0 $PIN 'c d')" 3
+xcat "$XS/repoF4" $KB33 "$(xk kset-k 1.5 kernel k46.1.1 $PIN kernel/ksetk-1.5f.pkg kabi-min=k46.1.2)
+$(xk kset-j 1.5 kernel k46.1.1 $PIN kernel/ksetk-1.5f.pkg kabi-min=k30.1.1)
+$(xk kset-i 1.5 kernel k46.1.1 $PIN kernel/ksetk-1.5f.pkg "kabi-min=k46.1.0 kabi-min=k46.1.0")" \
+    "$(xk ma 1.5 module k46.1.1 $PIN kernel/ma-1.5.pkg kabi-min=k46.1.1)" 3
+for r in F1 F2 F3 F4; do
+    mkkconf "$XS/conf$r" "file://$XS/repo$r"
+    sed -i -e "s|^cachedir=.*|cachedir=$XR/var/apkg/cache|" -e "s|^admin=.*|admin=$XR/var/apkg/admin|" "$XS/conf$r"
+done
+xa -c "$XS/confF4" update >/dev/null 2>&1
+OUT=$(for n in kset-k ma kset-j kset-i; do xa -c "$XS/confF4" info $n 2>&1; done)
+echo "$OUT" | grep -q "Refused:     kabi-min is not a tag of the entry's kabi at or below it k46.1.2" \
+    && echo "$OUT" | grep -q "Refused:     kabi-min is not a tag of the entry's kabi at or below it k30.1.1" \
+    && echo "$OUT" | grep -q "Refused:     only a kernel entry may carry kabi-min=" \
+    && echo "$OUT" | grep -q "Refused:     duplicate key kabi-min" \
+    && ok "kabi-min above the kabi, of another family, twice, or on a module row refuses the entry" \
+    || bad "kabi-min parser" "$OUT"
+
+xreset; xa -c "$XS/confF1" update >/dev/null 2>&1
+run 0 "-n upgrade kset-k (kabi-min=k46.1.1): ma..md 1.5 come along" xa -c "$XS/confF1" -n upgrade kset-k
+n=0; for m in A B C D; do echo "$OUT" | grep -q "would run: .*m$(echo $m | tr A-D a-d)-1.5.pkg MOD$m$" && n=$((n+1)); done
+echo "$OUT" | grep -q "would run: .*ksetk-1.5f.pkg KSETK$" && [ $n = 4 ] && ! echo "$OUT" | grep -q floor \
+    && ok "  ... the kernel and its four modules in one plan" || bad "floor with fitting modules" "$OUT"
+
+xreset; xa -c "$XS/confF2" update >/dev/null 2>&1
+run 5 "upgrade kset-k: mc, md have no version at the floor (exit 5)" xa -c "$XS/confF2" upgrade kset-k
+echo "$OUT" | grep -qx "apkg: mc: built for kabi k46.1.0, below the kernel kset-k's floor kabi-min k46.1.1: upgrade its package" \
+    && echo "$OUT" | grep -qx "apkg: md: built for kabi k46.1.0, below the kernel kset-k's floor kabi-min k46.1.1: upgrade its package" \
+    && ok "  ... each named in kbootset gate 2's words" || bad "floor refusal text" "$OUT"
+[ ! -s "$SHIMLOG" ] && [ ! -s "$KLOG" ] && [ ! -f "$XR/var/apkg/txn" ] && grep -qx "version 1.0" "$XR/var/apkg/kpkg/kset-k" \
+    && ok "  ... before anything is laid: no pkgadd, no build, no journal, kset-k 1.0 stays" \
+    || bad "floor refusal laid something" "$(cat "$SHIMLOG" "$KLOG")"
+run 5 "  ... -n says the same" xa -c "$XS/confF2" -n upgrade kset-k
+xa -c "$XS/confF3" update >/dev/null 2>&1
+run 0 "the same catalog without kabi-min: mc, md (k46.1.0) fit k46.1.1" xa -c "$XS/confF3" -n upgrade kset-k
+
+xreset; xa -c "$XS/confF1" update >/dev/null 2>&1
+xa -c "$XS/confF1" upgrade kset-k >/dev/null 2>&1
+grep -qx "version 1.5" "$XR/var/apkg/kpkg/kset-k" && grep -qx "version 1.5" "$XR/var/apkg/kpkg/mc" \
+    && ok "kset-k 1.5 and its modules installed" || bad "F1 upgrade" "$(cat "$XR/var/apkg/kpkg/kset-k")"
+xa -c "$XS/confF2" update >/dev/null 2>&1; kreset
+run 5 "the installed kernel's floor refuses a k46.1.0 module laid over it" xa -c "$XS/confF2" -f install mc
+echo "$OUT" | grep -qx "apkg: mc: built for kabi k46.1.0, below the kernel kset-k's floor kabi-min k46.1.1: upgrade its package" \
+    && [ ! -s "$SHIMLOG" ] && ok "  ... from the catalog entry of the installed version" || bad "installed floor" "$OUT"
+xreset
+
 # ------------------------------------------------ the loader on the boot store (0.3.25)
 # A kernel row's !loader-min= (the build needs that loader) and loader-gain=
 # (the kernel makes more of the machine with it), C2-2.  Its own kbootset

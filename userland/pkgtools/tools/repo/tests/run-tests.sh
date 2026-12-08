@@ -2859,6 +2859,35 @@ lrow l6 'memcap=1G' >/dev/null
 check "an unusable memcap= refuses the package" \
     bash -c "! grep -q '^#kpkg kernel-kd060a ' '$S33/l6/stg/catalog' && grep -q 'unusable memcap=' '$WORK/t33l-l6.err'"
 
+# ---------------------------------------------------------------- T33k ---
+# A kernel row's kabi-min= (C2-2): copied from the sidecar as it is, on a
+# module kernel's row only when the sidecar has it; anything but a tag of
+# the kernel's own family and major at or below its kabi SKIPs the kernel.
+echo "T33k: a kernel row's kabi-min= from the sidecar"
+krowk() {  # krowk <name> <kabi> <sidecar extra or "">: the row's keys after pin=
+    kpkg33 "$S33/$1" ""
+    sed -i "s/^kabi=static\$/kabi=$2/" "$S33/$1/src/stand/k46/kabi"
+    [ -z "$3" ] || printf '%s\n' "$3" >> "$S33/$1/src/stand/k46/kabi"
+    printf 'DIR /stand\nDIR /stand/k46\nCOPY /stand/k46/unix %s\nCOPY /stand/k46/kabi %s\n' \
+        "$S33/$1/src/stand/k46/unix" "$S33/$1/src/stand/k46/kabi" |
+        python3 "$MKDS" "$S33/$1/stg/kernel/KERNKD60-1.1.0.pkg" KERNKD60 1.1.0
+    python3 "$GEN" "$S33/$1/stg" >/dev/null 2>"$WORK/t33k-$1.err"
+    krow33 "$S33/$1" | sed -e 's/^.* pin=[^ ]*//' -e 's/ size=.*$//'
+}
+check "a module kernel without kabi-min=: the row as before" test "$(krowk k0 k46.1.2 '')" = ""
+check "kabi-min=k46.1.1 under kabi k46.1.2: written after the other keys" \
+    test "$(krowk k1 k46.1.2 'kabi-min=k46.1.1')" = " kabi-min=k46.1.1"
+check "kabi-min= equal to the kabi" test "$(krowk k2 k46.1.2 'kabi-min=k46.1.2')" = " kabi-min=k46.1.2"
+for c in "k3 k46.1.3" "k4 k46.2.0" "k5 k30.1.1" "k6 k46.1"; do
+    set -- $c
+    krowk $1 k46.1.2 "kabi-min=$2" >/dev/null
+    check "kabi-min=$2 under kabi k46.1.2 SKIPs the kernel, in kbootset's words" \
+        bash -c "! grep -q '^#kpkg kernel-kd060a ' '$S33/$1/stg/catalog' 2>/dev/null && grep -q \"the kernel's sidecar says kabi-min=$2, not a tag of its kabi k46.1.2 at or below it\" '$WORK/t33k-$1.err'"
+done
+krowk k7 k46.1.2 "$(printf 'kabi-min=k46.1.0\nkabi-min=k46.1.2')" >/dev/null
+check "the first kabi-min= line wins, as for every sidecar key" \
+    bash -c "grep '^#kpkg kernel-kd060a ' '$S33/k7/stg/catalog' | grep -q ' kabi-min=k46.1.0 '"
+
 # ---------------------------------------------------------------- T34 ----
 # assemble-release.py: one release tree from make dist's userland and kspace
 # outputs, APKG/APKGENG and the stock datastreams its lock names; every

@@ -757,7 +757,25 @@ def kernel_sidecar(buf, params, pkgmap_text):
         raise Malformed("kernel package: sidecar %s has an unusable "
                         "kbootset-min= (C2-3 v10 section 2)" % path)
     return keys["line"], keys["kabi"], keys["pin"], kbmin, \
-        loader_need(path, keys)
+        loader_need(path, keys), kabi_min(keys)
+
+
+def kabi_min(keys):
+    """C2-2, C3-3: the sidecar's kabi-min=, the lowest
+    module kabi minor the kernel takes -- a tag of the kernel's own family
+    and major, its minor at or below the kernel's; None when absent.
+    Malformed, in kbootset gate 2's words, for anything else."""
+    v = keys.get("kabi-min")
+    if v is None:
+        return None
+    m = re.match(r"^([a-z][a-z0-9]*)\.([0-9]+)\.([0-9]+)$", v)
+    k = re.match(r"^([a-z][a-z0-9]*)\.([0-9]+)\.([0-9]+)$", keys["kabi"])
+    if (m is None or k is None or m.group(1) != k.group(1) or
+            int(m.group(2)) != int(k.group(2)) or
+            int(m.group(3)) > int(k.group(3))):
+        raise Malformed("the kernel's sidecar says kabi-min=%s, not a tag of "
+                        "its kabi %s at or below it" % (v, keys["kabi"]))
+    return v
 
 
 # The loader a kernel needs and the loader it gains from (C2-2), from
@@ -1413,14 +1431,14 @@ def build_entry(path, relname, deps_conf, names_conf, cats_conf, cat_groups,
         if why is not None:
             raise Malformed("kernel-space package is not pure files: %s"
                             % why)
-        kabi = pin = loader = kbmin = None
+        kabi = pin = loader = kbmin = kmin = None
         lfloor = lgain = 0
         if role == "loader":
             kline, loader = loader_info(buf, params)
         elif role == "module":
             kline, kabi, pin, majors = module_info(buf, params, pkgmap_text)
         else:
-            kline, kabi, pin, kbmin, (lfloor, lgain) = kernel_sidecar(
+            kline, kabi, pin, kbmin, (lfloor, lgain), kmin = kernel_sidecar(
                 buf, params, pkgmap_text)
             # C2-2: a floor at or below the loader every box
             # the catalog serves has is not written, so those rows stay
@@ -1475,6 +1493,7 @@ def build_entry(path, relname, deps_conf, names_conf, cats_conf, cat_groups,
             "pkginst": pkginst, "filename": fname, "role": role,
             "line": kline, "kabi": kabi, "pin": pin, "loader": loader,
             "kbootset": kbmin, "loadermin": lfloor, "loadergain": lgain,
+            "kabimin": kmin,
             "size": str(len(raw)),
             "sha256": hashlib.sha256(raw).hexdigest(),
             "md5": hashlib.md5(raw).hexdigest(),
@@ -1582,6 +1601,8 @@ def kpkg_line(e):
             keys += " !loader-min=%d" % e["loadermin"]
         if e.get("loadergain"):
             keys += " loader-gain=%d" % e["loadergain"]
+        if e.get("kabimin"):
+            keys += " kabi-min=%s" % e["kabimin"]
     line = ("#kpkg %s %s role=%s %s size=%s sha256=%s file=%s pkginst=%s"
             % (e["name"], e["version"], e["role"], keys, e["size"],
                e["sha256"], e["filename"], e["pkginst"]))

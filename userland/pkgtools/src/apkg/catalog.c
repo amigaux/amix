@@ -142,6 +142,8 @@ static void ent_free(struct pkgent *e)
             free(e->kpkginst);
         if (e->kbootmin != NULL)
             free(e->kbootmin);
+        if (e->kabimin != NULL)
+            free(e->kabimin);
         if (e->refused != NULL)
             free(e->refused);
     }
@@ -246,7 +248,7 @@ static int parse_kpkg(char *line, struct pkgent *e, const char *path,
     int i;
     int seen_role, seen_line, seen_kabi, seen_pin, seen_size, seen_sha,
         seen_file, seen_pkginst, seen_offset, seen_loader, seen_kbootset,
-        seen_ldrmin, seen_ldrgain;
+        seen_ldrmin, seen_ldrgain, seen_kabimin;
     int loader;
 
     nt = 0;
@@ -279,7 +281,7 @@ static int parse_kpkg(char *line, struct pkgent *e, const char *path,
     e->version = xstrdup(tok[2]);
     seen_role = seen_line = seen_kabi = seen_pin = seen_size = seen_sha =
         seen_file = seen_pkginst = seen_offset = seen_loader =
-        seen_kbootset = seen_ldrmin = seen_ldrgain = 0;
+        seen_kbootset = seen_ldrmin = seen_ldrgain = seen_kabimin = 0;
     for (i = 3; i < nt; i++) {
         eq = strchr(tok[i], '=');
         if (eq == NULL || eq == tok[i]) {
@@ -360,6 +362,15 @@ static int parse_kpkg(char *line, struct pkgent *e, const char *path,
             if (!safe_word(val))
                 krefuse(e, "bad kbootset", val);
             e->kbootmin = xstrdup(val);
+        } else if (strcmp(key, "kabi-min") == 0) {
+            /* C2-2: a kernel's floor on its modules' kabi minor (plain:
+             * an older apkg leaves it to kbootset's gate 2) */
+            if (kdup(&seen_kabimin, e, key))
+                continue;
+            if (!safe_word(val))
+                krefuse(e, "bad kabi-min", val);
+            else
+                e->kabimin = xstrdup(val);
         } else if (strcmp(key, "!loader-min") == 0 ||
                    strcmp(key, "loader-gain") == 0) {
             /* C2-2: the loader version a kernel needs on the boot store
@@ -424,6 +435,18 @@ static int parse_kpkg(char *line, struct pkgent *e, const char *path,
         (e->role == NULL || strcmp(e->role, "kernel") != 0))
         krefuse(e, "only a kernel entry may carry", seen_ldrmin ?
                 "!loader-min=" : "loader-gain=");
+    if (seen_kabimin && (e->role == NULL || strcmp(e->role, "kernel") != 0))
+        krefuse(e, "only a kernel entry may carry", "kabi-min=");
+    else if (e->kabimin != NULL && e->kabi != NULL) {
+        char ff[32], kf[32];
+        long fmaj, fmin, kmaj, kmin;
+
+        if (kabi_parse(e->kabimin, ff, sizeof(ff), &fmaj, &fmin) != 0 ||
+            kabi_parse(e->kabi, kf, sizeof(kf), &kmaj, &kmin) != 0 ||
+            strcmp(ff, kf) != 0 || fmaj != kmaj || fmin > kmin)
+            krefuse(e, "kabi-min is not a tag of the entry's kabi at or "
+                    "below it", e->kabimin);
+    }
     if (!seen_size)
         krefuse(e, "missing key", "size=");
     if (!seen_sha)

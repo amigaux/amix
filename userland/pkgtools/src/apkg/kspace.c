@@ -1023,8 +1023,8 @@ int kpkg_write_record(const struct conf *cf, const struct pkgent *e,
 
 /* "<fam>.<major>.<minor>" -> 0, or -1 when the tag is not of that form
  * (a stage-2 static kernel says "static", a loader may say anything) */
-static int kabi_parse(const char *tag, char *fam, unsigned famcap,
-                      long *maj, long *min)
+int kabi_parse(const char *tag, char *fam, unsigned famcap,
+               long *maj, long *min)
 {
     const char *d1;
     const char *d2;
@@ -1079,10 +1079,10 @@ static void whycat(char *why, unsigned cap, const char *p1, const char *p2,
 static int module_why(const char *mline, const char *mkabi,
                       const char *mpin, const char *kname,
                       const char *kkabi, const char *kpin,
-                      char *why, unsigned cap)
+                      const char *kfloor, char *why, unsigned cap)
 {
-    char mf[32], kf[32];
-    long mmaj, mmin, kmaj, kmin;
+    char mf[32], kf[32], ff[32];
+    long mmaj, mmin, kmaj, kmin, fmaj, fmin;
 
     if (kabi_parse(kkabi, kf, sizeof(kf), &kmaj, &kmin) != 0 || kmaj == 0) {
         whycat(why, cap, "the kernel ", kname, " (kabi ", kkabi,
@@ -1104,6 +1104,14 @@ static int module_why(const char *mline, const char *mkabi,
                kname, " (kabi ", kkabi, ")");
         return -1;
     }
+    /* 0.3.26: the kernel's kabi-min= (C2-2), kbootset gate 2's words */
+    if (kfloor != NULL &&
+        kabi_parse(kfloor, ff, sizeof(ff), &fmaj, &fmin) == 0 &&
+        mmin < fmin) {
+        whycat(why, cap, "built for kabi ", mkabi, ", below the kernel ",
+               kname, "'s floor kabi-min ", kfloor, ": upgrade its package");
+        return -1;
+    }
     if (strcmp(mpin, kpin) != 0) {
         whycat(why, cap, "compiler pin ", mpin, " differs from the kernel ",
                kname, "'s (", kpin, ")");
@@ -1112,15 +1120,32 @@ static int module_why(const char *mline, const char *mkabi,
     return 0;
 }
 
+/* the kabi-min= of an installed kernel: its catalog entry's, when that
+ * is the version installed; NULL otherwise (kbootset's gate 2 reads the
+ * kernel's own sidecar at the build and holds the floor anyway) */
+static const char *kfloor_of(struct catalog *cat, const char *kname,
+                             const struct krec *kr)
+{
+    struct pkgent *e;
+
+    if (cat == NULL)
+        return NULL;
+    e = catalog_find(cat, kname);
+    if (e == NULL || !e->kspace || e->kabimin == NULL ||
+        strcmp(e->version, kr->version) != 0)
+        return NULL;
+    return e->kabimin;
+}
+
 /* one module against one kernel; 0 fits, -1 refused (message printed) */
 static int module_fits(const char *mname, const char *mline,
                        const char *mkabi, const char *mpin,
                        const char *kname, const char *kkabi,
-                       const char *kpin)
+                       const char *kpin, const char *kfloor)
 {
     char why[768];
 
-    if (module_why(mline, mkabi, mpin, kname, kkabi, kpin, why,
+    if (module_why(mline, mkabi, mpin, kname, kkabi, kpin, kfloor, why,
                    sizeof(why)) == 0)
         return 0;
     warnx2("%s: %s", mname, why);
@@ -1202,7 +1227,7 @@ static int catalog_fits(struct catalog *cat, const char *mname,
         apkg_vercmp(e->version, version) <= 0)
         return 0;
     return module_why(e->kline, e->kabi, e->pin, k->name, k->kabi, k->pin,
-                      why, sizeof(why)) == 0;
+                      k->kabimin, why, sizeof(why)) == 0;
 }
 
 /* 0.3.26: a record of a transaction's kernel-space package under another
@@ -1317,12 +1342,14 @@ int kspace_preflight(const struct conf *cf, struct catalog *cat,
                 k = todo[j];
         if (k != NULL) {
             if (module_fits(todo[i]->name, todo[i]->kline, todo[i]->kabi,
-                            todo[i]->pin, k->name, k->kabi, k->pin) != 0)
+                            todo[i]->pin, k->name, k->kabi, k->pin,
+                            k->kabimin) != 0)
                 bad = 1;
         } else if (installed_kernel(cf, todo[i]->kline, kname,
                                     sizeof(kname), &kr) == 0) {
             if (module_fits(todo[i]->name, todo[i]->kline, todo[i]->kabi,
-                            todo[i]->pin, kname, kr.kabi, kr.pin) != 0)
+                            todo[i]->pin, kname, kr.kabi, kr.pin,
+                            kfloor_of(cat, kname, &kr)) != 0)
                 bad = 1;
         } else {
             warnx2("%s: no kernel of line %s is installed or in this "
@@ -1401,7 +1428,7 @@ int kspace_preflight(const struct conf *cf, struct catalog *cat,
                 continue;
             }
             if (module_why(mr.line, mr.kabi, mr.pin, k->name, k->kabi,
-                           k->pin, why, sizeof(why)) == 0)
+                           k->pin, k->kabimin, why, sizeof(why)) == 0)
                 continue;
             warnx2("%s: %s", mname, why);
             warnx2("the installed module %s must be upgraded or "
@@ -1419,7 +1446,8 @@ int kspace_preflight(const struct conf *cf, struct catalog *cat,
         } else if (installed_kernel(cf, mr.line, kname, sizeof(kname),
                                     &kr) == 0) {
             if (module_why(mr.line, mr.kabi, mr.pin, kname, kr.kabi,
-                           kr.pin, why, sizeof(why)) == 0)
+                           kr.pin, kfloor_of(cat, kname, &kr), why,
+                           sizeof(why)) == 0)
                 continue;
             warnx2("%s: %s", mname, why);
             warnx2("the installed module %s does not fit the installed "
@@ -1533,7 +1561,7 @@ void kspace_expand(const struct conf *cf, struct catalog *cat,
                 apkg_vercmp(e->version, mr.version) <= 0)
                 continue;
             if (module_why(e->kline, e->kabi, e->pin, k->name, k->kabi,
-                           k->pin, why, sizeof(why)) != 0)
+                           k->pin, k->kabimin, why, sizeof(why)) != 0)
                 continue;       /* the pre-flight names it */
             add_todo(todo, ow, nt, e, kwhy, mr.version);
         }
@@ -1772,7 +1800,7 @@ void kspace_diagnose(const struct conf *cf)
             continue;
         }
         if (module_why(mr.line, mr.kabi, mr.pin, kname, kr.kabi, kr.pin,
-                       why, sizeof(why)) == 0)
+                       NULL, why, sizeof(why)) == 0)
             continue;
         warnx2("the installed module %s does not fit the kernel %s: %s",
                mname, kname, why);

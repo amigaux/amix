@@ -310,6 +310,9 @@ struct pkgent {
                        * the boot store must have; 0 = none            */
     int ldrgain;      /* a kernel's loader-gain=: the loader version it
                        * uses more of the machine with; 0 = none        */
+    char *kabimin;    /* a kernel's kabi-min= (C2-2): the lowest module
+                       * kabi it takes, a tag of its own family and major
+                       * at or below its kabi; NULL = any minor         */
     char *refused;    /* NULL, or why the entry may not be installed   */
     int toonew;       /* refused because this apkg is too old for it
                        * (an unknown mandatory key, or !apkg=)          */
@@ -616,6 +619,9 @@ struct kreplace {
 /* 0.3.26: a record of a transaction's kernel-space package under another
  * file name refuses the transaction, naming the step that retires it;
  * before kspace_replaces() */
+/* "<fam>.<major>.<minor>" -> 0, else -1 */
+extern int kabi_parse(const char *tag, char *fam, unsigned famcap,
+                      long *maj, long *min);
 extern int kspace_foreign(const struct conf *cf, struct pkgent **todo,
                           int nt);
 extern int kspace_replaces(const struct conf *cf, struct pkgent **todo,
