@@ -32,6 +32,8 @@
 #                      paths it takes are named here, never in the
 #                      repository. Its exit status counts as a step's (3 a
 #                      gap); the line's name spelled as for NIGHTLY_PREVIOUS
+#   NIGHTLY_TREE_<line>  a directory where a GREEN line's release tree is
+#                      kept (below); spelled as for NIGHTLY_PREVIOUS
 #   RELEASE_PREVIOUS   the tree for a line with no NIGHTLY_PREVIOUS_<line>;
 #                      STOCK defaults to the tree's pkgs/stock
 #   RELEASE_PUBLIC     1 by default; ROM_MANIFEST, PRIVACY_PATTERNS, STOCK,
@@ -58,6 +60,12 @@
 # A line is built again when either has changed since (a status without the
 # md5 counts as changed): a new published tree is a new input.
 # NIGHTLY_ROOT/summary: this run's lines, one line each.
+# NIGHTLY_TREE_<line>/<line>-<commit>/: after a GREEN line, its release tree
+# (out/release/<release>: catalog, catalog.md5, pkgs/), linked or copied, with
+# MANIFEST, one line: `amix <commit> catalog <md5> date <date> line <line>
+# release <release> lock-sha256 <sha256>`; <line>-current names it. The three
+# newest of the line are kept, and any with a file KEEP; a line that is not
+# GREEN, or has not one release tree, leaves the kept ones as they are.
 # NIGHTLY_ROOT/cache/<line>/: the caches carried from one night to the next
 # (DIST_OUT's cache/ and the cut hooks' kernel/*/build/src/), so that a night
 # fetches only what a moved pin needs.
@@ -101,6 +109,56 @@ for d in "$root"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*; do
 	find "$d" -maxdepth 1 -name '*.log' -size +1M -exec gzip -9 {} +
 	echo "pruned=$today" >> "$d/result"
 done
+
+# --- a GREEN line's release tree, kept (NIGHTLY_TREE_<line>) -------------------
+# keep_tree: prints the kept tree's directory, or says in dist.log why none
+keep_tree() {
+	tv=$(printf %s "$line" | tr -c 'A-Za-z0-9_' _)
+	eval "kdir=\${NIGHTLY_TREE_$tv:-}"
+	[ -n "$kdir" ] || return 0
+	set -- "$run"/out/release/*/catalog
+	if [ $# -ne 1 ] || [ ! -f "$1" ]; then
+		echo "=== tree: not kept: out/release holds no one release tree" >> "$log"
+		return 0
+	fi
+	rel=$(basename "$(dirname "$1")")
+	mkdir -p "$kdir" && kdir=$(cd "$kdir" && pwd) || {
+		echo "=== tree: not kept: $kdir cannot be made" >> "$log"; return 0; }
+	name=$line-$short
+	if [ -f "$kdir/$name/KEEP" ]; then
+		n=2
+		while [ -e "$kdir/$name-r$n" ]; do n=$((n + 1)); done
+		name=$name-r$n
+	fi
+	dst=$kdir/$name
+	rm -rf "${dst:?}.new" "${dst:?}.old"
+	if ! cp -al "$run/out/release/$rel" "$dst.new" 2>/dev/null; then
+		rm -rf "${dst:?}.new"
+		cp -a "$run/out/release/$rel" "$dst.new" || {
+			rm -rf "${dst:?}.new"; echo "=== tree: not kept: the copy to $dst failed" >> "$log"; return 0; }
+	fi
+	echo "amix $commit catalog $(md5sum < "$1" | cut -c1-32) date $today line $line release $rel lock-sha256 ${lock:-none}" \
+		> "$dst.new/MANIFEST"
+	[ ! -e "$dst" ] || mv "$dst" "$dst.old"
+	mv "$dst.new" "$dst"
+	rm -rf "${dst:?}.old"
+	ln -sfn "$name" "$kdir/$line-current.new" && mv -T "$kdir/$line-current.new" "$kdir/$line-current"
+	# the three newest of the line (by time), and any with a KEEP
+	n=0 ifs=$IFS
+	IFS='
+'
+	for d in $(ls -dt "$kdir/$line"-* 2>/dev/null); do
+		[ -d "$d" ] && [ ! -L "$d" ] && [ ! -f "$d/KEEP" ] || continue
+		case ${d##*/} in "$line"-current*|*.new|*.old) continue ;; esac
+		grep -q "^amix .* line $line " "$d/MANIFEST" 2>/dev/null || continue
+		n=$((n + 1))
+		[ "$n" -gt 3 ] && [ "${d##*/}" != "$name" ] || continue
+		rm -rf "${d:?}"
+	done
+	IFS=$ifs
+	echo "=== tree: kept at $dst" >> "$log"
+	echo "$dst"
+}
 
 # --- one line ------------------------------------------------------------------
 setkey() { echo "$1=$2" >> "$run/result"; }
@@ -243,9 +301,11 @@ build_line() {
 	setkey lock_sha256 "$lock"
 	mins=$(( (secs + 30) / 60 ))
 	if [ -z "$failed" ] && [ -z "$gaps" ]; then
+		tree=$(keep_tree)
 		setkey status GREEN; setkey rc 0
+		[ -z "$tree" ] || setkey tree "$tree"
 		echo "GREEN $commit $today $pmd5" > "$status"
-		add "$line: GREEN at $short, $mins min, catalog${cat:- none}, lock ${lock:-none}"
+		add "$line: GREEN at $short, $mins min, catalog${cat:- none}, lock ${lock:-none}${tree:+, tree ${tree%/*}/$line-current}"
 		return
 	fi
 	anyred=1

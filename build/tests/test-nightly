@@ -8,8 +8,10 @@
 # one naming its step, recipe and log tail, a gap, the caches carried to the
 # next night, old results reduced to their logs, and the first step, carried
 # (build/pkg/check-carried: not there, passing, and stopping the line), the
-# skip on an unchanged head and published tree, and a line's extra step
-# (NIGHTLY_EXTRA_<line>). Prints "N/N passed"; exits non-zero on any failure.
+# skip on an unchanged head and published tree, a line's extra step
+# (NIGHTLY_EXTRA_<line>), and a GREEN line's release tree kept
+# (NIGHTLY_TREE_<line>: MANIFEST, <line>-current, the three newest and any
+# KEEP). Prints "N/N passed"; exits non-zero on any failure.
 
 import datetime
 import os
@@ -87,7 +89,8 @@ if [ "$1" = "${GAP_STEP:-}" ]; then
 	exit 3
 fi
 case $1 in
-release) mkdir -p "$o/release/1.1"; echo catalog > "$o/release/1.1/catalog"
+release) mkdir -p "$o/release/1.1/pkgs"; echo catalog > "$o/release/1.1/catalog"; echo p > "$o/release/1.1/pkgs/p-1.pkg"
+	[ -z "${SECOND_REL:-}" ] || { mkdir -p "$o/release/9.9"; echo other > "$o/release/9.9/catalog"; }
 	echo "previous=${RELEASE_PREVIOUS:-none} stock=${STOCK:-none}" > "$o/release-env" ;;
 lock) echo lock > "$o/lock" ;;
 esac
@@ -375,6 +378,72 @@ exit 0
           out + read(os.path.join(d, "result")))
     rc, out, d, r, ran = xrun(10, NIGHTLY_EXTRA_xline="none")
     check("NIGHTLY_EXTRA_<line>=none: no extra step", rc == 0 and ran[-1] == "lock", out)
+
+    # NIGHTLY_TREE_<line>: a GREEN line's release tree kept, <line>-current, the three newest
+    git("checkout", "-q", "-b", "tline", cwd=repo)
+    kd = os.path.join(tmp, "trees")
+    T = dict(NIGHTLY_FORCE="1", NIGHTLY_PREVIOUS_tline="none")
+    tn = [0]
+
+    def trun(commit=True, **env):
+        if commit:
+            tn[0] += 1
+            write(os.path.join(repo, "T"), "%d\n" % tn[0])
+            git("add", "T", cwd=repo)
+            git("commit", "-q", "-m", "t%d" % tn[0], cwd=repo)
+        rc, out = run("tline", **dict(T, **env))
+        ds = sorted((d for d in os.listdir(root) if d.startswith(today + "-tline")),
+                    key=lambda d: os.stat(os.path.join(root, d)).st_mtime_ns)
+        d = os.path.join(root, ds[-1])
+        return rc, out, d, result(d), git("rev-parse", "HEAD", cwd=repo)
+    rc, out, d, r, c = trun()
+    check("no NIGHTLY_TREE_<line>: no tree kept, none named",
+          rc == 0 and r.get("status") == "GREEN" and "tree" not in r and not os.path.exists(kd)
+          and ", tree " not in read(os.path.join(root, "summary")), out)
+    rc, out, d, r, c = trun(NIGHTLY_TREE_tline=kd)
+    t1 = os.path.join(kd, "tline-" + c[:8])
+    cmd5 = subprocess.run(["md5sum"], input=b"catalog\n", stdout=subprocess.PIPE).stdout.decode()[:32]
+    lsha = subprocess.run(["sha256sum"], input=b"lock\n", stdout=subprocess.PIPE).stdout.decode()[:64]
+    check("GREEN: the release tree kept at <dir>/<line>-<commit>, its MANIFEST line, <line>-current naming it",
+          rc == 0 and read(os.path.join(t1, "catalog")) == "catalog\n" and read(os.path.join(t1, "pkgs", "p-1.pkg")) == "p\n"
+          and read(os.path.join(t1, "MANIFEST")) == "amix %s catalog %s date %s line tline release 1.1 lock-sha256 %s\n"
+          % (c, cmd5, today, lsha)
+          and os.readlink(os.path.join(kd, "tline-current")) == "tline-" + c[:8]
+          and r.get("tree") == t1, out + read(os.path.join(d, "result")))
+    check("the kept tree shares the output's files (linked, not copied)",
+          os.stat(os.path.join(t1, "pkgs", "p-1.pkg")).st_ino
+          == os.stat(os.path.join(d, "out", "release", "1.1", "pkgs", "p-1.pkg")).st_ino)
+    check("the summary names the tree by <line>-current",
+          "tline: GREEN at %s" % c[:8] in read(os.path.join(root, "summary"))
+          and ", tree %s/tline-current" % kd in read(os.path.join(root, "summary")), read(os.path.join(root, "summary")))
+    rc, out, d, r, c2 = trun(NIGHTLY_TREE_tline=kd, FAIL_STEP="userland")
+    check("a RED night keeps no tree; <line>-current stays",
+          rc == 1 and not os.path.exists(os.path.join(kd, "tline-" + c2[:8]))
+          and os.readlink(os.path.join(kd, "tline-current")) == "tline-" + c[:8], out)
+    rc, out, d, r, c2 = trun(NIGHTLY_TREE_tline=kd, GAP_STEP="lock")
+    check("a night with a gap keeps no tree either",
+          r.get("status") != "GREEN" and not os.path.exists(os.path.join(kd, "tline-" + c2[:8]))
+          and os.readlink(os.path.join(kd, "tline-current")) == "tline-" + c[:8], out)
+    rc, out, d, r, c2 = trun(NIGHTLY_TREE_tline=kd, SECOND_REL="1")
+    check("two release trees: none kept, said in dist.log",
+          rc == 0 and not os.path.exists(os.path.join(kd, "tline-" + c2[:8]))
+          and "tree: not kept: out/release holds no one release tree" in read(os.path.join(d, "dist.log")), out)
+    write(os.path.join(t1, "KEEP"), "the rig's\n")
+    kept = []
+    for i in range(4):
+        rc, out, d, r, ci = trun(NIGHTLY_TREE_tline=kd)
+        kept.append("tline-" + ci[:8])
+    have = sorted(x for x in os.listdir(kd) if x != "tline-current")
+    check("the three newest are kept, and one with a KEEP; <line>-current the newest",
+          have == sorted(kept[1:] + ["tline-" + c[:8]]) and os.readlink(os.path.join(kd, "tline-current")) == kept[-1],
+          " ".join(have) + " / " + " ".join(kept))
+    git("reset", "-q", "--hard", c, cwd=repo)
+    rc, out, d, r, c3 = trun(commit=False, NIGHTLY_TREE_tline=kd)
+    check("the same commit again, its tree under a KEEP: kept beside it as -r2, the KEEP'd one untouched",
+          rc == 0 and c3 == c and os.path.isfile(os.path.join(kd, "tline-" + c[:8] + "-r2", "MANIFEST"))
+          and os.path.isfile(os.path.join(t1, "KEEP"))
+          and os.readlink(os.path.join(kd, "tline-current")) == "tline-" + c[:8] + "-r2", out)
+    git("checkout", "-q", "master", cwd=repo)
 
     rc, out = run("nosuch")
     check("a line the repository does not have: RED, exit 1", rc == 1 and "nosuch: RED" in out, out)
