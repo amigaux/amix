@@ -65,6 +65,42 @@ extern char	*pkginst;
 extern struct cfent	**eptlist;
 extern int	eptnum;
 
+/*
+ * AMIX PORT: the contents line at the current position, when its text
+ * does not hold the package instance name anywhere, is copied to vfpo
+ * as it is and skipped: 1.  0 leaves the line to srchcfile (it names
+ * the package, it is the last line, or it is not a path entry).
+ *
+ * srchcfile(ept, "*") parses every field of every line and putcvfpfile
+ * writes it back; on a 68030 that cost about 6.6 ms a line, 85 s of CPU
+ * per pass over a 12908-line contents file, and pkgremove makes two
+ * passes (delmap 0 and 1) whatever the size of the package.  A line that
+ * does not name the package is one eptstat leaves alone in both passes.
+ */
+static int
+skip_foreign(VFP_T *vfp, VFP_T *vfpo, const char *pkg)
+{
+	char	*p = vfpGetCurrCharPtr(vfp);
+	char	*e, *q;
+	long	rem = (long)vfpGetBytesRemaining(vfp);
+	size_t	plen = strlen(pkg);
+	size_t	len;
+
+	if (rem <= 1 || *p != '/' || plen == 0)
+		return (0);
+	e = memchr(p, '\n', (size_t)rem);
+	if (e == NULL)
+		return (0);
+	len = (size_t)(e - p) + 1;
+	for (q = p; q + plen <= e; q++) {
+		if (*q == *pkg && strncmp(q, pkg, plen) == 0)
+			return (0);
+	}
+	vfpPutBytes(vfpo, p, len);
+	vfpIncCurrPtrBy(vfp, len);
+	return (1);
+}
+
 int
 delmap(int flag, char *pkginst)
 {
@@ -100,7 +136,11 @@ delmap(int flag, char *pkginst)
 	}
 
 	eptnum = 0;
-	while (n = srchcfile(ept, "*", vfp, (VFP_T *)NULL)) {
+	for (;;) {
+		if (skip_foreign(vfp, vfpo, pkginst))
+			continue;
+		if ((n = srchcfile(ept, "*", vfp, (VFP_T *)NULL)) == 0)
+			break;
 		if (n < 0) {
 			char	*errstr = getErrstr();
 			progerr(gettext("bad read of contents file"));
