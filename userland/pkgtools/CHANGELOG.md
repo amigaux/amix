@@ -1,3 +1,12 @@
+## 2026-12-08 — APKGENG 1.12.11: a removal no longer parses every contents line (7936b928)
+
+- pkgrm copies the contents lines of other packages as they are. A removal took about 70 s on an emulated 68030 with a stock 1.1 contents file and 20–30 min on real hardware; it now takes about 2 s on the emulator (rows E2511k k30, E2511q k46), and the contents file is the same bytes.
+
+## 2026-12-08 — apkg 0.3.25: the loader a kernel needs is written to the boot store (04a9bf1e, 87e50f68)
+
+- gen-catalog writes a kernel row's loader floor as `!loader-min=` (older apkg refuse the row and say to upgrade apkg) and a loader the kernel gains from as `loader-gain=`.
+- apkg writes that loader to the boot store before the build, in the same transaction, checks the composition with the new loader assumed, and `recover` writes it again after a loader boot that did not complete. Under bootset=manual and with -n it prints the commands.
+
 ## 2026-12-08 — apkg 0.3.24: an unreadable download is reported as unreadable (9e6f6a20)
 
 A catalog or package that cannot be read after download is reported as unreadable, with the reason, instead of as an md5/sha256 mismatch with a hash that was never computed.
