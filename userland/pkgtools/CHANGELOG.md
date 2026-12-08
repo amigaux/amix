@@ -1,3 +1,7 @@
+## 2026-12-08 — apkg 0.3.27: a plan's lines keep their order in a file (2cc82bfd)
+
+A plan written to a file or a log keeps its order: an "upgrading … first" line now comes before the "would run:" lines it explains (stdout is flushed before a line on stderr). APKG-0.3.27.pkg md5 ef6e8d52; APKGENG unchanged. Row E2512f.
+
 ## 2026-12-08 — older-apkg-check: a row with a mandatory key an old apkg predates waits (46a3fcd4)
 
 A kernel-space row that an earlier release's apkg refuses for a mandatory key it predates (!deps=, !loader-min=, !apkg=) now waits instead of failing, when the tree's own apkg knows the key and the row is new since that release (its bytes are not in the release's published lock). A refused row of the release itself, a key the tree's apkg does not know, an unknown key or a missing lock still fail. New option: --published-lock FILE, for --apkg-bin.
