@@ -1,6 +1,6 @@
 .\" apkg.1 - manual page for apkg, the Amix remote package client.
 .\" Copyright (c) 2026 Jussi Alanärä.  MIT license - see LICENSE.
-.TH APKG 1 "December 2026" "apkg 0.3.25" "Amix User Commands"
+.TH APKG 1 "December 2026" "apkg 0.3.26" "Amix User Commands"
 .SH NAME
 apkg \- remote package client for Amiga Unix (SVR4)
 .SH SYNOPSIS
@@ -919,6 +919,31 @@ local repository first; see
 .B repo
 under
 .BR CONFIGURATION .
+.PP
+apkg names every record it writes by the package's instance, so a second
+record with the same
+.B name
+line under another file name is one apkg did not write: an image build
+or a hand install leaves such records.  From apkg 0.3.26 a transaction
+with a kernel-space package that has one is refused before anything is
+fetched (exit 5), with the record, its version, the instance the catalog
+installs and the step that retires it:
+.RS
+.nf
+apkg: ramdisk-k30 already has a kernel-space record that apkg did not
+write: /var/apkg/kpkg/ramdiskK (version 0.0.0); this catalog installs it
+as ramdisk30. ...  Retire it, then try again:
+    mv /var/apkg/kpkg/ramdiskK /var/apkg/kpkg/.ramdiskK.retired
+.fi
+.RE
+A record whose file name begins with a dot is no longer a record to apkg
+or kbootset; the retired one is kept for reference.  When a package of
+the record's file name is registered, a
+.B pkgrm
+of it comes first in the step.  apkg never moves the record itself.
+Without the refusal the install would write its own record beside the
+other one and kbootset's next build would refuse the pair, after the
+payload was laid.
 .PP
 After a transaction that installed or removed kernel space, and only
 when every package in it is done, apkg calls

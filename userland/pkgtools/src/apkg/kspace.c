@@ -1205,6 +1205,58 @@ static int catalog_fits(struct catalog *cat, const char *mname,
                       why, sizeof(why)) == 0;
 }
 
+/* 0.3.26: a record of a transaction's kernel-space package under another
+ * file name.  apkg names every record it writes by the package's pkginst
+ * (C2-2 §2), so a second record with the same name line is one an image
+ * build or a hand install left; the install would write its own beside
+ * it and kbootset's gate 1 refuse the pair after the payload is laid.
+ * Refused here, before anything is fetched, with the step that retires
+ * the record; nothing is moved.  It runs before kspace_replaces(), which
+ * would take a foreign kernel record for the installed kernel and remove
+ * whatever package owns its first file.  EX_DEPS = refused (message
+ * printed), else EX_OK. */
+int kspace_foreign(const struct conf *cf, struct pkgent **todo, int nt)
+{
+    struct krec r;
+    DIR *d;
+    struct dirent *de;
+    char iver[128];
+    int bad;
+    int i;
+
+    bad = 0;
+    for (i = 0; i < nt && !todo[i]->kspace; i++)
+        ;
+    if (i == nt)
+        return EX_OK;
+    d = opendir(cf->kpkgdir);
+    if (d == NULL)
+        return EX_OK;
+    while ((de = readdir(d)) != NULL) {
+        if (rec_skip(de->d_name) || rec_read(cf, de->d_name, &r) != 0 ||
+            r.name[0] == '\0')
+            continue;
+        for (i = 0; i < nt; i++) {
+            if (!todo[i]->kspace || strcmp(todo[i]->name, r.name) != 0 ||
+                strcmp(todo[i]->pkginst, de->d_name) == 0)
+                continue;
+            warnx2("%s already has a kernel-space record that apkg did not "
+                   "write: %s/%s (version %s); this catalog installs it as "
+                   "%s.  An image build or a hand install leaves such "
+                   "records.  Retire it, then try again:", r.name,
+                   cf->kpkgdir, de->d_name,
+                   r.version[0] != '\0' ? r.version : "none", todo[i]->pkginst);
+            if (installed_version(cf, de->d_name, iver, sizeof(iver)))
+                fprintf(stderr, "    pkgrm %s\n", de->d_name);
+            fprintf(stderr, "    mv %s/%s %s/.%s.retired\n", cf->kpkgdir,
+                    de->d_name, cf->kpkgdir, de->d_name);
+            bad = 1;
+        }
+    }
+    closedir(d);
+    return bad ? EX_DEPS : EX_OK;
+}
+
 int kspace_preflight(const struct conf *cf, struct catalog *cat,
                      struct pkgent **todo, int nt, int all)
 {

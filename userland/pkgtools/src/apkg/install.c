@@ -1337,7 +1337,9 @@ int cmd_install(const struct conf *cf, struct catalog *cat,
     rep = NULL;
     nrep = 0;
     rc = txn_refuse_if_pending(cf) != 0 ? EX_USAGE :
-         kspace_replaces(cf, todo, nt, &rep, &nrep);
+         kspace_foreign(cf, todo, nt);
+    if (rc == EX_OK)
+        rc = kspace_replaces(cf, todo, nt, &rep, &nrep);
     if (rc == EX_OK)
         rc = kspace_loader(cf, cat, &todo, &ow, &nt);
     if (rc == EX_OK)
@@ -1778,7 +1780,9 @@ int cmd_upgrade(const struct conf *cf, struct catalog *cat,
     rep = NULL;
     nrep = 0;
     rc = txn_refuse_if_pending(cf) != 0 ? EX_USAGE :
-         kspace_replaces(cf, todo, nt, &rep, &nrep);
+         kspace_foreign(cf, todo, nt);
+    if (rc == EX_OK)
+        rc = kspace_replaces(cf, todo, nt, &rep, &nrep);
     if (rc == EX_OK) {
         rc = kspace_loader(cf, cat, &todo, &ow, &nt);
         order_set(todo, ow, nt);    /* a loader it added goes first */

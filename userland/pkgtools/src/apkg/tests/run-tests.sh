@@ -3581,6 +3581,46 @@ run 5 "... and a forced reinstall of the installed kernel" "$APKG" -c "$K4" -f i
     && ok "the two-records refusals run and journal nothing" || bad "two-records refusal ran something" "$(cat "$SHIMLOG")"
 rm -f "${REC:?}/KERN46M"
 
+# a record of the same name under another file name (0.3.26): one apkg did
+# not write (an image build's, a hand install's).  Refused before anything
+# runs, kernels too (before the one-kernel-per-line plan would take it for
+# the installed kernel), naming the record and the step that retires it;
+# the printed step, run as printed, lets the install through.
+cp "$REC/ZETH46" "$REC/ZETH46H"
+kreset
+run 5 "a zeth46 record under another file name refuses zeth46 (exit 5)" "$APKG" -c "$K4" -f install zeth46
+echo "$OUT" | grep -qxF "apkg: zeth46 already has a kernel-space record that apkg did not write: $REC/ZETH46H (version 1.0); this catalog installs it as ZETH46.  An image build or a hand install leaves such records.  Retire it, then try again:" \
+    && echo "$OUT" | grep -qxF "    mv $REC/ZETH46H $REC/.ZETH46H.retired" && ! echo "$OUT" | grep -q pkgrm \
+    && ok "the refusal names the record, the catalog's pkginst and the mv that retires it" \
+    || bad "foreign record message" "$OUT"
+[ ! -s "$SHIMLOG" ] && [ ! -s "$KLOG" ] && [ ! -f "$TXN" ] && [ -f "$REC/ZETH46H" ] && [ -f "$REC/ZETH46" ] \
+    && ok "nothing ran, nothing journaled, both records left as they were" \
+    || bad "the foreign-record refusal changed something" "$(cat "$SHIMLOG" "$KLOG"; ls -a "$REC")"
+run 5 "... the same under -n" "$APKG" -c "$K4" -n -f install zeth46
+echo "$OUT" | grep -q "record that apkg did not write: $REC/ZETH46H" && ok "-n refuses too" || bad "-n foreign record" "$OUT"
+run 5 "... and a kernel upgrade that brings zeth46 along" "$APKG" -c "$K4" -f install kernel-k46-n zeth46
+mkdir -p "$ROOT/var/sadm/pkg/ZETH46H"; printf 'PKG=ZETH46H\nVERSION=0.0.0\n' > "$ROOT/var/sadm/pkg/ZETH46H/pkginfo"
+run 5 "a registered package of the record's name: the pkgrm step first" "$APKG" -c "$K4" -f install zeth46
+echo "$OUT" | grep -qxF "    pkgrm ZETH46H" && [ "$(echo "$OUT" | grep -n '^    pkgrm' | cut -d: -f1)" -lt "$(echo "$OUT" | grep -n '^    mv' | cut -d: -f1)" ] \
+    && ok "  ... 'pkgrm ZETH46H' before the mv" || bad "pkgrm step" "$OUT"
+rm -rf "${ROOT:?}/var/sadm/pkg/ZETH46H"
+sed 's/^name .*/name kernel-k46-n/' "$REC/KERN46N" > "$REC/KERNH"
+kreset
+run 5 "a foreign record of the installed kernel's name refuses its reinstall" "$APKG" -c "$K4" -f install kernel-k46-n
+echo "$OUT" | grep -qF "apkg: kernel-k46-n already has a kernel-space record that apkg did not write: $REC/KERNH" \
+    && ! echo "$OUT" | grep -q "replaces\|two kernel records" \
+    && ok "  ... with this refusal, not a replace plan or the two-records one" || bad "foreign kernel record" "$OUT"
+rm -f "${REC:?}/KERNH"
+kreset
+run 5 "(the step, from a fresh refusal)" "$APKG" -c "$K4" -f install zeth46
+STEP=$(echo "$OUT" | sed -n 's/^    \(mv .*\)/\1/p'); [ -n "$STEP" ] && eval "$STEP"
+kreset
+run 0 "after the printed mv: zeth46 installs" "$APKG" -c "$K4" -f install zeth46
+[ -f "$REC/.ZETH46H.retired" ] && [ ! -f "$REC/ZETH46H" ] && [ -f "$REC/ZETH46" ] \
+    && ok "the retired record is kept under its dot-name; the package's own record stays" \
+    || bad "after the retire" "$(ls -a "$REC")"
+rm -f "${REC:?}/.ZETH46H.retired"
+
 # back to the static family once the module is removed
 "$APKG" -c "$K4" remove zeth46 >/dev/null 2>&1
 kreset

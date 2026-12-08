@@ -29,7 +29,7 @@
 
 #include <stdio.h>
 
-#define APKG_VERSION "0.3.25"
+#define APKG_VERSION "0.3.26"
 
 /*
  * Built-in defaults for every knob on the fetch path.  All seven are
@@ -613,6 +613,11 @@ struct kreplace {
     char pkginst[64];   /* the instance pkgrm removes                     */
     char line[16];      /* k30 | k46                                      */
 };
+/* 0.3.26: a record of a transaction's kernel-space package under another
+ * file name refuses the transaction, naming the step that retires it;
+ * before kspace_replaces() */
+extern int kspace_foreign(const struct conf *cf, struct pkgent **todo,
+                          int nt);
 extern int kspace_replaces(const struct conf *cf, struct pkgent **todo,
                            int nt, struct kreplace **rep, int *nrep);
 /* the trigger of C2-4 §3: `kbootset build` then `kbootset commit`
