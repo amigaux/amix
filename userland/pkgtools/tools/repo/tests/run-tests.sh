@@ -2230,17 +2230,17 @@ check "the module datastream carries /dev/zen0 as a pkgmap c entry (C3-5 v4 sect
     grep -aq '^1 c none /dev/zen0 51 0 0644 root root$' "$M26"
 cp "$FIX/TESTpkg.pkg" "$S26/stg/"
 printf 'zeth46: z3660eth-k46\n' > "$S26/stg/names.conf"
-printf 'z3660eth-k46: TESTpkg\n' > "$S26/stg/deps.conf"     # must not reach the row
+printf 'z3660eth-k46: TESTpkg\n' > "$S26/stg/deps.conf"     # the row's !deps= (C2-2 §1.5)
 python3 "$GEN" "$S26/stg" >"$WORK/t26.out" 2>"$WORK/t26.err"
 check "gen-catalog takes a staging root with a module package (rc 0, nothing skipped)" \
     bash -c "[ $? -eq 0 ] && ! grep -q SKIP '$WORK/t26.err'"
-ML="#kpkg z3660eth-k46 1.0.0-1 role=module line=k46 kabi=k46.1.0 pin=$MPIN size=$(wc -c < "$M26" | tr -d ' ') sha256=$(sha256sum "$M26" | cut -c1-64) file=base/zeth46-1.0.0-1.pkg pkginst=zeth46"
+ML="#kpkg z3660eth-k46 1.0.0-1 role=module line=k46 kabi=k46.1.0 pin=$MPIN !deps=TESTpkg size=$(wc -c < "$M26" | tr -d ' ') sha256=$(sha256sum "$M26" | cut -c1-64) file=base/zeth46-1.0.0-1.pkg pkginst=zeth46"
 check "the block is exactly the module's C2-2 row and its #kdesc line (C2-2 v9; NAME, no APKG_DESC)" \
     test "$(sed -n '/^#ext kpkg 1$/,/^#end kpkg$/p' "$S26/stg/catalog")" = "#ext kpkg 1
 $ML
 #kdesc z3660eth-k46 z3660eth-k46 test module
 #end kpkg"
-check "no depend= key on the row, though the object and deps.conf name dependencies" \
+check "no depend= key on the row, though the object names a dependency" \
     bash -c "! grep '^#kpkg z3660eth-k46 ' '$S26/stg/catalog' | grep -q 'depend'"
 check "the module package is no ordinary entry" \
     bash -c "! grep -v '^#' '$S26/stg/catalog' | grep -q zeth46"
@@ -2887,6 +2887,43 @@ done
 krowk k7 k46.1.2 "$(printf 'kabi-min=k46.1.0\nkabi-min=k46.1.2')" >/dev/null
 check "the first kabi-min= line wins, as for every sidecar key" \
     bash -c "grep '^#kpkg kernel-kd060a ' '$S33/k7/stg/catalog' | grep -q ' kabi-min=k46.1.0 '"
+
+# ---------------------------------------------------------------- T33p ---
+# A kernel-space row's !deps= (C2-2 §1.5): from the package's own pkginfo
+# APKG_DEPS, else deps.conf for a package without one; the two disagreeing,
+# a malformed floor or a package needing itself SKIPs it; gen-catalog says
+# which source it used.  Rows without either are as before.
+echo "T33p: a kernel-space row's !deps= from APKG_DEPS or deps.conf"
+kdeps() {  # kdeps <name> <APKG_DEPS or ""> <deps.conf line or "">: the row's keys after pin=
+    kpkg33 "$S33/$1" ""
+    { printf 'DIR /stand\nDIR /stand/k46\nCOPY /stand/k46/unix %s\nCOPY /stand/k46/kabi %s\n' \
+        "$S33/$1/src/stand/k46/unix" "$S33/$1/src/stand/k46/kabi"
+      [ -z "$2" ] || printf 'PKGINFO APKG_DEPS=%s\n' "$2"; } |
+        python3 "$MKDS" "$S33/$1/stg/kernel/KERNKD60-1.1.0.pkg" KERNKD60 1.1.0
+    [ -z "$3" ] || printf '%s\n' "$3" > "$S33/$1/stg/deps.conf"
+    python3 "$GEN" "$S33/$1/stg" >"$WORK/t33p-$1.out" 2>"$WORK/t33p-$1.err"
+    krow33 "$S33/$1" 2>/dev/null | sed -e 's/^.* pin=[^ ]*//' -e 's/ size=.*$//'
+}
+check "neither: the row as before" test "$(kdeps p0 '' '')" = ""
+check "pkginfo APKG_DEPS=amix-base>=1.0-46: !deps= after the other keys" \
+    test "$(kdeps p1 'amix-base>=1.0-46' '')" = " !deps=amix-base>=1.0-46"
+check "  ... and gen-catalog names the source" \
+    grep -qx "gen-catalog: kernel-kd060a 1.1.0: !deps=amix-base>=1.0-46, from its pkginfo APKG_DEPS" "$WORK/t33p-p1.out"
+check "deps.conf alone (catalog name): the row takes it" \
+    test "$(kdeps p2 '' 'kernel-kd060a: amix-base>=1.0-46')" = " !deps=amix-base>=1.0-46"
+check "  ... and says so" grep -q "!deps=amix-base>=1.0-46, from its deps.conf$" "$WORK/t33p-p2.out"
+check "both, the same (spacing normalised): taken" \
+    test "$(kdeps p3 'amix-base>=1.0-46' 'KERNKD60: amix-base>=1.0-46 ')" = " !deps=amix-base>=1.0-46"
+kdeps p4 'amix-base>=1.0-46' 'kernel-kd060a: amix-base>=1.0-45' >/dev/null
+check "both, differing: the kernel is SKIPped, both named" \
+    bash -c "! grep -q '^#kpkg kernel-kd060a ' '$S33/p4/stg/catalog' 2>/dev/null && grep -q 'pkginfo APKG_DEPS=amix-base>=1.0-46, deps.conf says amix-base>=1.0-45' '$WORK/t33p-p4.err'"
+kdeps p5 'amix-base>1.0-46' '' >/dev/null
+check "a malformed floor SKIPs it" \
+    bash -c "! grep -q '^#kpkg kernel-kd060a ' '$S33/p5/stg/catalog' 2>/dev/null && grep -q \"a floor is written 'name>=version'\" '$WORK/t33p-p5.err'"
+kdeps p6 'kernel-kd060a' '' >/dev/null
+check "a package needing itself SKIPs it" \
+    bash -c "! grep -q '^#kpkg kernel-kd060a ' '$S33/p6/stg/catalog' 2>/dev/null && grep -q 'depends on itself' '$WORK/t33p-p6.err'"
+check "APKG_DEPS=none: no key" test "$(kdeps p7 'none' '')" = ""
 
 # ---------------------------------------------------------------- T34 ----
 # assemble-release.py: one release tree from make dist's userland and kspace

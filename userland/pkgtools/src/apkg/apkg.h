@@ -549,7 +549,18 @@ extern int kpkg_write_record_fields(const struct conf *cf,
     const char *key, const char *name, const char *version, const char *role,
     const char *line, const char *kabi, const char *pin,
     const char *loaderv, const char *sha256, const char *pkginst,
-    const char *source);
+    const char *source, const char *deps);
+/* 0.3.26: the floors an installed kernel-space package's record keeps
+ * (its deps line, the entry's !deps=): laying name at ver, or removing
+ * it (ver NULL), below one is refused, naming that package.  A record
+ * the call replaces does not hold: one of todo[]'s kernel-space entries,
+ * the kernel of a line todo[] brings one for, or one named in gone[].
+ * EX_OK, or EX_DEPS with the message printed. */
+extern int kspace_holds(const struct conf *cf, const char *name,
+                        const char *ver, struct pkgent **todo, int nt,
+                        char **gone, int ngone);
+/* "a>=1,b" from an entry's deps (catalog form), or "-" when it has none */
+extern char *deps_field(const struct pkgent *e);
 /* the pkginst owning a recorded package's files (contents database);
  * 0 ok / -1 */
 extern int kpkg_owner(const struct conf *cf, const char *key,
@@ -616,12 +627,12 @@ struct kreplace {
     char pkginst[64];   /* the instance pkgrm removes                     */
     char line[16];      /* k30 | k46                                      */
 };
-/* 0.3.26: a record of a transaction's kernel-space package under another
- * file name refuses the transaction, naming the step that retires it;
- * before kspace_replaces() */
 /* "<fam>.<major>.<minor>" -> 0, else -1 */
 extern int kabi_parse(const char *tag, char *fam, unsigned famcap,
                       long *maj, long *min);
+/* 0.3.26: a record of a transaction's kernel-space package under another
+ * file name refuses the transaction, naming the step that retires it;
+ * before kspace_replaces() */
 extern int kspace_foreign(const struct conf *cf, struct pkgent **todo,
                           int nt);
 extern int kspace_replaces(const struct conf *cf, struct pkgent **todo,
@@ -733,6 +744,7 @@ struct txnpkg {
     char *role, *kline, *kabi, *pin, *loaderv, *sha256, *source;
                       /* kspace: the record's fields                  */
     char *reckey;     /* kspace: the record's file name (C2-2 v4)      */
+    char *deps;       /* kspace: the entry's !deps= ("a>=1,b"), or "-" */
 };
 
 struct txn {

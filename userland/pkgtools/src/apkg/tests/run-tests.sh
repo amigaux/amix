@@ -4764,6 +4764,100 @@ echo "$OUT" | grep -qx "apkg: mc: built for kabi k46.1.0, below the kernel kset-
     && [ ! -s "$SHIMLOG" ] && ok "  ... from the catalog entry of the installed version" || bad "installed floor" "$OUT"
 xreset
 
+# ------------------------------------------------ a kernel-space row's !deps= (0.3.26)
+# C2-2 §1.5: a #kpkg row names the ordinary packages it needs, with floors,
+# in the deps field's form.  An installed one below a floor joins the
+# transaction before kernel space (said, and in the -n plan); a floor the
+# catalog cannot meet refuses it before anything is laid; the record keeps
+# the floors (its deps line), so removing the package, or laying it below
+# one, is refused naming the kernel.  Old era plus amix-base 1.0-43.
+for v in 1.0-43 1.0-45 1.0-46; do
+    printf 'DIR /etc\nFILE /etc/amigaux-base base-%s\n' $v | python3 "$TESTS/mkds.py" "$XP/amixbase-$v.pkg" AMXBASE $v
+done
+zcat() {    # zcat <name> <amix-base version> <kernel lines>: repo and conf $XS/repo<name>, $XS/conf<name>
+    xcat "$XS/repo$1" $KB33 "$3" "$(xmods 1.0 k46.1.0 $PIN 'a b c d')" 3
+    { head -n 2 "$XS/repo$1/catalog"
+      echo "amix-base|$2|AMXBASE|amixbase-$2.pkg|$(md5of "$XP/amixbase-$2.pkg")|$(sizeof "$XP/amixbase-$2.pkg")|none|system|the base system"
+      tail -n +3 "$XS/repo$1/catalog"; } > "$XS/repo$1/catalog.new"
+    mv "$XS/repo$1/catalog.new" "$XS/repo$1/catalog"
+    mkkconf "$XS/conf$1" "file://$XS/repo$1"
+    sed -i -e "s|^cachedir=.*|cachedir=$XR/var/apkg/cache|" -e "s|^admin=.*|admin=$XR/var/apkg/admin|" "$XS/conf$1"
+}
+KDEPS=$(xk kset-k 1.5 kernel k46.1.0 $PIN kernel/ksetk-1.5f.pkg '!deps=amix-base>=1.0-46')
+zcat Z43 1.0-43 "$(xk kset-k 1.0 kernel k46.1.0 $PIN kernel/ksetk-1.0.pkg)"
+zcat Z45 1.0-45 "$KDEPS"
+zcat Z46 1.0-46 "$KDEPS"
+zcat ZP 1.0-46 "$(xk kset-k 1.5 kernel k46.1.0 $PIN kernel/ksetk-1.5f.pkg '!deps=amix-base>=')
+$(xk kset-j 1.5 kernel k46.1.0 $PIN kernel/ksetk-1.5f.pkg '!deps=amix-base !deps=amix-base')
+$(xk kset-i 1.5 kernel k46.1.0 $PIN kernel/ksetk-1.5f.pkg '!deps=amix-base>=1.0-46,kbootset')"
+xa -c "$XS/confZP" update >/dev/null 2>&1
+OUT=$(for n in kset-k kset-j kset-i; do xa -c "$XS/confZP" info $n 2>&1; done)
+echo "$OUT" | grep -q "^Refused:     bad !deps amix-base>=$" \
+    && echo "$OUT" | grep -q "^Refused:     duplicate key !deps$" \
+    && echo "$OUT" | grep -q "^Depends:     amix-base (1.0-46 or newer), kbootset$" \
+    && ok "!deps=: a malformed floor or a second key refuses the entry; info shows the floors" \
+    || bad "!deps parser" "$OUT"
+
+xinit43() {  # the old era with amix-base 1.0-43, which the installer lays (never apkg)
+    xreset; xa -c "$XS/confZ43" update >/dev/null 2>&1
+    mkdir -p "$XR/var/sadm/pkg/AMXBASE"
+    printf 'PKG=AMXBASE\nNAME=the base system\nVERSION=1.0-43\nCATEGORY=system\n' > "$XR/var/sadm/pkg/AMXBASE/pkginfo"
+    kreset; }
+xinit43
+grep -q "^VERSION=1.0-43" "$XR/var/sadm/pkg/AMXBASE/pkginfo" && ok "amix-base 1.0-43 on the old era" \
+    || bad "amix-base 1.0-43" "$(ls "$XR/var/sadm/pkg")"
+xa -c "$XS/confZ45" update >/dev/null 2>&1
+run 5 "upgrade kset-k (!deps=amix-base>=1.0-46), the catalog has 1.0-45: refused" xa -c "$XS/confZ45" upgrade kset-k
+echo "$OUT" | grep -qx "apkg: kset-k 1.5 needs amix-base 1.0-46 or newer; the catalog has amix-base 1.0-45" \
+    && [ ! -s "$SHIMLOG" ] && [ ! -s "$KLOG" ] && grep -qx "version 1.0" "$XR/var/apkg/kpkg/kset-k" \
+    && ok "  ... in the agreed words, before anything is laid" || bad "unmet floor" "$OUT"
+run 5 "  ... -n says the same" xa -c "$XS/confZ45" -n upgrade kset-k
+
+xa -c "$XS/confZ46" update >/dev/null 2>&1
+run 0 "-n upgrade kset-k: amix-base 1.0-43 is brought to 1.0-46 first" xa -c "$XS/confZ46" -n upgrade kset-k
+B=$(echo "$OUT" | grep -n "would run: .*amixbase-1.0-46.pkg AMXBASE$" | cut -d: -f1)
+K=$(echo "$OUT" | grep -n "would run: .*ksetk-1.5f.pkg KSETK$" | cut -d: -f1)
+echo "$OUT" | grep -qx "upgrading amix-base 1.0-43 -> 1.0-46 (kset-k 1.5 needs 1.0-46 or newer)" \
+    && [ -n "$B" ] && [ -n "$K" ] && [ "$B" -lt "$K" ] \
+    && ok "  ... said, and in the plan before the kernel" || bad "-n floor plan" "$OUT"
+run 0 "upgrade kset-k" xa -c "$XS/confZ46" upgrade kset-k
+B=$(grep -n "AMXBASE$" "$SHIMLOG" | head -1 | cut -d: -f1); K=$(grep -n "KSETK$" "$SHIMLOG" | head -1 | cut -d: -f1)
+grep -q "^VERSION=1.0-46" "$XR/var/sadm/pkg/AMXBASE/pkginfo" && [ -n "$B" ] && [ -n "$K" ] && [ "$B" -lt "$K" ] \
+    && grep -qx "version 1.5" "$XR/var/apkg/kpkg/kset-k" && grep -qx "deps amix-base>=1.0-46" "$XR/var/apkg/kpkg/kset-k" \
+    && ok "  ... amix-base 1.0-46 laid first; the record keeps deps amix-base>=1.0-46" \
+    || bad "floor upgrade" "$(cat "$SHIMLOG" "$XR/var/apkg/kpkg/kset-k")"
+kreset
+run 5 "remove amix-base under the kernel that needs it: refused" xa -c "$XS/confZ46" remove amix-base
+echo "$OUT" | grep -qx "apkg: kset-k 1.5 (installed) needs amix-base 1.0-46 or newer: amix-base stays" \
+    && [ ! -s "$SHIMLOG" ] && ok "  ... naming the kernel" || bad "remove under a floor" "$OUT"
+run 5 "  ... -n and purge say the same" xa -c "$XS/confZ46" -n purge amix-base
+xa -c "$XS/confZ45" update >/dev/null 2>&1
+run 5 "-f install amix-base 1.0-45 below the kernel's floor: refused" xa -c "$XS/confZ45" -f install amix-base
+echo "$OUT" | grep -qx "apkg: kset-k 1.5 (installed) needs amix-base 1.0-46 or newer; this would lay amix-base 1.0-45" \
+    && [ ! -s "$SHIMLOG" ] && grep -q "^VERSION=1.0-46" "$XR/var/sadm/pkg/AMXBASE/pkginfo" \
+    && ok "  ... naming the kernel; amix-base 1.0-46 stays" || bad "downgrade under a floor" "$OUT"
+xa -c "$XS/confZ46" update >/dev/null 2>&1
+run 0 "-f install amix-base 1.0-46 (at the floor) passes" xa -c "$XS/confZ46" -n -f install amix-base
+
+# the journal carries the floors (apkg-txn 4) and recover writes them
+xinit43; xa -c "$XS/confZ46" update >/dev/null 2>&1; echo KSETK > "$WORK/kshim.die"
+xa -c "$XS/confZ46" upgrade kset-k > /dev/null 2>&1
+head -1 "$XR/var/apkg/txn" 2>/dev/null | grep -qx "apkg-txn 4" && grep -q "^pkg .* kset-k 1.5 KSETK .* kset-k amix-base>=1.0-46$" "$XR/var/apkg/txn" \
+    && grep -q "^pkg .* amix-base 1.0-46 AMXBASE .* - -$" "$XR/var/apkg/txn" \
+    && ok "an interrupted upgrade: journal version 4, the kernel's line ends in its !deps=" \
+    || bad "journal v4" "$(cat "$XR/var/apkg/txn" 2>&1)"
+kreset
+run 0 "recover finishes it" xa -c "$XS/confZ46" recover
+grep -qx "deps amix-base>=1.0-46" "$XR/var/apkg/kpkg/kset-k" && ok "  ... and the record has the deps line" \
+    || bad "recover deps" "$(cat "$XR/var/apkg/kpkg/kset-k")"
+xreset
+head -1 "$XR/var/apkg/txn" 2>/dev/null | grep -q . && bad "journal left after xreset" || true
+echo KSETK > "$WORK/kshim.die"; xa -c "$XS/confA" -f install kset-k > /dev/null 2>&1
+head -1 "$XR/var/apkg/txn" 2>/dev/null | grep -qx "apkg-txn 3" && ok "a transaction without !deps= writes journal version 3, as before" \
+    || bad "journal v3" "$(cat "$XR/var/apkg/txn" 2>&1)"
+kreset; xa -c "$XS/confA" -f recover >/dev/null 2>&1; rm -f "$XR/var/apkg/txn"
+xreset
+
 # ------------------------------------------------ the loader on the boot store (0.3.25)
 # A kernel row's !loader-min= (the build needs that loader) and loader-gain=
 # (the kernel makes more of the machine with it), C2-2.  Its own kbootset

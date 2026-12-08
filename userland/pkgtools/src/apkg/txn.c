@@ -24,10 +24,13 @@
  *   kspace <0|1>
  *   pkg <done> <ow> <kspace> <size> <name> <version> <pkginst> <hash>
  *       <staged> <role> <line> <kabi> <pin> <loader> <sha256> <source>
- *       <reckey>
+ *       <reckey> [<deps>]
  *
  * (version 2: <loader>, the loader= of a loader entry, C2-2 v3;
- *  version 3: <reckey>, the record's file name, C2-2 v4)
+ *  version 3: <reckey>, the record's file name, C2-2 v4;
+ *  version 4: <deps>, a kernel-space entry's !deps=, C2-2 §1.5 -- written
+ *  only when a package has one, so every other journal stays version 3,
+ *  which this apkg reads too, its <deps> "-")
  *
  * Absent values are "-".  <hash> is the catalog's md5 (userland) or
  * sha256 (kernel space) of <staged>, or "-" when <staged> is not the
@@ -44,6 +47,7 @@
 #include "apkg.h"
 
 #define TXN_MAGIC "apkg-txn 3"
+#define TXN_MAGIC4 "apkg-txn 4"
 #define TXN_FIELDS 17
 
 static const char *dash(const char *s)
@@ -107,6 +111,7 @@ void txn_add(struct txn *t, const struct pkgent *e, const char *pkginst,
     /* the record file: the entry's pkginst= else its name (C2-2 v4 §2),
      * which is what struct pkgent's pkginst holds for kernel space */
     p->reckey = xstrdup(dash(e->kspace ? e->pkginst : NULL));
+    p->deps = e->kspace ? deps_field(e) : xstrdup("-");
 }
 
 void txn_free(struct txn *t)
@@ -129,6 +134,7 @@ void txn_free(struct txn *t)
         free(p->sha256);
         free(p->source);
         free(p->reckey);
+        free(p->deps);
     }
     if (t->p != NULL)
         free((char *)t->p);
@@ -165,6 +171,7 @@ int txn_save(const struct conf *cf, const struct txn *t)
     FILE *fp;
     const struct txnpkg *p;
     int i;
+    int v4;
 
     if (opt_dryrun)
         return 0;
@@ -191,7 +198,11 @@ int txn_save(const struct conf *cf, const struct txn *t)
         free(tmp);
         return -1;
     }
-    fprintf(fp, "%s\n", TXN_MAGIC);
+    v4 = 0;
+    for (i = 0; i < t->n; i++)
+        if (strcmp(t->p[i].deps, "-") != 0)
+            v4 = 1;
+    fprintf(fp, "%s\n", v4 ? TXN_MAGIC4 : TXN_MAGIC);
     fprintf(fp, "verb %s\n", t->verb);
     fprintf(fp, "state %s\n", t->state);
     fprintf(fp, "started %ld\n", t->started);
@@ -199,10 +210,13 @@ int txn_save(const struct conf *cf, const struct txn *t)
     for (i = 0; i < t->n; i++) {
         p = &t->p[i];
         fprintf(fp, "pkg %d %d %d %ld %s %s %s %s %s %s %s %s %s %s %s %s "
-                "%s\n", p->done, p->ow, p->kspace, p->size, p->name,
+                "%s", p->done, p->ow, p->kspace, p->size, p->name,
                 p->version, p->pkginst, p->hash, p->staged, p->role,
                 p->kline, p->kabi, p->pin, p->loaderv, p->sha256,
                 p->source, p->reckey);
+        if (v4)
+            fprintf(fp, " %s", p->deps);
+        fprintf(fp, "\n");
     }
     if (fclose(fp) != 0 || rename(tmp, cf->txnfile) != 0) {
         warnx2("cannot write the journal %s", cf->txnfile);
@@ -246,28 +260,31 @@ int txn_load(const struct conf *cf, struct txn *t)
 {
     FILE *fp;
     char line[4096];
-    char *f[TXN_FIELDS + 2];
+    char *f[TXN_FIELDS + 3];
     struct txnpkg *p;
     unsigned len;
     int nf;
     int lineno;
+    int v4;
 
     memset((char *)t, 0, sizeof(*t));
     fp = fopen(cf->txnfile, "r");
     if (fp == NULL)
         return -1;
     lineno = 0;
+    v4 = 0;
     while (fgets(line, (int)sizeof(line), fp) != NULL) {
         lineno++;
         len = (unsigned)strlen(line);
         while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
             line[--len] = '\0';
         if (lineno == 1) {
-            if (strcmp(line, TXN_MAGIC) != 0)
+            v4 = strcmp(line, TXN_MAGIC4) == 0;
+            if (!v4 && strcmp(line, TXN_MAGIC) != 0)
                 goto bad;
             continue;
         }
-        nf = split_blank(line, f, TXN_FIELDS + 2);
+        nf = split_blank(line, f, TXN_FIELDS + 3);
         if (nf == 0)
             continue;
         if (strcmp(f[0], "verb") == 0 && nf == 2) {
@@ -278,7 +295,8 @@ int txn_load(const struct conf *cf, struct txn *t)
             t->started = atol(f[1]);
         } else if (strcmp(f[0], "kspace") == 0 && nf == 2) {
             t->kspace = atoi(f[1]);
-        } else if (strcmp(f[0], "pkg") == 0 && nf == TXN_FIELDS + 1) {
+        } else if (strcmp(f[0], "pkg") == 0 &&
+                   nf == TXN_FIELDS + 1 + v4) {
             t->p = (struct txnpkg *)xrealloc((char *)t->p,
                 (unsigned)((t->n + 1) * sizeof(struct txnpkg)));
             p = &t->p[t->n++];
@@ -299,6 +317,7 @@ int txn_load(const struct conf *cf, struct txn *t)
             p->sha256 = xstrdup(f[15]);
             p->source = xstrdup(f[16]);
             p->reckey = xstrdup(f[17]);
+            p->deps = xstrdup(v4 ? f[18] : "-");
         } else {
             goto bad;
         }

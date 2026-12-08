@@ -106,6 +106,7 @@ struct krec {
     char kabi[128];
     char pin[256];
     char firstfile[1024];   /* path of the first `file` line */
+    char deps[1024];        /* its deps line (0.3.26), "" when none */
 };
 
 /* The record FILE is named by the package's pkginst -- its pkginst=,
@@ -177,6 +178,8 @@ static int rec_read(const struct conf *cf, const char *key, struct krec *r)
             copyval(r->kabi, sizeof(r->kabi), v);
         else if (strcmp(line, "pin") == 0)
             copyval(r->pin, sizeof(r->pin), v);
+        else if (strcmp(line, "deps") == 0)
+            copyval(r->deps, sizeof(r->deps), v);
         else if (strcmp(line, "file") == 0 && r->firstfile[0] == '\0') {
             sp = strchr(v, ' ');
             if (sp != NULL)
@@ -914,7 +917,7 @@ int kpkg_write_record_fields(const struct conf *cf,
     const char *key, const char *name, const char *version, const char *role,
     const char *line, const char *kabi, const char *pin,
     const char *loaderv, const char *sha256, const char *pkginst,
-    const char *source)
+    const char *source, const char *deps)
 {
     struct files_ctx c;
     char *path;
@@ -972,6 +975,10 @@ int kpkg_write_record_fields(const struct conf *cf,
         fprintf(fp, "pin %s\n", pin);
     }
     fprintf(fp, "sha256 %s\n", sha256);
+    /* C2-2 §2 (0.3.26): the entry's !deps=, the floors that hold while
+     * it is installed (kspace_holds) */
+    if (deps != NULL && strcmp(deps, "-") != 0)
+        fprintf(fp, "deps %s\n", deps);
     fprintf(fp, "source %s\n", source);
     fprintf(fp, "installed %ld\n", (long)time((time_t *)0));
     fprintf(fp, "verified no\n");
@@ -1013,10 +1020,92 @@ out:
 int kpkg_write_record(const struct conf *cf, const struct pkgent *e,
                       const char *pkginst, const char *source)
 {
-    return kpkg_write_record_fields(cf, e->pkginst, e->name, e->version,
-                                    e->role,
-                                    e->kline, e->kabi, e->pin, e->loaderv,
-                                    e->sha256, pkginst, source);
+    char *deps;
+    int rc;
+
+    deps = deps_field(e);
+    rc = kpkg_write_record_fields(cf, e->pkginst, e->name, e->version,
+                                  e->role,
+                                  e->kline, e->kabi, e->pin, e->loaderv,
+                                  e->sha256, pkginst, source, deps);
+    free(deps);
+    return rc;
+}
+
+/* does the call replace or remove the package of record r (file key)? */
+static int rec_goes(const struct krec *r, const char *key,
+                    struct pkgent **todo, int nt, char **gone, int ngone)
+{
+    int i;
+
+    for (i = 0; i < nt; i++) {
+        if (!todo[i]->kspace)
+            continue;
+        if (strcmp(todo[i]->pkginst, key) == 0 ||
+            strcmp(todo[i]->name, r->name) == 0)
+            return 1;
+        /* one kernel package per line (C2-2 v5 §2.1): a new kernel
+         * replaces the line's other one */
+        if (strcmp(r->role, "kernel") == 0 &&
+            strcmp(todo[i]->role, "kernel") == 0 &&
+            strcmp(todo[i]->kline, r->line) == 0)
+            return 1;
+    }
+    for (i = 0; i < ngone; i++)
+        if (strcmp(gone[i], key) == 0 || strcmp(gone[i], r->name) == 0)
+            return 1;
+    return 0;
+}
+
+int kspace_holds(const struct conf *cf, const char *name, const char *ver,
+                 struct pkgent **todo, int nt, char **gone, int ngone)
+{
+    DIR *d;
+    struct dirent *de;
+    struct krec r;
+    char *p;
+    char *tok;
+    char *op;
+    int bad;
+
+    d = opendir(cf->kpkgdir);
+    if (d == NULL)
+        return EX_OK;
+    bad = 0;
+    while ((de = readdir(d)) != NULL) {
+        if (rec_skip(de->d_name) || rec_read(cf, de->d_name, &r) != 0 ||
+            r.deps[0] == '\0' || rec_goes(&r, de->d_name, todo, nt, gone,
+                                          ngone))
+            continue;
+        for (p = r.deps; p != NULL; ) {
+            tok = p;
+            p = strchr(p, ',');
+            if (p != NULL)
+                *p++ = '\0';
+            op = strstr(tok, ">=");
+            if (op != NULL) {
+                *op = '\0';
+                op += 2;
+            }
+            if (strcmp(tok, name) != 0)
+                continue;
+            if (ver == NULL) {
+                if (op != NULL)
+                    warnx2("%s %s (installed) needs %s %s or newer: %s "
+                           "stays", r.name, r.version, name, op, name);
+                else
+                    warnx2("%s %s (installed) needs %s: %s stays", r.name,
+                           r.version, name, name);
+                bad = 1;
+            } else if (op != NULL && apkg_vercmp(ver, op) < 0) {
+                warnx2("%s %s (installed) needs %s %s or newer; this would "
+                       "lay %s %s", r.name, r.version, name, op, name, ver);
+                bad = 1;
+            }
+        }
+    }
+    closedir(d);
+    return bad ? EX_DEPS : EX_OK;
 }
 
 /* ---------------- pre-flight ---------------- */

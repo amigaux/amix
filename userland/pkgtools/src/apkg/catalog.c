@@ -234,6 +234,8 @@ static int kdup(int *seen, struct pkgent *e, const char *key)
     return 0;
 }
 
+static int parse_deps(const char *field, struct pkgent *e);
+
 /* parse one "#kpkg ..." line (writable) into e.  Returns 0 (entry
  * parsed; e->refused may be set) or -1 (catalog format error). */
 static int parse_kpkg(char *line, struct pkgent *e, const char *path,
@@ -248,7 +250,7 @@ static int parse_kpkg(char *line, struct pkgent *e, const char *path,
     int i;
     int seen_role, seen_line, seen_kabi, seen_pin, seen_size, seen_sha,
         seen_file, seen_pkginst, seen_offset, seen_loader, seen_kbootset,
-        seen_ldrmin, seen_ldrgain, seen_kabimin;
+        seen_ldrmin, seen_ldrgain, seen_kabimin, seen_deps;
     int loader;
 
     nt = 0;
@@ -281,7 +283,8 @@ static int parse_kpkg(char *line, struct pkgent *e, const char *path,
     e->version = xstrdup(tok[2]);
     seen_role = seen_line = seen_kabi = seen_pin = seen_size = seen_sha =
         seen_file = seen_pkginst = seen_offset = seen_loader =
-        seen_kbootset = seen_ldrmin = seen_ldrgain = seen_kabimin = 0;
+        seen_kbootset = seen_ldrmin = seen_ldrgain = seen_kabimin =
+        seen_deps = 0;
     for (i = 3; i < nt; i++) {
         eq = strchr(tok[i], '=');
         if (eq == NULL || eq == tok[i]) {
@@ -385,6 +388,14 @@ static int parse_kpkg(char *line, struct pkgent *e, const char *path,
                 e->ldrmin = atoi(val);
             else
                 e->ldrgain = atoi(val);
+        } else if (strcmp(key, "!deps") == 0) {
+            /* C2-2 §1.5 (0.3.26): the packages it needs, with floors, in
+             * the ordinary deps field's form (mandatory: an older apkg
+             * refuses the row rather than lay it without them) */
+            if (kdup(&seen_deps, e, key))
+                continue;
+            if (parse_deps(val, e) != 0)
+                krefuse(e, "bad !deps", val);
         } else if (strcmp(key, "!apkg") == 0) {
             /* the lowest apkg that may install the entry */
             if (!safe_word(val)) {
@@ -483,9 +494,7 @@ static int parse_kpkg(char *line, struct pkgent *e, const char *path,
     else
         sprintf(e->desc, "kernel-space %s, line %s, kabi %s",
                 e->role, e->kline, e->kabi);
-    e->deps = NULL;
-    e->depmin = NULL;
-    e->ndeps = 0;
+    /* deps/depmin/ndeps: the row's !deps= (0.3.26), or none (memset) */
     if (e->refused != NULL)
         note("%s:%d: kernel-space entry %s refused: %s",
              path, lineno, e->name, e->refused);
@@ -565,6 +574,28 @@ static int dep_word(const char *s)
 {
     return safe_word(s) && strchr(s, '>') == NULL &&
            strchr(s, '<') == NULL && strchr(s, '=') == NULL;
+}
+
+char *deps_field(const struct pkgent *e)
+{
+    char *s;
+    char *t;
+    int i;
+
+    if (e->ndeps == 0)
+        return xstrdup("-");
+    s = xstrdup("");
+    for (i = 0; i < e->ndeps; i++) {
+        t = cat3(s, i > 0 ? "," : "", e->deps[i]);
+        free(s);
+        s = t;
+        if (e->depmin != NULL && e->depmin[i] != NULL) {
+            t = cat3(s, ">=", e->depmin[i]);
+            free(s);
+            s = t;
+        }
+    }
+    return s;
 }
 
 /* deps field -> e->deps (names) and e->depmin (the floor of each, or

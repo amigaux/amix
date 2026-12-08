@@ -760,6 +760,26 @@ def kernel_sidecar(buf, params, pkgmap_text):
         loader_need(path, keys), kabi_min(keys)
 
 
+def kspace_deps(name, pkginst, params, deps_conf):
+    """C2-2 section 1.5: a kernel-space row's !deps= (the packages it
+    needs, floors as in the deps field) and where it came from -- the
+    package's own pkginfo APKG_DEPS, else deps.conf for a package without
+    one; the two disagreeing is Malformed.  ("none", None) for none."""
+    own = normalize_deps(params.get("APKG_DEPS", ""))
+    conf = deps_conf.get(name, pkginst)
+    conf = normalize_deps(conf) if conf is not None else "none"
+    if own != "none" and conf != "none" and own != conf:
+        raise Malformed("kernel-space package: pkginfo APKG_DEPS=%s, "
+                        "deps.conf says %s" % (own, conf))
+    deps = own if own != "none" else conf
+    if deps == "none":
+        return "none", None
+    dep_floors(deps)                    # a malformed floor SKIPs it
+    if any(d == name for d, _ in dep_floors(deps)):
+        raise Malformed("kernel-space package: %s depends on itself" % name)
+    return deps, ("pkginfo APKG_DEPS" if own != "none" else "deps.conf")
+
+
 def kabi_min(keys):
     """C2-2, C3-3: the sidecar's kabi-min=, the lowest
     module kabi minor the kernel takes -- a tag of the kernel's own family
@@ -1451,6 +1471,7 @@ def build_entry(path, relname, deps_conf, names_conf, cats_conf, cat_groups,
         if len(version.split()) != 1:
             raise Malformed("kernel-space VERSION %r is not one token"
                             % version)
+        kdeps, kdsrc = kspace_deps(name, pkginst, params, deps_conf)
         if role == "kernel":
             kbconf = as_layers("kbootset.conf", kbootset_conf).get(
                 "%s %s" % (name, version))
@@ -1493,7 +1514,7 @@ def build_entry(path, relname, deps_conf, names_conf, cats_conf, cat_groups,
             "pkginst": pkginst, "filename": fname, "role": role,
             "line": kline, "kabi": kabi, "pin": pin, "loader": loader,
             "kbootset": kbmin, "loadermin": lfloor, "loadergain": lgain,
-            "kabimin": kmin,
+            "kabimin": kmin, "deps": kdeps,
             "size": str(len(raw)),
             "sha256": hashlib.sha256(raw).hexdigest(),
             "md5": hashlib.md5(raw).hexdigest(),
@@ -1512,6 +1533,9 @@ def build_entry(path, relname, deps_conf, names_conf, cats_conf, cat_groups,
                 ("kabi=%s pin=%s (%s)" % (kabi, pin, ".moddata"
                                           if role == "module" else
                                           "sidecar"))))
+        if kdsrc is not None:
+            print("gen-catalog: %s %s: !deps=%s, from its %s"
+                  % (name, version, kdeps, kdsrc))
         return entry
 
     deps_raw = deps_conf.get(name, pkginst,
@@ -1603,6 +1627,8 @@ def kpkg_line(e):
             keys += " loader-gain=%d" % e["loadergain"]
         if e.get("kabimin"):
             keys += " kabi-min=%s" % e["kabimin"]
+    if e.get("deps", "none") != "none":
+        keys += " !deps=%s" % e["deps"]
     line = ("#kpkg %s %s role=%s %s size=%s sha256=%s file=%s pkginst=%s"
             % (e["name"], e["version"], e["role"], keys, e["size"],
                e["sha256"], e["filename"], e["pkginst"]))
@@ -1994,7 +2020,7 @@ def main(argv):
     # would refuse the package.  A warning only; assemble-release refuses
     # it against the release's live rows.
     vers = dict((e["name"], e["version"]) for e in entries)
-    for e in entries:
+    for e in entries + kentries:
         for d, floor in dep_floors(e["deps"]):
             if floor is not None and d in vers and vercmp(vers[d], floor) < 0:
                 print("gen-catalog: warning: %s needs %s %s or newer; this "

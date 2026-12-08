@@ -152,7 +152,8 @@ PKGTRANS="$HOSTBIN/pkgtrans"
 # under another file name (an image build's or a hand install's) refuses
 # the transaction before anything is fetched, naming the step that
 # retires it.  A kernel row's kabi-min= (C2-2) is a floor on its modules'
-# kabi minor, checked before anything is laid.
+# kabi minor, checked before anything is laid.  A kernel-space row's !deps=
+# (C2-2) brings its packages' floors first, and its record keeps them.
 VER_APKG="0.3.26"
 # VER_ENG: 1.12.1 (2026-10-05) -- the first engine mint whose binaries carry
 # no 68060-unimplemented integer instruction (heirloom/amix-cc expands the

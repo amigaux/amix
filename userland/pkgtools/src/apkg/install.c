@@ -729,6 +729,22 @@ static int upgrade_floors(const struct conf *cf, struct catalog *cat,
     return EX_OK;
 }
 
+/* 0.3.26: what todo[] lays keeps the floors of the installed
+ * kernel-space packages it does not replace (their records' deps lines):
+ * every one it would break is named.  EX_OK or EX_DEPS. */
+static int holds_lay(const struct conf *cf, struct pkgent **todo, int nt)
+{
+    int rc;
+    int i;
+
+    rc = EX_OK;
+    for (i = 0; i < nt; i++)
+        if (kspace_holds(cf, todo[i]->name, todo[i]->version, todo, nt,
+                         NULL, 0) != EX_OK)
+            rc = EX_DEPS;
+    return rc;
+}
+
 /* the record's `source` (C2-2 §2/§3): the catalog URL for HTTP, the
  * mount path or the raw device as apkg saw it for a medium */
 static char *source_id(const struct source *s)
@@ -951,7 +967,7 @@ static int install_one(const struct conf *cf, const char *pkgadd,
     rc = kpkg_write_record_fields(cf, p->reckey, p->name, p->version,
                                   p->role,
                                   p->kline, p->kabi, p->pin, p->loaderv,
-                                  p->sha256, pkginst, p->source);
+                                  p->sha256, pkginst, p->source, p->deps);
     return rc;
 }
 
@@ -1338,6 +1354,8 @@ int cmd_install(const struct conf *cf, struct catalog *cat,
     nrep = 0;
     rc = txn_refuse_if_pending(cf) != 0 ? EX_USAGE :
          kspace_foreign(cf, todo, nt);
+    if (rc == EX_OK)
+        rc = holds_lay(cf, todo, nt);
     if (rc == EX_OK)
         rc = kspace_replaces(cf, todo, nt, &rep, &nrep);
     if (rc == EX_OK)
@@ -1772,6 +1790,13 @@ int cmd_upgrade(const struct conf *cf, struct catalog *cat,
     }
     kspace_expand(cf, cat, &todo, &ow, &nt);
     kspace_floor(cf, cat, &todo, &ow, &nt);
+    /* 0.3.26: the floors of what the kernel brought (a !deps= row) */
+    if (upgrade_floors(cf, cat, &todo, &ow, &nt) != EX_OK) {
+        warnx2("nothing was upgraded");
+        free((char *)todo);
+        free((char *)ow);
+        return EX_DEPS;
+    }
     order_deps(cat, todo, ow, nt);
     order_set(todo, ow, nt);
     /* an upgrade keeps its pkginst, so it replaces no other kernel
@@ -1781,6 +1806,8 @@ int cmd_upgrade(const struct conf *cf, struct catalog *cat,
     nrep = 0;
     rc = txn_refuse_if_pending(cf) != 0 ? EX_USAGE :
          kspace_foreign(cf, todo, nt);
+    if (rc == EX_OK && (rc = holds_lay(cf, todo, nt)) != EX_OK)
+        warnx2("nothing was changed");
     if (rc == EX_OK)
         rc = kspace_replaces(cf, todo, nt, &rep, &nrep);
     if (rc == EX_OK) {
@@ -1992,6 +2019,15 @@ int cmd_remove(const struct conf *cf, struct catalog *cat,
                 break;
         if (j < i)
             continue;                         /* named twice */
+        /* 0.3.26: an installed kernel-space package that needs it, and
+         * stays, keeps it (its record's deps line); first, so the
+         * package that holds it is named whatever else refuses */
+        if (kspace_holds(cf, names[i], NULL, NULL, 0, names, nnames) !=
+            EX_OK) {
+            if (first == EX_OK)
+                first = EX_DEPS;
+            continue;
+        }
         r = remove_plan(cf, cat, names[i], &pl[np]);
         if (r != EX_OK) {
             if (first == EX_OK)

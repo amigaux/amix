@@ -639,15 +639,7 @@ fall below the kernel row's
 when it has one (apkg 0.3.26; the floor kbootset's gate 2 reads from the
 kernel's own sidecar), and
 the compiler pins must be equal; a static kernel takes no modules; a
-new kernel may not strand an installed module of its line.  A kernel
-upgrade that raises the floor brings each installed module below it from
-the catalog, at or above the floor, in the same transaction; with no such
-version the upgrade is refused before anything is laid:
-.RS
-.nf
-apkg: mc: built for kabi k46.1.0, below the kernel kset-k's floor kabi-min k46.1.1: upgrade its package
-.fi
-.RE  Every
+new kernel may not strand an installed module of its line.  Every
 installed module the transaction does not move is checked against the
 kernel its line will have, in every line, as kbootset's gate 2 checks
 the generation; each misfit is named with the reason, then one summary:
@@ -673,6 +665,51 @@ of another kernel package of the line), the advice is to name it in the
 same call ("'apkg upgrade' with no names takes every newer package"),
 or remove it.  A module that does not fit the installed kernel, or has
 no kernel of its line, is named last: upgrade or remove it.
+.PP
+A kernel upgrade that raises the
+.B kabi\-min=
+floor brings each installed module below it from the catalog, at or
+above the floor, in the same transaction; with no such version the
+upgrade is refused before anything is laid:
+.RS
+.nf
+apkg: mc: built for kabi k46.1.0, below the kernel kset-k's floor kabi-min k46.1.1: upgrade its package
+.fi
+.RE
+.PP
+A kernel-space row may name the ordinary packages it needs, with floors,
+in
+.B !deps=
+(apkg 0.3.26; the form of the deps field, e.g.
+.BR !deps=amix\-base>=1.0\-46 ;
+an older apkg refuses the row).  An installed one below a floor is
+upgraded in the same transaction, before kernel space, and said, with
+.B \-n
+too:
+.RS
+.nf
+upgrading amix-base 1.0-43 -> 1.0-46 (kernel-k30-m 1.1 needs 1.0-46 or newer)
+.fi
+.RE
+.PP
+A floor the catalog cannot meet refuses the transaction before anything
+is fetched:
+.RS
+.nf
+apkg: kernel-k30-m 1.1 needs amix-base 1.0-46 or newer; the catalog has amix-base 1.0-45
+.fi
+.RE
+.PP
+The record keeps the floors (its
+.B deps
+line), and they hold while the package is installed: removing or purging
+a package it needs, or laying one below its floor, is refused, naming it,
+until a transaction replaces it:
+.RS
+.nf
+apkg: kernel-k30-m 1.1 (installed) needs amix-base 1.0-46 or newer: amix-base stays
+.fi
+.RE
 .PP
 A no-name
 .B upgrade
