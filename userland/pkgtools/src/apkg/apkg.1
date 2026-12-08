@@ -1,6 +1,6 @@
 .\" apkg.1 - manual page for apkg, the Amix remote package client.
 .\" Copyright (c) 2026 Jussi Alanärä.  MIT license - see LICENSE.
-.TH APKG 1 "December 2026" "apkg 0.3.24" "Amix User Commands"
+.TH APKG 1 "December 2026" "apkg 0.3.25" "Amix User Commands"
 .SH NAME
 apkg \- remote package client for Amiga Unix (SVR4)
 .SH SYNOPSIS
@@ -330,7 +330,10 @@ installs again, from the catalog, every package an install left partial;
 and while the pending note of a refused kernel-space set is there (see
 .BR "KERNEL SPACE" ),
 it runs the kbootset build and commit again, and a commit that succeeds
-clears the note.
+clears the note.  From apkg 0.3.25 it does the same, after writing the
+loader to the boot store again, when the loader a transaction wrote did
+not complete a boot or was not written (see
+.BR "KERNEL SPACE" ).
 .TP
 .B version
 Print the client version.
@@ -718,6 +721,59 @@ then try again" (or that the catalog has no newer apkg).  A no-name
 .B upgrade
 that leaves such an entry out and takes apkg itself runs the new apkg
 for the rest, which takes the entry in the same call.
+.PP
+.B The loader on the boot store
+(apkg 0.3.25).  Installing the loader package changes
+.B /stand/loader
+and not the boot store; kbootset writes a loader to the store only when
+asked.  A kernel row may carry
+.BI !loader-min= n ,
+the loader version the store must have for kbootset to compose a
+generation with that kernel, and
+.BI loader-gain= n ,
+a loader version the kernel makes more of the machine with (it boots on
+an older one).  apkg reads the store's loader with
+.B kbootset status
+before anything is fetched.  When it is older than the transaction's
+kernel needs, or than it gains from, the transaction writes the loader
+package's boot2 to the store before its build:
+.PP
+.RS
+.nf
+with loader version 5 needed (the boot store runs version 4): the loader is written before the build
+kbootset: loader version 5 installed on trial; power-cycle to boot it
+\&...
+apkg: generation 8 committed; power-cycle to boot it
+.fi
+.RE
+.PP
+The catalog's loader package joins the transaction when the installed one
+is older ("with the loader it needs: upgrading loader-amix ... -> ...").
+The compose check composes as if the new loader were already there, so
+one power-cycle boots both, the loader on trial.  When the new loader
+does not complete that boot, the machine boots the old loader and the
+generation it booted before; the new generation is marked bad, and
+.B "apkg recover"
+writes the loader again and composes the set again.
+.PP
+A needed loader that no installed or catalog package gives refuses the
+transaction before anything is fetched (exit 5), and so does a kbootset
+that cannot compose for a loader it has not written yet (exit 7, nothing
+installed; the message names the two steps that do it by hand).  A
+needed loader that kbootset fails to write stops the transaction before
+the build (exit 6; the journal stays and
+.B "apkg recover"
+tries again).  A gained loader that cannot be written is only reported
+("the loader was not written to the boot store (...); kernel-k30-m is
+set up with the loader there, version 4"): the transaction goes on.  With
+.B bootset=manual
+or
+.B \-n
+apkg prints the loader-install command before the build and commit.
+apkg before 0.3.25 refuses a row with
+.B !loader-min=
+(0.3.13 and later say to upgrade apkg first) and ignores
+.BR loader-gain= .
 .PP
 A transaction that installs or upgrades kbootset on a system with
 kernel-space packages builds and commits the generation again with it,

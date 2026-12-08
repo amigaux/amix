@@ -1559,6 +1559,123 @@ void kspace_floor(const struct conf *cf, struct catalog *cat,
                "first\n", max, e->version);
 }
 
+/* 0.3.25: the loader on the boot store.  The highest !loader-min= of the
+ * transaction's kernel rows (the build needs it), else the highest
+ * loader-gain= (the kernel makes more of the machine with it), against
+ * the loader the store runs (`kbootset status`).  When the store's is
+ * older, the trigger writes the loader package's boot2 before its build;
+ * the catalog's loader joins the transaction when the installed one is
+ * older still.  A needed loader no package gives refuses the transaction
+ * here; a gained one is left (kbootset's build says what it costs).  No
+ * store to read (no kbootset, no store found): nothing planned, the build
+ * judges. */
+int kspace_loader(const struct conf *cf, struct catalog *cat,
+                  struct pkgent ***todo, int **ow, int *nt)
+{
+    struct ldrstore s;
+    struct pkgent *e;
+    struct pkgent *lp;
+    struct pkgent *best;
+    const char *who;
+    const char *gwho;
+    char iver[128];
+    int need;
+    int gain;
+    int want;
+    int ver;
+    int v;
+    int i;
+
+    need = gain = 0;
+    who = gwho = "";
+    lp = NULL;
+    for (i = 0; i < *nt; i++) {
+        e = (*todo)[i];
+        if (!e->kspace || e->role == NULL)
+            continue;
+        if (strcmp(e->role, "loader") == 0)
+            lp = e;
+        if (strcmp(e->role, "kernel") != 0)
+            continue;
+        if (e->ldrmin > need) {
+            need = e->ldrmin;
+            who = e->name;
+        }
+        if (e->ldrgain > gain) {
+            gain = e->ldrgain;
+            gwho = e->name;
+        }
+    }
+    if (need == 0 && gain == 0)
+        return EX_OK;
+    if (loader_store(cf, &s) != 0) {
+        note("loader: kbootset status shows no boot store; the build "
+             "judges the loader");
+        return EX_OK;
+    }
+    if (need > s.runs)
+        want = need;
+    else if (gain > s.runs)
+        want = gain;
+    else
+        return EX_OK;
+    ver = lp != NULL ? atoi(lp->loaderv) : loader_installed(cf);
+    if (ver < want && lp == NULL) {
+        best = NULL;
+        for (i = 0; i < cat->n; i++) {
+            e = &cat->ents[i];
+            if (!e->kspace || e->refused != NULL || e->role == NULL ||
+                strcmp(e->role, "loader") != 0)
+                continue;
+            v = atoi(e->loaderv);
+            if (v >= want && (best == NULL ||
+                              apkg_vercmp(e->version, best->version) > 0))
+                best = e;
+        }
+        if (best != NULL) {
+            if (kpkg_installed(cf, best->pkginst, iver, sizeof(iver)))
+                add_todo(todo, ow, nt, best, "the loader it needs", iver);
+            else {
+                *todo = (struct pkgent **)xrealloc((char *)*todo,
+                    (unsigned)((*nt + 1) * sizeof(struct pkgent *)));
+                *ow = (int *)xrealloc((char *)*ow,
+                    (unsigned)((*nt + 1) * sizeof(int)));
+                (*todo)[*nt] = best;
+                (*ow)[*nt] = 0;
+                (*nt)++;
+                printf("with the loader it needs: installing %s %s\n",
+                       best->name, best->version);
+            }
+            ver = atoi(best->loaderv);
+        }
+    }
+    if (ver < want) {
+        if (want == need) {
+            warnx2("%s needs loader version %d on the boot store, which "
+                   "runs version %d, and no loader package of version %d "
+                   "or newer is installed or in the catalog", who, need,
+                   s.runs, need);
+            return EX_DEPS;
+        }
+        note("loader: %s makes more of the machine with loader version "
+             "%d; no loader package of that version is installed or in "
+             "the catalog", gwho, gain);
+        return EX_OK;
+    }
+    if (want == need) {
+        loader_set_plan(want, 1, ver, who);
+        printf("with loader version %d needed (the boot store runs "
+               "version %d): the loader is written before the build\n",
+               want, s.runs);
+    } else {
+        loader_set_plan(want, 0, ver, gwho);
+        printf("%s makes more of the machine with loader version %d (the "
+               "boot store runs version %d): the loader is written before "
+               "the build\n", gwho, want, s.runs);
+    }
+    return EX_OK;
+}
+
 /* 1 when the target has a kernel-space record (an installed kernel,
  * loader or module package) */
 int kspace_has_records(const struct conf *cf)
@@ -1888,7 +2005,7 @@ static void kb_line(const char *line, char *last, unsigned lastcap)
 /* run one kbootset call; its stdout is passed through line by line and
  * the last "kbootset: " line that is not a warning kept in last[].  Returns the exit status
  * (0..255), or -1 when it could not run or died on a signal. */
-static int kb_run(char **argv, char *last, unsigned lastcap)
+int kb_line_run(char **argv, char *last, unsigned lastcap)
 {
     int pfd[2];
     int pid;
@@ -1984,7 +2101,7 @@ static int kb_call(const struct conf *cf, const char *cmd, char *last,
     kb_argv(cf, cmd, argv, &journal);
     if (opt_verbose)
         print_cmdline("apkg: running:", argv);
-    st = kb_run(argv, last, lastcap);
+    st = kb_line_run(argv, last, lastcap);
     free(journal);
     switch (st) {
     case 0:
@@ -2029,6 +2146,9 @@ int kspace_trigger(const struct conf *cf, struct txn *t)
     int rc;
 
     if (!bootset_auto(cf)) {
+        loader_print(cf, "apkg: bootset=manual; write the loader to the "
+                     "boot store with:");
+        loader_done(cf);
         ci = kb_argv(cf, "build", argv, &journal);
         print_cmdline("apkg: bootset=manual; compose the next generation "
                       "with:", argv);
@@ -2038,6 +2158,7 @@ int kspace_trigger(const struct conf *cf, struct txn *t)
         return EX_OK;
     }
     if (opt_dryrun) {
+        loader_print(cf, "would run:");
         ci = kb_argv(cf, "build", argv, &journal);
         print_cmdline("would run:", argv);
         argv[ci] = (char *)"commit";
@@ -2052,6 +2173,10 @@ int kspace_trigger(const struct conf *cf, struct txn *t)
                "build and commit once kbootset is there");
         return EX_BOOTSET;
     }
+    /* a loader the kernel needs or gains from, first (0.3.25) */
+    rc = loader_step(cf, last, sizeof(last));
+    if (rc != EX_OK)
+        return rc;
     rc = kb_call(cf, "build", last, sizeof(last));
     if (rc == EX_BOOTGATE) {
         kspace_diagnose(cf);
@@ -2076,5 +2201,6 @@ int kspace_trigger(const struct conf *cf, struct txn *t)
     printf("apkg: %s\n", last[0] != '\0' ? last :
            "kbootset commit done; power-cycle to boot it");
     kspace_pending_clear(cf);
+    loader_done(cf);
     return EX_OK;
 }

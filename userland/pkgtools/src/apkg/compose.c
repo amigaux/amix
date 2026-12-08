@@ -923,7 +923,347 @@ static int shadow_lay(const struct conf *cf, const char *live, const char *S,
     return rc;
 }
 
+/* ---------------- the loader on the boot store (0.3.25) ----------------
+ *
+ * A kernel row may say which loader version the boot store must have
+ * (!loader-min=, C2-2) and which one it makes more of the machine with
+ * (loader-gain=).  When the store's loader is older, the transaction
+ * writes the loader package's boot2 to the store with `kbootset
+ * loader-install` before its build: the new loader goes on trial, and the
+ * one power-cycle that boots the new generation boots it too (C2-4:
+ * mark-good accepts the loader before the generation becomes the default).
+ * A needed loader that cannot be written stops the transaction before the
+ * build, as a refused build does; a gained one only warns.
+ *
+ * The plan is made by the pre-flight (kspace_loader, kspace.c), kept in
+ * <target>/var/apkg/loader.plan from the compose check on, so that `apkg
+ * recover` finds it, and removed when the trigger has committed. */
+
+#define LDRPLAN   "/var/apkg/loader.plan"
+#define LDRINFO   "/stand/loader/ldrinfo"
+#define LDRBOOT2  "/stand/loader/boot2"
+
+static struct ldrplan {
+    int want;           /* the loader version the store should have      */
+    int need;           /* 1: !loader-min= (the build needs it); 0: gain */
+    int ver;            /* the loader package's version (ldrinfo)        */
+    char who[256];      /* the kernel package that asks for it           */
+} ldr;
+
+static char *ldr_path(const struct conf *cf, const char *file)
+{
+    return cat3(cf->root, cf->target, file);
+}
+
+/* the version= of the installed loader package's ldrinfo; 0 when none */
+int loader_installed(const struct conf *cf)
+{
+    char line[256];
+    char *path;
+    FILE *fp;
+    int v;
+
+    v = 0;
+    path = ldr_path(cf, LDRINFO);
+    fp = fopen(path, "r");
+    free(path);
+    if (fp == NULL)
+        return 0;
+    while (fgets(line, (int)sizeof(line), fp) != NULL)
+        if (strncmp(line, "version=", 8) == 0 && line[8] >= '0' &&
+            line[8] <= '9') {
+            v = atoi(line + 8);
+            break;
+        }
+    fclose(fp);
+    return v;
+}
+
+/* what `kbootset status` says of the store's loaders (C2-4:
+ * "loader primary: version N, L bytes", "loader secondary: …",
+ * "loader trial: version N, <state>…", "loader file: …").  0 read, -1 no
+ * store (no primary line, or kbootset could not run) */
+int loader_store(const struct conf *cf, struct ldrstore *s)
+{
+    char *argv[8];
+    char *journal;
+    char out[4096];
+    char last[256];
+    char *p;
+    int st;
+
+    memset((char *)s, 0, sizeof(*s));
+    s->file = LDRFILE_UNKNOWN;
+    if (access(cf->kbootset, X_OK) != 0)
+        return -1;
+    (void)kb_argv(cf, "status", argv, &journal);
+    st = quiet_run(argv, 1, out, sizeof(out), last, sizeof(last),
+                   (char **)0);
+    free(journal);
+    if (st != 0)
+        return -1;
+    for (p = out; *p != '\0'; ) {
+        char ln[256];
+        unsigned n;
+
+        n = 0;
+        while (p[n] != '\0' && p[n] != '\n' && n < sizeof(ln) - 1) {
+            ln[n] = p[n];
+            n++;
+        }
+        ln[n] = '\0';
+        if (strncmp(ln, "loader primary: version ", 24) == 0) {
+            s->found = 1;
+            s->primary = atoi(ln + 24);
+        } else if (strncmp(ln, "loader secondary: version ", 26) == 0) {
+            s->secondary = atoi(ln + 26);
+        } else if (strncmp(ln, "loader trial: version ", 22) == 0) {
+            s->trial = 1;
+            s->failed = strstr(ln, ", did not complete a boot") != NULL;
+        } else if (strncmp(ln, "loader file: the same", 21) == 0) {
+            s->file = LDRFILE_SAME;
+        } else if (strncmp(ln, "loader file: differs", 20) == 0) {
+            s->file = LDRFILE_DIFFERS;
+        } else if (strncmp(ln, "loader file: none", 17) == 0) {
+            s->file = LDRFILE_NONE;
+        }
+        p = strchr(p, '\n');
+        if (p == NULL)
+            break;
+        p++;
+    }
+    if (!s->found)
+        return -1;
+    /* the loader the next boots run: after a trial loader that did not
+     * complete a boot, boot1 takes the secondary on every boot */
+    s->runs = s->failed ? s->secondary : s->primary;
+    return 0;
+}
+
+void loader_set_plan(int want, int need, int ver, const char *who)
+{
+    ldr.want = want;
+    ldr.need = need;
+    ldr.ver = ver;
+    strncpy(ldr.who, who, sizeof(ldr.who) - 1);
+    ldr.who[sizeof(ldr.who) - 1] = '\0';
+}
+
+int loader_planned(void)
+{
+    return ldr.want;
+}
+
+/* keep the plan in <target>/var/apkg/loader.plan, or remove it */
+static void ldr_save(const struct conf *cf)
+{
+    char *path;
+    char *tmp;
+    FILE *fp;
+
+    path = ldr_path(cf, LDRPLAN);
+    if (ldr.want == 0) {
+        (void)unlink(path);
+        free(path);
+        return;
+    }
+    tmp = cat2(path, ".n");
+    fp = fopen(tmp, "w");
+    if (fp == NULL || (fprintf(fp, "apkg-loader 1\nwant %d\nneed %d\n"
+                               "ver %d\nkernel %s\n", ldr.want, ldr.need,
+                               ldr.ver, ldr.who), fclose(fp)) != 0 ||
+        rename(tmp, path) != 0) {
+        warnx2("cannot write %s", path);
+        (void)unlink(tmp);
+    }
+    free(tmp);
+    free(path);
+}
+
+/* the plan of this process, else the one kept on the target; 1 = one */
+static int ldr_load(const struct conf *cf)
+{
+    char line[512];
+    char *path;
+    char *e;
+    FILE *fp;
+
+    if (ldr.want != 0)
+        return 1;
+    path = ldr_path(cf, LDRPLAN);
+    fp = fopen(path, "r");
+    free(path);
+    if (fp == NULL)
+        return 0;
+    while (fgets(line, (int)sizeof(line), fp) != NULL) {
+        e = strchr(line, '\n');
+        if (e != NULL)
+            *e = '\0';
+        if (strncmp(line, "want ", 5) == 0)
+            ldr.want = atoi(line + 5);
+        else if (strncmp(line, "need ", 5) == 0)
+            ldr.need = atoi(line + 5);
+        else if (strncmp(line, "ver ", 4) == 0)
+            ldr.ver = atoi(line + 4);
+        else if (strncmp(line, "kernel ", 7) == 0) {
+            strncpy(ldr.who, line + 7, sizeof(ldr.who) - 1);
+            ldr.who[sizeof(ldr.who) - 1] = '\0';
+        }
+    }
+    fclose(fp);
+    return ldr.want > 0;
+}
+
+void loader_done(const struct conf *cf)
+{
+    ldr.want = 0;
+    ldr_save(cf);
+}
+
+/* `apkg recover` with no journal and no pending note: a loader this
+ * apkg wrote that did not complete a boot is written again, and the set
+ * composed again for it.  1 when there is that to do (plan set) */
+int loader_retry(const struct conf *cf)
+{
+    struct ldrstore s;
+    int v;
+
+    if (ldr_load(cf))
+        return 1;
+    if (loader_store(cf, &s) != 0 || !s.failed)
+        return 0;
+    v = loader_installed(cf);
+    if (v <= s.runs)
+        return 0;
+    loader_set_plan(v, 0, v, "the installed kernel");
+    return 1;
+}
+
+/* the argv of `kbootset [-R T] --journal J loader-install <T>/stand/
+ * loader/boot2 --version V`; *journal and *file and *vbuf to free */
+static void ldr_argv(const struct conf *cf, char **argv, char **journal,
+                     char **file, char *vbuf)
+{
+    int ci;
+
+    ci = kb_argv(cf, "loader-install", argv, journal);
+    *file = cat3(cf->root, cf->target, LDRBOOT2);
+    sprintf(vbuf, "%d", ldr.ver);
+    argv[ci + 1] = *file;
+    argv[ci + 2] = (char *)"--version";
+    argv[ci + 3] = vbuf;
+    argv[ci + 4] = NULL;
+}
+
+/* print the loader step as a command (bootset=manual, -n); EX_OK */
+void loader_print(const struct conf *cf, const char *pfx)
+{
+    char *argv[12];
+    char *journal;
+    char *file;
+    char vbuf[16];
+    int i;
+
+    if (!ldr_load(cf))
+        return;
+    ldr_argv(cf, argv, &journal, &file, vbuf);
+    printf("%s", pfx);
+    for (i = 0; argv[i] != NULL; i++)
+        printf(" %s", argv[i]);
+    printf("\n");
+    free(journal);
+    free(file);
+}
+
+/* the trigger's first step: write the loader when the plan asks for it
+ * and the store's loader is older.  EX_OK (written, not needed, or a gain
+ * that could not be: warned), EX_BOOTSET (a needed loader not written) */
+int loader_step(const struct conf *cf, char *last, unsigned lastcap)
+{
+    struct ldrstore s;
+    char *argv[12];
+    char *journal;
+    char *file;
+    char vbuf[16];
+    char why[256];
+    int st;
+    int v;
+
+    last[0] = '\0';
+    if (!ldr_load(cf))
+        return EX_OK;
+    why[0] = '\0';
+    v = loader_installed(cf);
+    if (v > 0)
+        ldr.ver = v;            /* the file on the target counts */
+    if (loader_store(cf, &s) != 0) {
+        strcpy(why, "kbootset status shows no boot store");
+    } else if (s.runs >= ldr.want) {
+        if (opt_verbose)
+            note("loader: the boot store runs loader version %d; "
+                 "nothing to write", s.runs);
+        return EX_OK;
+    } else if (ldr.ver < ldr.want) {
+        sprintf(why, "the installed loader package is version %d, "
+                "below %d", ldr.ver, ldr.want);
+    } else if (s.file == LDRFILE_NONE) {
+        strcpy(why, "there is no " LDRBOOT2);
+    } else if (s.file == LDRFILE_SAME && !s.failed) {
+        /* loader-install would only arm the trial again (C2-4) */
+        sprintf(why, "the boot store's loader is already " LDRBOOT2
+                ", recorded as version %d", s.primary);
+    }
+    if (why[0] == '\0') {
+        ldr_argv(cf, argv, &journal, &file, vbuf);
+        if (opt_verbose) {
+            int i;
+
+            printf("apkg: running:");
+            for (i = 0; argv[i] != NULL; i++)
+                printf(" %s", argv[i]);
+            printf("\n");
+        }
+        st = kb_line_run(argv, last, lastcap);
+        free(journal);
+        free(file);
+        if (st == 0)
+            return EX_OK;
+        if (st < 0)
+            sprintf(why, "kbootset loader-install could not run");
+        else
+            sprintf(why, "kbootset loader-install, status %d%s%.160s", st,
+                    last[0] != '\0' ? ": " : "", last);
+    }
+    if (ldr.need) {
+        warnx2("the loader version %d %s needs was not written to the "
+               "boot store (%s)", ldr.want, ldr.who, why);
+        warnx2("the committed generation is unchanged; 'apkg recover' "
+               "tries again");
+        return EX_BOOTSET;
+    }
+    warnx2("the loader was not written to the boot store (%s); %s is set "
+           "up with the loader there, version %d", why, ldr.who, s.runs);
+    ldr.want = 0;
+    ldr_save(cf);
+    return EX_OK;
+}
+
+
+static int compose_run(const struct conf *cf, const struct txn *t);
+
+/* the check, then the loader plan kept for 'apkg recover' once the
+ * transaction goes ahead */
 int compose_check(const struct conf *cf, const struct txn *t)
+{
+    int rc;
+
+    rc = compose_run(cf, t);
+    if (rc == EX_OK && !opt_dryrun && ldr.want != 0)
+        ldr_save(cf);
+    return rc;
+}
+
+static int compose_run(const struct conf *cf, const struct txn *t)
 {
     const struct txnpkg *kp;
     char *live;
@@ -932,9 +1272,11 @@ int compose_check(const struct conf *cf, const struct txn *t)
     char *kb;
     char *kbroot;
     char *journal;
-    char *argv[10];
+    char *argv[12];
     char **paths;
     char pidbuf[24];
+    char vbuf[16];
+    int assume;
     char why[512];
     char lines[2048];
     char last[1024];
@@ -1003,6 +1345,31 @@ int compose_check(const struct conf *cf, const struct txn *t)
         check = quiet_run(argv, 1, lines, sizeof(lines), last,
                           sizeof(last), (char **)0) == 0 &&
                 strstr(lines, "build-check") != NULL;
+        /* a loader the trigger writes first: the check composes as if it
+         * were there (C2-4; an older kbootset has no such option) */
+        assume = 0;
+        if (check && ldr.want != 0) {
+            argv[2] = (char *)"assume-loader";
+            assume = quiet_run(argv, 1, lines, sizeof(lines), last,
+                               sizeof(last), (char **)0) == 0 &&
+                     strstr(lines, "assume-loader") != NULL;
+        }
+        if (ldr.want != 0 && ldr.need && !assume) {
+            warnx2("%s needs loader version %d on the boot store, and the "
+                   "kbootset of this set cannot compose for a loader it has "
+                   "not written yet", ldr.who, ldr.want);
+            warnx2("nothing was %s; in two steps: upgrade the loader and "
+                   "kbootset packages, run 'kbootset loader-install "
+                   LDRBOOT2 " --version %d', power-cycle, then run this "
+                   "again", done, ldr.ver);
+            (void)sh_rm(S);
+            sh_unguard();
+            free(kb);
+            free(S);
+            free(apkgdir);
+            free(live);
+            return EX_BOOTGATE;
+        }
         journal = cat2(S, "/var/kbootset/journal");
         argv[1] = (char *)"-R";
         argv[2] = S;
@@ -1011,8 +1378,16 @@ int compose_check(const struct conf *cf, const struct txn *t)
         argv[5] = (char *)"build";
         argv[6] = check ? (char *)"--check" : NULL;
         argv[7] = NULL;
-        note("compose check: %s -R %s --journal %s build%s", kb, S, journal,
-             check ? " --check" : "");
+        vbuf[0] = '\0';
+        if (assume) {
+            sprintf(vbuf, "%d", ldr.ver);
+            argv[7] = (char *)"--assume-loader";
+            argv[8] = vbuf;
+            argv[9] = NULL;
+        }
+        note("compose check: %s -R %s --journal %s build%s%s%s", kb, S,
+             journal, check ? " --check" : "",
+             assume ? " --assume-loader " : "", vbuf);
         st = quiet_run(argv, 0, lines, sizeof(lines), last, sizeof(last),
                        &pass);
         free(journal);
@@ -1292,3 +1667,4 @@ void kspace_pending_show(const struct conf *cf)
            "remove <name>', 'apkg upgrade <name>'), or fix it; 'apkg "
            "recover' then composes the installed set again");
 }
+

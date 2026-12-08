@@ -29,7 +29,7 @@
 
 #include <stdio.h>
 
-#define APKG_VERSION "0.3.24"
+#define APKG_VERSION "0.3.25"
 
 /*
  * Built-in defaults for every knob on the fetch path.  All seven are
@@ -306,6 +306,10 @@ struct pkgent {
     char *kpkginst;   /* optional pkginst= key; NULL = from the datastream */
     char *kbootmin;   /* a kernel's kbootset= (C2-2 v6): the lowest kbootset
                        * version; NULL = no requirement                   */
+    int ldrmin;       /* a kernel's !loader-min= (C2-2): the loader version
+                       * the boot store must have; 0 = none            */
+    int ldrgain;      /* a kernel's loader-gain=: the loader version it
+                       * uses more of the machine with; 0 = none        */
     char *refused;    /* NULL, or why the entry may not be installed   */
     int toonew;       /* refused because this apkg is too old for it
                        * (an unknown mandatory key, or !apkg=)          */
@@ -581,6 +585,11 @@ extern char **apkg_argv;
  * or module row's kbootset= needs it (printed) */
 extern void kspace_floor(const struct conf *cf, struct catalog *cat,
                          struct pkgent ***todo, int **ow, int *nt);
+/* 0.3.25: plan the loader the transaction's kernels need or gain from
+ * (C2-2 !loader-min=, loader-gain=); the catalog's loader package joins
+ * when needed.  EX_OK, or EX_DEPS (a needed loader no package gives) */
+extern int kspace_loader(const struct conf *cf, struct catalog *cat,
+                         struct pkgent ***todo, int **ow, int *nt);
 /* 1 when the target has a kernel-space record */
 extern int kspace_has_records(const struct conf *cf);
 extern void kspace_expand(const struct conf *cf, struct catalog *cat,
@@ -637,6 +646,31 @@ extern int compose_shown(const char *line);
 extern void kspace_pending_write(const struct conf *cf, const struct txn *t,
                                  const char *gate);
 extern void kspace_pending_show(const struct conf *cf);
+
+/* the loader on the boot store (compose.c, 0.3.25) */
+#define LDRFILE_UNKNOWN 0   /* an older kbootset does not say            */
+#define LDRFILE_SAME    1
+#define LDRFILE_DIFFERS 2
+#define LDRFILE_NONE    3
+struct ldrstore {
+    int found;          /* a "loader primary:" line: there is a store     */
+    int primary;        /* its version                                    */
+    int secondary;      /* 0 = none                                       */
+    int trial;          /* a loader is on trial                           */
+    int failed;         /* ... and did not complete a boot                */
+    int runs;           /* the version the next boots run                 */
+    int file;           /* LDRFILE_*: /stand/loader/boot2 vs the primary  */
+};
+extern int loader_installed(const struct conf *cf);
+extern int loader_store(const struct conf *cf, struct ldrstore *s);
+extern void loader_set_plan(int want, int need, int ver, const char *who);
+extern int loader_planned(void);
+extern void loader_done(const struct conf *cf);
+extern int loader_retry(const struct conf *cf);
+extern void loader_print(const struct conf *cf, const char *pfx);
+extern int loader_step(const struct conf *cf, char *last, unsigned lastcap);
+/* one kbootset call, its stdout passed through (kspace.c) */
+extern int kb_line_run(char **argv, char *last, unsigned lastcap);
 extern void kspace_pending_clear(const struct conf *cf);
 extern int kspace_pending_exists(const struct conf *cf);
 

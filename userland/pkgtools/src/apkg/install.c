@@ -1339,6 +1339,8 @@ int cmd_install(const struct conf *cf, struct catalog *cat,
     rc = txn_refuse_if_pending(cf) != 0 ? EX_USAGE :
          kspace_replaces(cf, todo, nt, &rep, &nrep);
     if (rc == EX_OK)
+        rc = kspace_loader(cf, cat, &todo, &ow, &nt);
+    if (rc == EX_OK)
         rc = kspace_preflight(cf, cat, todo, nt, 0);
     if (rc == EX_OK)
         rc = medium_check(cf, todo, nt);    /* 0.3.17: CD on /cdrom */
@@ -1778,6 +1780,10 @@ int cmd_upgrade(const struct conf *cf, struct catalog *cat,
     rc = txn_refuse_if_pending(cf) != 0 ? EX_USAGE :
          kspace_replaces(cf, todo, nt, &rep, &nrep);
     if (rc == EX_OK) {
+        rc = kspace_loader(cf, cat, &todo, &ow, &nt);
+        order_set(todo, ow, nt);    /* a loader it added goes first */
+    }
+    if (rc == EX_OK) {
         rc = kspace_preflight(cf, cat, todo, nt, upgrading_all);
         if (rc != EX_OK && upgrading_all) {
             warnx2("nothing was changed");
@@ -2141,6 +2147,14 @@ int cmd_recover(const struct conf *cf)
         if (kspace_pending_exists(cf) && !opt_force) {
             printf("no unfinished transaction; composing the installed "
                    "kernel-space set again (the pending note)\n");
+            return kspace_trigger(cf, NULL);
+        }
+        /* 0.3.25: a loader apkg wrote that did not complete a boot, or
+         * one a stopped transaction did not write */
+        if (!opt_force && kspace_has_records(cf) && loader_retry(cf)) {
+            printf("no unfinished transaction; the loader is not on the "
+                   "boot store yet: writing it and composing the installed "
+                   "kernel-space set again\n");
             return kspace_trigger(cf, NULL);
         }
         printf("no unfinished transaction\n");
