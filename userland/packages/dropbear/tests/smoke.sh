@@ -93,6 +93,23 @@ chmod 700 $H/.ssh
 echo "$HOSTPUB" >> $H/.ssh/authorized_keys
 chmod 600 $H/.ssh/authorized_keys
 
+# --- 4b. a user other than root (the user licence, patches/09): the host's
+# half logs in as dbtest with the same key, on a pty, and forks; the kernel
+# kills such a session's first fork when the server takes no licence, and
+# says "Un-licensed user attempted to fork" (kern.notice)
+U2=dbtest
+userdel -r $U2 > /dev/null 2>&1
+useradd -m -d /home/$U2 -s /bin/sh $U2 > $T/u.out 2>&1
+H2=`awk -F: '$1 == "dbtest" { print $6 }' /etc/passwd`
+if [ -n "$H2" ] && [ -d "$H2" ]; then ok "user $U2 made, home $H2"; else bad "useradd $U2: `tr '\012' ' ' < $T/u.out`"; fi
+mkdir $H2/.ssh
+echo "$HOSTPUB" > $H2/.ssh/authorized_keys
+chown -R $U2 $H2/.ssh
+chmod 700 $H2/.ssh
+chmod 600 $H2/.ssh/authorized_keys
+unlic() { cat /var/log/notice /var/log/bus-errors 2> /dev/null | grep -c 'Un-licensed'; }
+ul0=`unlic`
+
 # --- 5. the host's half -------------------------------------------------------
 rm -f "${T:?}/done.host"
 echo ready > $T/ready.box
@@ -102,6 +119,8 @@ while [ ! -f $T/done.host ] && [ $n -lt 360 ]; do
 	n=`expr $n + 1`
 done
 if [ -f $T/done.host ]; then ok "host half done: `cat $T/done.host`"; else bad "host half never finished"; fi
+ul1=`unlic`
+[ "$ul0" = "$ul1" ] && ok "no Un-licensed line in the log ($ul1)" || bad "Un-licensed lines in the log: $ul0 before, $ul1 after"
 
 # --- 6. this client against the host's OpenSSH (key) ----------------------
 U=$HUSER@$HOSTIP
@@ -145,5 +164,6 @@ if kill -0 $pid 2> /dev/null; then bad "server still running after stop"; else o
 if [ -f $T/ak.save ]; then cp $T/ak.save $H/.ssh/authorized_keys; else rm -f "${H:?}/.ssh/authorized_keys"; fi
 if [ -f $T/kh.save ]; then cp $T/kh.save $H/.ssh/known_hosts; else rm -f "${H:?}/.ssh/known_hosts"; fi
 rm -f "${K:?}/host_ed25519" "${K:?}/host_rsa"
+userdel -r $U2 > /dev/null 2>&1
 if [ $fails -eq 0 ]; then echo "RES smoke PASS"; else echo "RES smoke FAIL $fails"; fi
 exit $fails

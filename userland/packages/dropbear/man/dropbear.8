@@ -441,12 +441,15 @@ last; a login shell sets
 .B PATH
 again from
 .BR /etc/profile .
-The list is built into the server: after the package is upgraded, a
-server that is already running keeps the old one until it is restarted
-.RB ( "sh /etc/init.d/dropbear stop" ,
-then
-.BR start )
-or the system is rebooted.
+The list is built into the server.
+This system has no re-exec, so a running server keeps the binary it
+started with; the package's postinstall script therefore restarts a server
+that is running when the package is upgraded, unless
+.B dropbear=no
+switches it off.
+Open sessions, the one that runs the upgrade included, stay.
+A failed restart is said in the install's output, and the install still
+succeeds; then start the server by hand.
 A client that shares one connection among its sessions (OpenSSH's
 .BR ControlMaster )
 keeps reaching the old server's session until that connection closes
@@ -507,6 +510,12 @@ alone:
 could not set the pty up, which means the
 .B /dev/pts
 nodes are missing.
+.TP
+.B "grantpt: Interrupted system call"
+before 2026.94-9 only: the wait for
+.B pt_chmod
+was interrupted by the server's own child signal, most often on a 68030
+just after a package upgrade.
 .PP
 A missing
 .B /dev/ptmx
@@ -516,6 +525,17 @@ is made again from its package record by
 .BR "sh /etc/init.d/devnodes start" ,
 as root; see
 .BR devnodes (1M).
+.PP
+The kernel kills a process that forks while it has a controlling terminal
+and holds no user licence, unless it runs as root, and says
+.RB \(lq "Un-licensed user attempted to fork" \(rq
+on the console.
+The server takes a licence for every session, as root before it changes to
+the user, as
+.BR login (1)
+does; the kernel gives it back when the session's shell or command exits.
+Before 2026.94-9 it took none, and a user other than root lost a session
+with a pty at its first fork.
 .SH NOTES
 SFTP is not served: a modern OpenSSH
 .B scp

@@ -1,0 +1,80 @@
+The session child takes the user licence that Amix counts login sessions
+against, as stock login does: as root, after initgroups and before
+setuid, sysm68k(_m68k_LIMUSER, EUA_ADD_USER) (EUA_UUCP for a uucico
+shell).  Without it the kernel kills a user other than root at the first
+fork in a session with a pty ("Un-licensed user attempted to fork"),
+since that process has a controlling terminal and no licence.  The child
+of a session without a pty first becomes the leader of its own session,
+as under OpenSSH's sshd, so that the licence is its own and the kernel
+gives it back when that process exits.  Errors are handled as login
+handles them: at the limit a user other than root is refused with
+login's message; EINVAL (no such call) is ignored.
+
+--- a/src/svr-chansession.c
++++ b/src/svr-chansession.c
+@@ -37,6 +37,7 @@
+ #include "agentfwd.h"
+ #include "runopts.h"
+ #include "auth.h"
++#include <sys/sysm68k.h>
+ 
+ /* Handles sessions (either shells or programs) requested by the client */
+ 
+@@ -48,6 +49,7 @@
+ static int ptycommand(struct Channel *channel, struct ChanSess *chansess);
+ static int sessionwinchange(struct ChanSess *chansess);
+ static void execchild(const void *user_data_chansess);
++static void svr_take_licence(const struct ChanSess *chansess);
+ static void addchildpid(struct ChanSess *chansess, pid_t pid);
+ static void sesssigchild_handler(int val);
+ static void closechansess(const struct Channel *channel);
+@@ -997,6 +999,41 @@
+ 
+ }
+ 
++/* Amix counts login sessions against a user licence.  A process that forks
++ * while it has a controlling terminal, holds no licence and runs as neither
++ * root nor a root real uid is killed by the kernel ("Un-licensed user
++ * attempted to fork").  A licence passes to the children, and the kernel
++ * gives it back when the process that took it exits.  Stock login takes one
++ * as root between initgroups and setuid (a uucico shell the UUCP kind) and
++ * so does the session child here, as the leader of its own session so that
++ * the licence is its own: a session with a pty is one already, the child of
++ * one without becomes one here, as under OpenSSH's sshd. */
++static void svr_take_licence(const struct ChanSess *chansess) {
++	int cmd = EUA_ADD_USER;
++
++	if (getuid() != 0) {
++		return;
++	}
++	if (chansess->tty == NULL && setsid() < 0) {
++		dropbear_log(LOG_WARNING, "setsid: %.100s", strerror(errno));
++	}
++	if (strstr(get_user_shell(), "uucico") != NULL) {
++		cmd = EUA_UUCP;
++	}
++	if (sysm68k(_m68k_LIMUSER, cmd) < 0) {
++		if (errno == EACCES) {
++			if (ses.authstate.pw_uid != 0) {
++				int lim = sysm68k(_m68k_LIMUSER, EUA_GET_LIM);
++				fprintf(stderr, "This system is licensed for only %d users,\n"
++					"and this session would exceed that limit.\n", lim);
++				dropbear_exit("user licence limit (%d) reached", lim);
++			}
++		} else if (errno != EINVAL) {
++			dropbear_exit("Couldn't get session licence: %s", strerror(errno));
++		}
++	}
++}
++
+ /* Clean up, drop to user privileges, set up the environment and execute
+  * the command/shell. This function does not return. */
+ static void execchild(const void *user_data) {
+@@ -1036,6 +1073,7 @@
+ 	}
+ 
+ #if !DROPBEAR_SVR_DROP_PRIVS
++	svr_take_licence(chansess);
+ 	svr_switch_user();
+ #endif
+ 

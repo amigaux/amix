@@ -1,0 +1,48 @@
+SIGCHLD is held while grantpt runs.  SVR4's grantpt forks
+/usr/lib/pt_chmod and waits for it with waitpid; the session's SIGCHLD
+handler, which has no SA_RESTART, interrupts that wait whenever
+pt_chmod has not finished by the time the wait begins (the kernel wakes
+the waiting parent and queues SIGCHLD in one step).  grantpt then fails
+with EINTR and the session gets no pty: on a 68030 this happens when
+pt_chmod has to be read from the disk, as after a package upgrade.
+OpenSSH's openpty sets SIGCHLD to its default there; holding it instead
+keeps a session child's exit in the meantime, which the handler then
+reports as usual.
+
+--- a/src/sshpty.c
++++ b/src/sshpty.c
+@@ -101,6 +101,8 @@
+ 	int ptm;
+ 	char *pts;
+ 	pid_t self;
++	sigset_t chld, old;
++	int r;
+ 
+ 	ptm = open("/dev/ptmx", O_RDWR | O_NOCTTY);
+ 	if (ptm < 0) {
+@@ -111,10 +113,23 @@
+ 	/* SVR4's grantpt forks and execs /usr/lib/pt_chmod; when the exec
+ 	 * fails, the forked copy returns here as a second server process on
+ 	 * the same connection: it must end at once.  When pt_chmod runs and
+-	 * fails, grantpt leaves errno as it was. */
++	 * fails, grantpt leaves errno as it was.  grantpt waits for pt_chmod
++	 * with waitpid, which the session's SIGCHLD handler (no SA_RESTART)
++	 * interrupts when pt_chmod is still running as the wait begins: the
++	 * signal is held until grantpt returns (OpenSSH's openpty sets it to
++	 * the default there, which would lose a session's exit meanwhile). */
++	sigemptyset(&chld);
++	sigaddset(&chld, SIGCHLD);
++	sigprocmask(SIG_BLOCK, &chld, &old);
+ 	self = getpid();
+ 	errno = 0;
+-	if (grantpt(ptm) < 0) {
++	r = grantpt(ptm);
++	if (getpid() == self) {
++		int e = errno;
++		sigprocmask(SIG_SETMASK, &old, NULL);
++		errno = e;
++	}
++	if (r < 0) {
+ 		if (getpid() != self) {
+ 			dropbear_log(LOG_WARNING,
+ 					"grantpt: /usr/lib/pt_chmod: %.100s", strerror(errno));

@@ -80,6 +80,25 @@ run)
 	echo "$out" | sed 's/^/== /'
 	echo "$out" | grep -q "rows = 33; columns = 99" && echo "RES ok   window size taken" || echo "RES FAIL window size"
 	echo "$out" | grep -q "intr = ^c" && echo "RES ok   terminal modes taken" || echo "RES FAIL terminal modes"
+	# a user other than root, on a pty, forks: the server takes the user
+	# licence for the session (patches/09), five logins in a row (each
+	# session's licence goes back when it ends); then scp as that user
+	U=dbtest@$AMIX_HOST
+	n=0
+	for i in 1 2 3 4 5; do
+		out=$($SSH -tt $K $U 'id; tty; sh -c "ls / | wc -l"; echo fork-ok' 2>&1 < <(sleep 60) | tr -d '\r')
+		echo "$out" | sed "s/^/== dbtest $i: /"
+		echo "$out" | grep -q "^/dev/pts/" && echo "$out" | grep -q "^fork-ok" && n=$((n + 1))
+	done
+	[ $n = 5 ] && echo "RES ok   a user other than root forks on a pty, 5 logins" || echo "RES FAIL a user other than root on a pty: $n of 5 forked"
+	head -c 100000 /dev/urandom > "$H/scp-u"
+	if scp -O -F /dev/null $NOMUX -o UserKnownHostsFile="$H/known_hosts" $K "$H/scp-u" "$U:scp-u" > /dev/null 2>&1 &&
+	   scp -O -F /dev/null $NOMUX -o UserKnownHostsFile="$H/known_hosts" $K "$U:scp-u" "$H/scp-u.back" > /dev/null 2>&1 &&
+	   cmp -s "$H/scp-u" "$H/scp-u.back"; then
+		echo "RES ok   scp -O both ways as a user other than root"
+	else
+		echo "RES FAIL scp -O as a user other than root"
+	fi
 	# password login
 	out=$(sshpass -p "$AMIX_PASS" $SSH -o PubkeyAuthentication=no -o PreferredAuthentications=password $B 'echo pw-ok' 2>&1)
 	echo "$out" | grep -q pw-ok && echo "RES ok   OpenSSH password login" || echo "RES FAIL OpenSSH password login: $out"

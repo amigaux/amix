@@ -1,0 +1,31 @@
+#!/bin/sh
+# postinstall -- Dropbear: an upgrade restarts a server that is running, so
+# the next connection is served by the new binary (this system has no
+# re-exec).  Open sessions are processes of their own and stay, the one
+# that runs the upgrade too.  A server that is not running, or that
+# /etc/rc.conf switches off, is left as it is: a fresh install's server is
+# started by the boot script.  A failed restart is said, and the install
+# still succeeds.  README.md, Install.
+[ "${PKG_INSTALL_ROOT:-/}" = / ] || exit 0
+P=/etc/dropbear/dropbear.pid
+pid=`cat $P 2> /dev/null`
+[ -n "$pid" ] && kill -0 $pid 2> /dev/null || exit 0
+if [ -f /usr/lib/amix/rc.subr ]; then
+	. /usr/lib/amix/rc.subr
+	rc_enabled dropbear yes || {
+		echo "dropbear: /etc/rc.conf switches the server off; pid $pid is left running"
+		exit 0
+	}
+fi
+echo "dropbear: restarting the running server (pid $pid) with the new binary"
+sh /etc/init.d/dropbear stop
+sh /etc/init.d/dropbear start
+sleep 2
+new=`cat $P 2> /dev/null`
+if [ -n "$new" ] && [ "$new" != "$pid" ] && kill -0 $new 2> /dev/null; then
+	echo "dropbear: the server runs again (pid $new)"
+else
+	echo "dropbear: the server did not start again; start it as root with" >&2
+	echo "dropbear: sh /etc/init.d/dropbear start (/var/adm/rc.log says why)" >&2
+fi
+exit 0

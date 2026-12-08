@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-08 — dropbear 2026.94-9: logins for users other than root; no pty lost to an interrupted wait (6f36d840, 4510b34b, 2cc45217)
+
+A user other than root gets a working session with a pty: the server takes the user licence as login does, where before the kernel killed the session's first fork with "Un-licensed user attempted to fork". A session no longer loses its pty to an interrupted wait for pt_chmod, most often seen on a 68030 after a package upgrade ("PTY allocation request failed", "grantpt: Interrupted system call"). An upgrade restarts a running server, so the fixes take effect without a reboot; a stopped server is not started. The package's tests log in as a user other than root. Known, as in 2026.94-7: on a 68030 the first login after the server starts can end with no output; the next one works. Package d57b41f4.
+
 ## 2026-12-07 — dropbear 2026.94-8: a session with no pty runs without one (963e2fd6, fa4ca2f7, f8c2de05, f0d84ea3)
 
 When no pty can be had, the session runs without one: the client reports the failed pty request and the shell or command works, where it used to fail with "shell request failed" and close. The pty failure paths close the master; the copy SVR4's grantpt returned after a failed exec of pt_chmod now exits; a pt_chmod failure is logged by name. dropbear(8) gains DIAGNOSTICS: the /var/log/security lines, the 32-pty limit, `ssh -T`, and the devnodes repair. The stop command in BOOT SCRIPT is run with sh; a sharing client (ControlMaster) keeps the old server's session until `ssh -O exit`. Package 8cbe195e.

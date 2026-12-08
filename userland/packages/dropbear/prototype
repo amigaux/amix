@@ -4,13 +4,14 @@
 # AUTHORED, NOT GENERATED, no host paths (pkgmk -r <destroot>).  pkginfo is
 # generated from package.sh.  The stock system has no SSH.  One binary,
 # /opt/amix/sbin/dropbear, and the client programs (dbclient, also as ssh,
-# dropbearkey, scp) as hard links to it.  No
-# install scripts: the host keys are made by the boot script at the first
-# start and are no object of this package, so neither an update nor pkgrm
-# touches them; its settings are lines in /etc/rc.conf, which no package
-# owns.  Every basename <= 14 bytes.
+# dropbearkey, scp) as hard links to it.  One install script, postinstall:
+# an upgrade restarts a running server.  The host keys are made by the boot
+# script at the first start and are no object of this package, so neither an
+# update nor pkgrm touches them; its settings are lines in /etc/rc.conf,
+# which no package owns.  Every basename <= 14 bytes.
 #
 i pkginfo
+i postinstall
 #
 d none /opt 0755 root sys
 d none /opt/amix 0755 root sys
