@@ -2833,6 +2833,32 @@ python3 "$GEN" --kbootset-table none "$S33/h/stg" >/dev/null 2>&1
 check "module-floor-base: a kernel row keeps its kbootset= even at or below it" \
     bash -c "grep '^#kpkg kernel-kd060a ' '$S33/h/stg/catalog' | grep -q ' kbootset=$KBV '"
 
+# ---------------------------------------------------------------- T33l ---
+# A kernel row's loader keys (C2-2): from the sidecar's loader-min=, memcap=
+# and idmap=, !loader-min=<n> (mandatory) and loader-gain=<n> (plain), each
+# written only above --loader-base (default 4).
+echo "T33l: a kernel row's !loader-min= and loader-gain= from the sidecar"
+lrow() {   # lrow <name> <sidecar extra lines> [gen-catalog options]: the row's keys after pin=
+    kpkg33 "$S33/$1" "$2"
+    python3 "$GEN" ${3-} "$S33/$1/stg" >/dev/null 2>"$WORK/t33l-$1.err"
+    krow33 "$S33/$1" | sed -e 's/^.* pin=[^ ]*//' -e 's/ size=.*$//'
+}
+check "no memcap= or idmap=: the row as before" \
+    test "$(lrow l0 '')" = ""
+check "memcap= at 1 GiB with idmap=0x80000000: loader-gain=5 only (the floor, 4, is the base)" \
+    test "$(lrow l1 "$(printf 'memcap=0x20000000\nidmap=0x80000000')")" = " loader-gain=5"
+check "memcap= above 1 GiB: !loader-min=5, and no loader-gain= at the floor" \
+    test "$(lrow l2 "$(printf 'memcap=0x60000000\nidmap=0x80000000')")" = " !loader-min=5"
+check "--loader-base 3: memcap= alone gives !loader-min=4" \
+    test "$(lrow l3 'memcap=0x20000000' '--loader-base 3')" = " !loader-min=4"
+check "--loader-base 3 with idmap=0x80000000: !loader-min=4 loader-gain=5" \
+    test "$(lrow l4 "$(printf 'memcap=0x20000000\nidmap=0x80000000')" '--loader-base 3')" = " !loader-min=4 loader-gain=5"
+check "the keys follow kbootset=" \
+    test "$(lrow l5 "$(printf 'kbootset-min=%s\nmemcap=0x60000000' "$KBV")")" = " kbootset=$KBV !loader-min=5"
+lrow l6 'memcap=1G' >/dev/null
+check "an unusable memcap= refuses the package" \
+    bash -c "! grep -q '^#kpkg kernel-kd060a ' '$S33/l6/stg/catalog' && grep -q 'unusable memcap=' '$WORK/t33l-l6.err'"
+
 # ---------------------------------------------------------------- T34 ----
 # assemble-release.py: one release tree from make dist's userland and kspace
 # outputs, APKG/APKGENG and the stock datastreams its lock names; every
@@ -3744,6 +3770,51 @@ if [ -x "$APKGH" ]; then
     APKG_ROOT="$S40/root" "$APKGH" -c "$S40/root/apkg.conf" update >/dev/null 2>&1
     APKG_ROOT="$S40/root" "$APKGH" -c "$S40/root/apkg.conf" info flapp >"$S40/info" 2>&1
     check "  ... and this apkg reads it: 'fllib (1.0-5 or newer)'" grep -q '^Depends: *fllib (1.0-5 or newer)$' "$S40/info"
+fi
+
+# ---------------------------------------------------------------- T41 ----
+# pkgrm copies a contents line that does not name the package as it is,
+# without parsing it: removing TA keeps every other line byte for byte, takes
+# TA off a shared line, and leaves TAB (whose name holds "TA") and a TZ path
+# holding "TA" alone.
+echo "T41: pkgrm and the contents lines of other packages"
+S41="$WORK/t41"; mkdir -p "$S41"
+if [ -x "$HB/pkgadd" ] && [ -x "$HB/pkgrm" ] && [ -x "$HB/pkgmk" ] && command -v fakeroot >/dev/null 2>&1; then
+    mk41() { # mk41 <pkg> <path>...: a package of those files under /opt
+        local p="$1" d="$S41/$1" f; shift; mkdir -p "$d/src" "$d/spool"
+        printf 'PKG=%s\nNAME=%s\nVERSION=1.0\nARCH=Amiga\nCATEGORY=application\nCLASSES=none\nBASEDIR=/\n' "$p" "$p" > "$d/pkginfo"
+        printf 'i pkginfo=%s/pkginfo\nd none /opt 0755 root sys\n' "$d" > "$d/prototype"
+        for f in "$@"; do
+            printf 'd none %s 0755 root sys\n' "$(dirname "$f")" >> "$d/prototype"
+            echo "$p" > "$d/src/$(basename "$f")"
+            printf 'f none %s=%s/src/%s 0644 root sys\n' "$f" "$d" "$(basename "$f")" >> "$d/prototype"
+        done
+        ( cd "$d" && "$HB/pkgmk" -o -d "$d/spool" -f prototype && "$HB/pkgtrans" -s "$d/spool" "$d/$p.pkg" "$p" ) >"$WORK/t41.mk" 2>&1
+    }
+    mk41 TA /opt/ta/f1 /opt/shared/s
+    mk41 TAB /opt/tab/g /opt/shared/s
+    mk41 TZ /opt/tz/z /opt/tz/TAx
+    printf 'mail=\ninstance=overwrite\npartial=nocheck\nrunlevel=nocheck\nidepend=nocheck\nrdepend=nocheck\nspace=nocheck\nsetuid=nocheck\nconflict=nocheck\naction=nocheck\nbasedir=default\n' > "$S41/admin"
+    R41="$S41/root"; mkdir -p "$R41/etc" "$R41/var/sadm/install"
+    printf 'root:x:%s:%s::/:/bin/sh\n' "$(id -u)" "$(id -g)" > "$R41/etc/passwd"
+    printf 'root::%s:\nsys::%s:\n' "$(id -g)" "$(id -g)" > "$R41/etc/group"
+    SAVE41="$WORK/t41-fake"; : > "$SAVE41"
+    e41() { local c="$1"; shift; fakeroot -i "$SAVE41" -s "$SAVE41" "$HB/$c" -R "$R41" -n -a "$S41/admin" "$@" < /dev/null >>"$WORK/t41.out" 2>&1; }
+    r41=0; for p in TA TAB TZ; do e41 pkgadd -d "$S41/$p/$p.pkg" "$p" || r41=1; done
+    check "TA, TAB and TZ install" test "$r41" -eq 0
+    C41=$(find "$R41" -path '*/var/sadm/install/contents' | head -1)
+    grep -v '^#' "$C41" > "$S41/before"
+    e41 pkgrm TA
+    check "pkgrm TA: rc 0" test $? -eq 0
+    grep -v '^#' "$C41" > "$S41/after"
+    check "  ... the lines without \"TA\" are the same bytes" bash -c "diff <(grep -v TA '$S41/before') <(grep -v TA '$S41/after')"
+    check "  ... no line names the package TA" bash -c "! grep -E ' [-+*~!%]?TA( |:|\\\\|\$)' '$S41/after'"
+    check "  ... TA's own paths are gone" bash -c "! grep -E '^/opt/ta[ /]' '$S41/after' && test ! -e '$R41/opt/ta/f1'"
+    check "  ... the shared file stays, TAB's alone" bash -c "grep -E '^/opt/shared/s ' '$S41/after' | grep -q ' TAB\$' && test -e '$R41/opt/shared/s'"
+    check "  ... TAB's and TZ's lines are as they were" bash -c "diff <(grep -E '^/opt/(tab|tz)' '$S41/before') <(grep -E '^/opt/(tab|tz)' '$S41/after')"
+    check "  ... one line fewer for each of TA's own paths" test "$(( $(wc -l < "$S41/before") - $(wc -l < "$S41/after") ))" -eq 2
+else
+    echo "  skip- pkgrm and the contents lines of other packages (no host engine or fakeroot)"
 fi
 
 # -------------------------------------------------------------- done ----

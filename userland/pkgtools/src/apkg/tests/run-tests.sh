@@ -4667,6 +4667,182 @@ grep -qx "./etc/vfstab" "$WORK/kc.files" && cmp -s "$XR/etc/vfstab" "$WORK/kc.vf
 rm -f "$XR/etc/vfstab"
 kreset
 
+# ------------------------------------------------ the loader on the boot store (0.3.25)
+# A kernel row's !loader-min= (the build needs that loader) and loader-gain=
+# (the kernel makes more of the machine with it), C2-2.  Its own kbootset
+# mock keeps a store: the primary and secondary loader versions, a trial, the
+# primary's bytes; status prints the C2-4 lines, loader-install
+# writes the primary on trial, build's gate 7 needs ld/need (the
+# --assume-loader version counts in the check).
+LD=$WORK/ld; LDLOG=$WORK/ld.log
+ldreset() { rm -rf "${LD:?}"; mkdir -p "$LD"; : > "$LDLOG"
+    echo 4 > "$LD/primary"; echo 3 > "$LD/secondary"; echo none > "$LD/trial"
+    echo b2-v4 > "$LD/pfile"; echo 0 > "$LD/need"; echo "build-check assume-loader" > "$LD/has"; }
+cat > "$WORK/bin/kbootset-ldr" <<EOF
+#!/bin/sh
+L=$LD; T=; A=; C=; V=; F=; cmd=
+while [ \$# -gt 0 ]; do
+    case "\$1" in
+    -R) T=\$2; shift 2 ;;
+    --journal) shift 2 ;;
+    --has) for w in \$(cat \$L/has); do [ "\$w" = "\$2" ] && { echo "\$w"; exit 0; }; done; exit 1 ;;
+    --check) C=1; shift ;;
+    --assume-loader) A=\$2; shift 2 ;;
+    --version) V=\$2; shift 2 ;;
+    status|build|commit|loader-install) cmd=\$1; shift ;;
+    *) F=\$1; shift ;;
+    esac
+done
+case "\$T" in */shadow.*) : ;; *) T=\$APKG_ROOT\$T ;; esac
+echo "\$cmd\${C:+ --check}\${A:+ --assume-loader \$A}\${V:+ \$F --version \$V}" >> $LDLOG
+case \$cmd in
+status)
+    echo "control seq 4: default 5, trial 0, next boot 5, last id 7"
+    echo "loader primary: version \$(cat \$L/primary), 9000 bytes"
+    echo "loader secondary: version \$(cat \$L/secondary), 9000 bytes"
+    case \$(cat \$L/trial) in
+    new) echo "loader trial: version \$(cat \$L/primary), not started: power-cycle to boot it" ;;
+    failed) echo "loader trial: version \$(cat \$L/primary), did not complete a boot: run kbootset loader-install again" ;;
+    esac
+    if [ ! -f "\$T/stand/loader/boot2" ]; then echo "loader file: none"
+    elif cmp -s "\$T/stand/loader/boot2" \$L/pfile; then echo "loader file: the same as the primary"
+    else echo "loader file: differs from the primary"; fi
+    exit 0 ;;
+loader-install)
+    [ -f \$L/fail ] && { echo "kbootset: refused: the boot store is read-only"; exit 3; }
+    [ "\$(cat \$L/trial)" = none ] && cp \$L/primary \$L/secondary
+    echo "\$V" > \$L/primary; cp "\$F" \$L/pfile; echo new > \$L/trial
+    echo "kbootset: loader version \$V installed on trial; power-cycle to boot it"; exit 0 ;;
+build)
+    have=\${A:-\$(cat \$L/primary)}
+    if [ "\$have" -lt "\$(cat \$L/need)" ]; then
+        echo "kbootset: gate 7 (loader): the installed loader is version \$have, the kernel needs \$(cat \$L/need): run kbootset loader-install first"; exit 4
+    fi
+    if [ -n "\$C" ]; then echo "kbootset: check: generation 8 would commit (4096 bytes, 65536 free)"
+    else echo "kbootset: generation 8 built in /stand/gen/8"; fi
+    exit 0 ;;
+commit) echo "kbootset: generation 8 committed; power-cycle to boot it"; exit 0 ;;
+esac
+exit 2
+EOF
+chmod 755 "$WORK/bin/kbootset-ldr"
+xds kernel/ksetk-1.5.pkg KSETK 1.5 ksetunix
+for v in 4 5; do
+    printf 'DIR /stand\nDIR /stand/loader\nFILE /stand/loader/boot2 b2-v%s\nFILE /stand/loader/ldrinfo version=%s\n' $v $v \
+        | python3 "$TESTS/mkds.py" "$XP/kernel/yloader-$v.pkg" LOADER $v
+done
+ycat() {    # ycat <name> <kernel keys> <loader version>: repo and conf $XS/repo<name>, $XS/conf<name>
+    xcat "$XS/repo$1" $KB33 "$(xk kset-k 1.5 kernel k46.1.0 $PIN kernel/ksetk-1.5.pkg "$2")" \
+        "$(xmods 1.0 k46.1.0 $PIN 'a b c d')" 3
+    if [ -n "$3" ]; then
+        sed -i -e '/^#end kpkg/d' -e '/^#kpkg loader /d' "$XS/repo$1/catalog"
+        printf '#kpkg loader %s role=loader line=any loader=%s size=%s sha256=%s file=kernel/yloader-%s.pkg pkginst=LOADER\n#end kpkg\n' \
+            "$3" "$3" "$(sizeof "$XP/kernel/yloader-$3.pkg")" "$(sha "$XP/kernel/yloader-$3.pkg")" "$3" >> "$XS/repo$1/catalog"
+    fi
+    mkkconf "$XS/conf$1" "file://$XS/repo$1"
+    sed -i -e "s|^cachedir=.*|cachedir=$XR/var/apkg/cache|" -e "s|^admin=.*|admin=$XR/var/apkg/admin|" \
+        -e "s|^kbootset=.*|kbootset=$WORK/bin/kbootset-ldr|" "$XS/conf$1"
+}
+ycat Need '!loader-min=5' 5
+ycat Gain 'loader-gain=5' 5
+ycat NoLdr '!loader-min=5' ""
+yreset() { rm -f "$XR/var/apkg/txn" "$XR/var/apkg/kspace.pending" "$XR/var/apkg/loader.plan"
+    xreset; ldreset; xa -c "$XS/conf$1" update >/dev/null 2>&1; }
+
+yreset Need; echo 5 > "$LD/need"
+run 0 "a kernel row with !loader-min=5 on a loader-4 store: one transaction (rc 0)" xa -c "$XS/confNeed" upgrade kset-k
+echo "$OUT" | grep -qx "with loader version 5 needed (the boot store runs version 4): the loader is written before the build" && \
+echo "$OUT" | grep -qx "kbootset: loader version 5 installed on trial; power-cycle to boot it" && \
+echo "$OUT" | grep -qx "apkg: generation 8 committed; power-cycle to boot it" \
+    && ok "... it says why, kbootset writes the loader on trial, the generation is committed" || bad "need transaction" "$OUT"
+[ "$(cat "$LDLOG")" = "status
+build --check --assume-loader 5
+status
+loader-install $XR/stand/loader/boot2 --version 5
+build
+commit" ] && ok "... the check assumes loader 5; then loader-install, build, commit: one power-cycle" \
+    || bad "need call order" "$(cat "$LDLOG")"
+[ "$(cat "$LD/primary")" = 5 ] && [ "$(cat "$LD/secondary")" = 4 ] && [ "$(cat "$LD/pfile")" = b2-v5 ] && \
+[ ! -f "$XR/var/apkg/loader.plan" ] && [ ! -f "$XR/var/apkg/txn" ] \
+    && ok "... the store: loader 5 on trial over 4; no plan or journal left" || bad "need store" "$(cat "$LD"/*)"
+
+yreset Need; echo 5 > "$LD/need"; echo 5 > "$LD/primary"; echo b2-v5 > "$LD/pfile"
+run 0 "the store already runs loader 5: no loader step" xa -c "$XS/confNeed" upgrade kset-k
+! grep -q loader-install "$LDLOG" && ! echo "$OUT" | grep -q "the loader is written" \
+    && ok "... no loader-install, nothing said about the loader" || bad "store at 5" "$OUT $(cat "$LDLOG")"
+
+yreset Need; echo 5 > "$LD/need"; echo b2-v5 > "$LD/pfile"
+run 6 "the store's primary is already the file but recorded as 4: no loader-install (exit 6)" xa -c "$XS/confNeed" upgrade kset-k
+echo "$OUT" | grep -q "was not written to the boot store (the boot store's loader is already /stand/loader/boot2, recorded as version 4)" && \
+! grep -q loader-install "$LDLOG" && ! grep -qx build "$LDLOG" \
+    && ok "... loader-install would only arm the trial again: not run, and no build" || bad "same file" "$OUT $(cat "$LDLOG")"
+
+yreset Gain
+run 0 "a kernel row with loader-gain=5 on a loader-4 store (rc 0)" xa -c "$XS/confGain" upgrade kset-k
+echo "$OUT" | grep -qx "kset-k makes more of the machine with loader version 5 (the boot store runs version 4): the loader is written before the build" && \
+grep -qx "loader-install $XR/stand/loader/boot2 --version 5" "$LDLOG" && [ "$(cat "$LD/primary")" = 5 ] \
+    && ok "... the gain is said, and the loader is written before the build" || bad "gain" "$OUT $(cat "$LDLOG")"
+
+yreset Gain; touch "$LD/fail"
+run 0 "loader-gain=5 and a store that refuses the write: the kernel is still set up (rc 0)" xa -c "$XS/confGain" upgrade kset-k
+echo "$OUT" | grep -q "apkg: the loader was not written to the boot store (kbootset loader-install, status 3: refused: the boot store is read-only); kset-k is set up with the loader there, version 4" && \
+grep -qx build "$LDLOG" && grep -qx commit "$LDLOG" && grep -qx "version 1.5" "$XR/var/apkg/kpkg/kset-k" && \
+[ ! -f "$XR/var/apkg/loader.plan" ] \
+    && ok "... it says the loader was not written and why; build and commit ran" || bad "gain fail" "$OUT $(cat "$LDLOG")"
+
+yreset Need; echo 5 > "$LD/need"; touch "$LD/fail"
+run 6 "!loader-min=5 and a store that refuses the write: no build (exit 6)" xa -c "$XS/confNeed" upgrade kset-k
+echo "$OUT" | grep -q "apkg: the loader version 5 kset-k needs was not written to the boot store (kbootset loader-install, status 3: refused: the boot store is read-only)" && \
+! grep -qx build "$LDLOG" && [ -f "$XR/var/apkg/loader.plan" ] && [ -f "$XR/var/apkg/txn" ] \
+    && ok "... it says so; no build; the plan and the journal are kept" || bad "need fail" "$OUT $(cat "$LDLOG")"
+rm -f "$LD/fail"; : > "$LDLOG"
+run 0 "apkg recover then writes the loader and composes (rc 0)" xa -c "$XS/confNeed" recover
+[ "$(grep -v '^status$' "$LDLOG")" = "loader-install $XR/stand/loader/boot2 --version 5
+build
+commit" ] && [ ! -f "$XR/var/apkg/loader.plan" ] \
+    && ok "... loader-install, build, commit; the plan is gone" || bad "recover need" "$OUT $(cat "$LDLOG")"
+
+yreset Need; echo 5 > "$LD/need"; echo build-check > "$LD/has"
+run 7 "a kbootset without --assume-loader and a needed loader: refused (exit 7)" xa -c "$XS/confNeed" upgrade kset-k
+echo "$OUT" | grep -q "apkg: kset-k needs loader version 5 on the boot store, and the kbootset of this set cannot compose for a loader it has not written yet" && \
+echo "$OUT" | grep -q "run 'kbootset loader-install /stand/loader/boot2 --version 5', power-cycle, then run this again" && \
+[ ! -s "$SHIMLOG" ] && ! grep -q loader-install "$LDLOG" \
+    && ok "... nothing installed; it names the two steps" || bad "no assume" "$OUT $(cat "$SHIMLOG")"
+
+yreset NoLdr; echo 5 > "$LD/need"
+run 5 "!loader-min=5 and no loader package of 5 anywhere: refused (exit 5)" xa -c "$XS/confNoLdr" upgrade kset-k
+echo "$OUT" | grep -q "apkg: kset-k needs loader version 5 on the boot store, which runs version 4, and no loader package of version 5 or newer is installed or in the catalog" && \
+[ ! -s "$SHIMLOG" ] && ok "... nothing installed" || bad "no loader pkg" "$OUT"
+
+yreset Need; echo 5 > "$LD/need"
+run 0 "-n with a needed loader shows the three commands" xa -n -c "$XS/confNeed" upgrade kset-k
+echo "$OUT" | grep -qx "would run: $WORK/bin/kbootset-ldr --journal /var/kbootset/journal loader-install $XR/stand/loader/boot2 --version 5" && \
+echo "$OUT" | grep -qx "would run: $WORK/bin/kbootset-ldr --journal /var/kbootset/journal build" && \
+! grep -q loader-install "$LDLOG" && [ ! -f "$XR/var/apkg/loader.plan" ] \
+    && ok "... loader-install before build; nothing written" || bad "-n need" "$OUT"
+
+yreset Need; echo 5 > "$LD/need"; mkdir -p "$XR/etc/default"; echo bootset=manual > "$XR/etc/default/bootset"
+run 0 "bootset=manual with a needed loader prints the three commands" xa -c "$XS/confNeed" upgrade kset-k
+echo "$OUT" | grep -qx "apkg: bootset=manual; write the loader to the boot store with: $WORK/bin/kbootset-ldr --journal /var/kbootset/journal loader-install $XR/stand/loader/boot2 --version 5" && \
+echo "$OUT" | grep -q "^apkg: bootset=manual; compose the next generation with:" && \
+! grep -q loader-install "$LDLOG" && [ ! -f "$XR/var/apkg/loader.plan" ] \
+    && ok "... the loader line first; kbootset not run" || bad "manual need" "$OUT"
+rm -f "$XR/etc/default/bootset"
+
+# a failed boot of the new loader: the store's trial did not complete a boot
+yreset Need; echo 5 > "$LD/need"
+xa -c "$XS/confNeed" upgrade kset-k >/dev/null 2>&1
+echo failed > "$LD/trial"; : > "$LDLOG"
+run 0 "after a failed boot of the new loader, apkg recover writes it again and composes (rc 0)" xa -c "$XS/confNeed" recover
+[ "$(grep -v '^status$' "$LDLOG")" = "loader-install $XR/stand/loader/boot2 --version 5
+build
+commit" ] && ok "... loader-install, build, commit" || bad "recover failed trial" "$OUT $(cat "$LDLOG")"
+: > "$LDLOG"
+run 0 "apkg recover with the loader accepted: nothing to do" xa -c "$XS/confNeed" recover
+echo "$OUT" | grep -qx "no unfinished transaction" && ! grep -q loader-install "$LDLOG" \
+    && ok "... it says so" || bad "recover nothing" "$OUT"
+kreset
+
 # ------------------------------------------------ exit-code sanity extras
 run 1 "unknown verb fails with exit 1" "$APKG" frobnicate
 run 1 "missing -c file fails with exit 1" "$APKG" -c /nonexistent-conf list

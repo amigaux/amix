@@ -245,7 +245,8 @@ static int parse_kpkg(char *line, struct pkgent *e, const char *path,
     int nt;
     int i;
     int seen_role, seen_line, seen_kabi, seen_pin, seen_size, seen_sha,
-        seen_file, seen_pkginst, seen_offset, seen_loader, seen_kbootset;
+        seen_file, seen_pkginst, seen_offset, seen_loader, seen_kbootset,
+        seen_ldrmin, seen_ldrgain;
     int loader;
 
     nt = 0;
@@ -278,7 +279,7 @@ static int parse_kpkg(char *line, struct pkgent *e, const char *path,
     e->version = xstrdup(tok[2]);
     seen_role = seen_line = seen_kabi = seen_pin = seen_size = seen_sha =
         seen_file = seen_pkginst = seen_offset = seen_loader =
-        seen_kbootset = 0;
+        seen_kbootset = seen_ldrmin = seen_ldrgain = 0;
     for (i = 3; i < nt; i++) {
         eq = strchr(tok[i], '=');
         if (eq == NULL || eq == tok[i]) {
@@ -359,6 +360,20 @@ static int parse_kpkg(char *line, struct pkgent *e, const char *path,
             if (!safe_word(val))
                 krefuse(e, "bad kbootset", val);
             e->kbootmin = xstrdup(val);
+        } else if (strcmp(key, "!loader-min") == 0 ||
+                   strcmp(key, "loader-gain") == 0) {
+            /* C2-2: the loader version a kernel needs on the boot store
+             * (mandatory: an apkg before 0.3.25 refuses the row), and
+             * the one it gains from (plain: an older apkg ignores it) */
+            if (kdup(key[0] == '!' ? &seen_ldrmin : &seen_ldrgain, e, key))
+                continue;
+            if (!all_digits(val) || strlen(val) > 4)
+                krefuse(e, key[0] == '!' ? "bad !loader-min" :
+                        "bad loader-gain", val);
+            else if (key[0] == '!')
+                e->ldrmin = atoi(val);
+            else
+                e->ldrgain = atoi(val);
         } else if (strcmp(key, "!apkg") == 0) {
             /* the lowest apkg that may install the entry */
             if (!safe_word(val)) {
@@ -405,6 +420,10 @@ static int parse_kpkg(char *line, struct pkgent *e, const char *path,
                           (strcmp(e->role, "kernel") != 0 &&
                            strcmp(e->role, "module") != 0)))
         krefuse(e, "only a kernel or module entry may carry", "kbootset=");
+    if ((seen_ldrmin || seen_ldrgain) &&
+        (e->role == NULL || strcmp(e->role, "kernel") != 0))
+        krefuse(e, "only a kernel entry may carry", seen_ldrmin ?
+                "!loader-min=" : "loader-gain=");
     if (!seen_size)
         krefuse(e, "missing key", "size=");
     if (!seen_sha)

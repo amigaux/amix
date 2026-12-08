@@ -135,6 +135,14 @@
 # sidecar's kbootset-min= (C2-3 v10), else from a kbootset.conf line for
 # that name and version (a kernel cut before the key existed); a sidecar key
 # and a conf line that differ refuse the package; neither, no key.
+# A kernel row's loader keys (C2-2) come from the same sidecar: the
+# lowest loader version that composes a generation with it, max(loader-min=,
+# 4 with a memcap= record, 5 with a memcap= above 1 GiB), is written as
+# !loader-min=<n>, a mandatory key every apkg before 0.3.25 refuses, and the
+# version it gains from (5 for idmap=0x80000000), when above that, as the
+# plain loader-gain=<n> every earlier apkg ignores.  Neither is written at or
+# below --loader-base, so a row without them reads as it always did; a
+# sidecar value that is not a number refuses the package.
 # A module row's kbootset= (C2-2 v7) comes from the package's pkginfo
 # parameter APKG_KBOOTSET, else from a kbootset.conf line for that name and
 # version (a module published before the parameter); both and different
@@ -748,7 +756,50 @@ def kernel_sidecar(buf, params, pkgmap_text):
                               kbmin != kbmin.strip() or "|" in kbmin):
         raise Malformed("kernel package: sidecar %s has an unusable "
                         "kbootset-min= (C2-3 v10 section 2)" % path)
-    return keys["line"], keys["kabi"], keys["pin"], kbmin
+    return keys["line"], keys["kabi"], keys["pin"], kbmin, \
+        loader_need(path, keys)
+
+
+# The loader a kernel needs and the loader it gains from (C2-2), from
+# its own sidecar: loader-min=, memcap= and idmap= (C3-3
+# section 3.1 and 3.2).  A memcap record needs loader 4, one above 1 GiB
+# loader 5; a 2 GiB identity map boots on loader 4 but uses the memory
+# above 1 GiB only from loader 5.
+LOADER_MEMCAP = 4
+LOADER_MEMCAP2G = 5
+LOADER_IDMAP2G = 5
+ONE_GIB = 0x40000000
+TWO_GIB = 0x80000000
+# --loader-base's default: the loader the oldest install media of a kernel
+# with a memcap record writes; the 1.1 kernels need less, so their rows
+# never carry the keys
+LOADER_BASE = 4
+
+
+def loader_need(path, keys):
+    """(floor, gain) of a kernel sidecar's keys: the lowest loader version
+    that composes a generation with it, and the version it gains from (0:
+    none above the floor); Malformed for a key that cannot be read."""
+    def number(k, base):
+        v = keys.get(k)
+        if v is None:
+            return None
+        try:
+            if v != v.strip() or v == "" or (base == 10 and not v.isdigit()):
+                raise ValueError
+            return int(v, base)
+        except ValueError:
+            raise Malformed("kernel package: sidecar %s has an unusable "
+                            "%s=%r" % (path, k, v))
+    floor = number("loader-min", 10) or 0
+    memcap = number("memcap", 0)
+    idmap = number("idmap", 0)
+    if memcap is not None:
+        floor = max(floor, LOADER_MEMCAP)
+        if memcap > ONE_GIB:
+            floor = max(floor, LOADER_MEMCAP2G)
+    gain = LOADER_IDMAP2G if idmap is not None and idmap >= TWO_GIB else 0
+    return floor, (gain if gain > floor else 0)
 
 
 def loader_info(buf, params):
@@ -1288,10 +1339,13 @@ def package_description(name, pkginst, params, descs_conf):
 
 def build_entry(path, relname, deps_conf, names_conf, cats_conf, cat_groups,
                 descs_conf, verbose, kbootset_conf=None,
-                kbootset_table=None, floor_base=None):
+                kbootset_table=None, floor_base=None,
+                loader_base=None):
     """relname: path relative to the staging root (forward slashes);
     it is emitted verbatim as the catalog filename field."""
     fname = relname
+    if loader_base is None:
+        loader_base = LOADER_BASE
     with open(path, "rb") as fp:
         raw = fp.read()
     if fname.endswith(".Z"):
@@ -1360,13 +1414,21 @@ def build_entry(path, relname, deps_conf, names_conf, cats_conf, cat_groups,
             raise Malformed("kernel-space package is not pure files: %s"
                             % why)
         kabi = pin = loader = kbmin = None
+        lfloor = lgain = 0
         if role == "loader":
             kline, loader = loader_info(buf, params)
         elif role == "module":
             kline, kabi, pin, majors = module_info(buf, params, pkgmap_text)
         else:
-            kline, kabi, pin, kbmin = kernel_sidecar(buf, params,
-                                                     pkgmap_text)
+            kline, kabi, pin, kbmin, (lfloor, lgain) = kernel_sidecar(
+                buf, params, pkgmap_text)
+            # C2-2: a floor at or below the loader every box
+            # the catalog serves has is not written, so those rows stay
+            # as every earlier apkg reads them
+            if lfloor <= loader_base:
+                lfloor = 0
+            if lgain <= max(lfloor, loader_base):
+                lgain = 0
         version = clean_field(params["VERSION"])
         if len(version.split()) != 1:
             raise Malformed("kernel-space VERSION %r is not one token"
@@ -1412,7 +1474,8 @@ def build_entry(path, relname, deps_conf, names_conf, cats_conf, cat_groups,
             "kspace": True, "name": name, "version": version,
             "pkginst": pkginst, "filename": fname, "role": role,
             "line": kline, "kabi": kabi, "pin": pin, "loader": loader,
-            "kbootset": kbmin, "size": str(len(raw)),
+            "kbootset": kbmin, "loadermin": lfloor, "loadergain": lgain,
+            "size": str(len(raw)),
             "sha256": hashlib.sha256(raw).hexdigest(),
             "md5": hashlib.md5(raw).hexdigest(),
             "fstype": fstype,
@@ -1515,6 +1578,10 @@ def kpkg_line(e):
         keys = "line=%s kabi=%s pin=%s" % (e["line"], e["kabi"], e["pin"])
         if e.get("kbootset"):
             keys += " kbootset=%s" % e["kbootset"]
+        if e.get("loadermin"):
+            keys += " !loader-min=%d" % e["loadermin"]
+        if e.get("loadergain"):
+            keys += " loader-gain=%d" % e["loadergain"]
     line = ("#kpkg %s %s role=%s %s size=%s sha256=%s file=%s pkginst=%s"
             % (e["name"], e["version"], e["role"], keys, e["size"],
                e["sha256"], e["filename"], e["pkginst"]))
@@ -1677,6 +1744,12 @@ def main(argv):
                          "each major first needs; a module package is "
                          "checked against it (default: amix's, when there; "
                          "'none' skips the check)")
+    ap.add_argument("--loader-base", metavar="N", type=int,
+                    default=LOADER_BASE,
+                    help="the loader version every box the catalog serves "
+                         "already has on its boot store: a kernel row's "
+                         "!loader-min= and loader-gain= are written only "
+                         "above it (default %d)" % LOADER_BASE)
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
 
@@ -1827,7 +1900,8 @@ def main(argv):
             entry = build_entry(path, fname, deps_conf, names_conf,
                                 cats_conf, cat_groups, descs_conf,
                                 args.verbose, kbootset_conf,
-                                kbootset_table, floor_base)
+                                kbootset_table, floor_base,
+                                args.loader_base)
             if entry["name"] in seen:
                 raise Malformed("duplicate catalog name %r (already "
                                 "provided by %s)" %
