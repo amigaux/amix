@@ -1,0 +1,464 @@
+#!/usr/bin/env python3
+# handin: a store of the objects make dist does not build, by sha256.
+#
+# MIT licence, see LICENSE at the top of the repository.
+# Python 3 standard library only.
+"""The hand-in store: the objects make dist does not build, kept by sha256.
+
+  handin [--store DIR] put <kit> <name> <file|directory>
+  handin [--store DIR] get [--top TOP] [--out OUT]
+  handin [--store DIR] check [--top TOP]
+  handin key <file|directory>
+
+A kernel-space recipe whose line is built with a kit make dist does not
+carry (KM_<LINE>_KIT in its pin.sh) takes that line's object from
+out/handin/<kit>/<name> (KM_<LINE>_OBJ), checked against KM_<LINE>_SHA; a
+kernel recipe takes its kernel's files from out/handin/<kit>/<name>
+(<LINE>M_SRC in kernel/<dir>/pkg/kernel-<line>-m/pin.sh). The store keeps
+those objects where every checkout and every build finds them: the store is
+DIR, else HANDIN_STORE; never in the repository.
+
+put     stores a file (its key is its sha256) or a directory (every regular
+        file in it, and a list of them, `<sha256>  <path>` lines sorted by
+        path, whose sha256 is the directory's key; a BUILDID file in it names
+        the build, and the store refuses a second directory for one build).
+        It says when this checkout's pin names another key.
+get     for every pin in TOP (default this checkout) that names a hand-in,
+        puts the object the pin names at OUT (default $DIST_OUT, else
+        TOP/out) under handin/<kit>/<name>, unless it is there already. A
+        kernel pin with no <LINE>M_SRC_SHA is matched by its <LINE>M_BUILDID.
+        Each object the store lacks is a [MISSING] line naming the directory
+        that hands it in, then a count.
+check   lists every pin that names a hand-in, and whether the store holds it.
+key     prints the key put would give the file or directory.
+
+Exit status: 0 done (every object there), 1 a refusal or a damaged store,
+2 usage, 3 an object not in the store (get and check).
+"""
+
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+TOP = os.path.dirname(os.path.dirname(HERE))
+KIT_RE = re.compile(r"^[a-z0-9][a-z0-9.]*$")
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+class Refused(Exception):
+    pass
+
+
+def say(msg):
+    sys.stderr.write(msg + "\n")
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fp:
+        for b in iter(lambda: fp.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def dir_files(d):
+    """Every regular file under D, relative, sorted; a link or other entry is refused."""
+    out = []
+    for r, dirs, fs in os.walk(d):
+        dirs.sort()
+        for f in fs + [x for x in dirs if os.path.islink(os.path.join(r, x))]:
+            p = os.path.join(r, f)
+            if os.path.islink(p) or not os.path.isfile(p):
+                raise Refused("%s: not a regular file; a hand-in directory holds files only" % p)
+            out.append(os.path.relpath(p, d))
+    return sorted(out)
+
+
+def dir_list(d):
+    """The directory's list: `<sha256>  <path>` lines, sorted by path."""
+    files = dir_files(d)
+    if not files:
+        raise Refused("%s holds no file" % d)
+    return "".join("%s  %s\n" % (sha256(os.path.join(d, f)), f) for f in files)
+
+
+def key_of(path):
+    if os.path.isdir(path):
+        return hashlib.sha256(dir_list(path).encode()).hexdigest()
+    return sha256(path)
+
+
+class Store:
+    def __init__(self, root, create=False):
+        if not root:
+            raise Refused("no store: --store DIR or HANDIN_STORE")
+        self.root = os.path.abspath(root)
+        self.objects = os.path.join(self.root, "objects")
+        self.index = os.path.join(self.root, "index")
+        if create:
+            os.makedirs(self.objects, exist_ok=True)
+            os.makedirs(self.index, exist_ok=True)
+        elif not os.path.isdir(self.objects):
+            raise Refused("%s is no hand-in store (no objects/)" % self.root)
+
+    def obj(self, key):
+        return os.path.join(self.objects, key)
+
+    def has(self, key):
+        return os.path.isfile(self.obj(key))
+
+    def verified(self, key):
+        """The object's path, its bytes checked against its key."""
+        p = self.obj(key)
+        if sha256(p) != key:
+            raise Refused("the store's object %s does not have that sha256: the store is damaged" % p)
+        return p
+
+    def add_bytes(self, src):
+        """Store the file SRC; its key."""
+        key = sha256(src)
+        p = self.obj(key)
+        if os.path.isfile(p) and sha256(p) == key:
+            return key, False
+        fd, tmp = tempfile.mkstemp(dir=self.objects, prefix=".new-")
+        try:
+            with os.fdopen(fd, "wb") as out, open(src, "rb") as fp:
+                shutil.copyfileobj(fp, out)
+                out.flush()
+                os.fsync(out.fileno())
+            if sha256(tmp) != key:
+                raise Refused("%s changed while it was stored" % src)
+            os.chmod(tmp, 0o444)
+            os.replace(tmp, p)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        return key, True
+
+    def add_text(self, text):
+        fd, tmp = tempfile.mkstemp(dir=self.objects, prefix=".list-")
+        with os.fdopen(fd, "w") as fp:
+            fp.write(text)
+        try:
+            return self.add_bytes(tmp)
+        finally:
+            os.unlink(tmp)
+
+    def note(self, kit, name, key, line):
+        d = os.path.join(self.index, kit, name)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, key), "a") as fp:
+            fp.write(line + "\n")
+
+    def buildid(self, kit, name, build):
+        p = os.path.join(self.index, kit, name, "buildid", build)
+        try:
+            with open(p) as fp:
+                k = fp.read().strip()
+        except FileNotFoundError:
+            return None
+        return k if SHA_RE.match(k) else None
+
+    def set_buildid(self, kit, name, build, key):
+        was = self.buildid(kit, name, build)
+        if was and was != key:
+            raise Refused("%s/%s build %s is in the store already, as %s: one build, one directory"
+                          % (kit, name, build, was))
+        d = os.path.join(self.index, kit, name, "buildid")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, build), "w") as fp:
+            fp.write(key + "\n")
+
+
+# --- the pins ---------------------------------------------------------------------
+
+PIN_VARS = ("KM_NAME", "KM_REPO", "KM_K30_KIT", "KM_K30_OBJ", "KM_K30_SHA",
+            "KM_K46_KIT", "KM_K46_OBJ", "KM_K46_SHA")
+
+
+def sh_vars(top, pin, names, unset=()):
+    """The values NAMES have after sourcing PIN in a clean sh, from TOP."""
+    script = ('AMIX_TOP=$1; shift; pin=$1; shift; '
+              + "".join("unset %s; " % u for u in unset)
+              + '. "$pin" >/dev/null 2>&1 || exit 1; '
+              + 'for v; do eval "printf \'%s\\0\' \\"\\${$v:-}\\""; done')
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C"}
+    p = subprocess.run(["sh", "-c", script, "sh", top, pin] + list(names), cwd=top, env=env,
+                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if p.returncode != 0:
+        raise Refused("%s: could not be read (sh exit %d)" % (os.path.relpath(pin, top), p.returncode))
+    vals = p.stdout.decode("utf-8", "replace").split("\0")[:-1]
+    return dict(zip(names, vals))
+
+
+def owner(rel):
+    """The directory a pin belongs to: its path up to /pkg/."""
+    i = rel.find("/pkg/")
+    return rel[:i] if i > 0 else os.path.dirname(rel)
+
+
+def handin_rel(top, p):
+    """kit, name of an out/handin/<kit>/<name> path, or None."""
+    p = p[len(top) + 1:] if p.startswith(top + "/") else p
+    m = re.match(r"^out/handin/([^/]+)/([^/]+)$", p)
+    if not m or not KIT_RE.match(m.group(1)) or not NAME_RE.match(m.group(2)):
+        return None
+    return m.group(1), m.group(2)
+
+
+def pins(top):
+    """Every hand-in a pin in TOP names: dicts with kit, name, key or build, kind, pin, dir."""
+    found = []
+    kroot = os.path.join(top, "kernel")
+    for r, dirs, fs in os.walk(kroot):
+        dirs.sort()
+        if "pin.sh" not in fs or "/pkg" not in r[len(top):]:
+            continue
+        pin = os.path.join(r, "pin.sh")
+        with open(pin, errors="replace") as fp:
+            if "out/handin/" not in fp.read():
+                continue
+        rel = os.path.relpath(pin, top)
+        m = re.match(r"^kernel/(.+)/pkg/kernel-(k[0-9]+)-m/pin\.sh$", rel)
+        if m:
+            L = m.group(2).upper() + "M"
+            v = sh_vars(top, pin, (L + "_SRC", L + "_SRC_SHA", L + "_BUILDID"), unset=(L + "_SRC",))
+            kn = handin_rel(top, v[L + "_SRC"])
+            if not kn:
+                continue
+            found.append(dict(kit=kn[0], name=kn[1], kind="dir", key=v[L + "_SRC_SHA"] or None,
+                              build=v[L + "_BUILDID"] or None, keyvar=L + "_SRC_SHA",
+                              pin=rel, dir=owner(rel)))
+            continue
+        v = sh_vars(top, pin, PIN_VARS)
+        for line in ("K30", "K46"):
+            if not v["KM_%s_KIT" % line]:
+                continue
+            kn = handin_rel(top, v["KM_%s_OBJ" % line])
+            if not kn:
+                continue
+            found.append(dict(kit=kn[0], name=kn[1], kind="file", key=v["KM_%s_SHA" % line] or None,
+                              build=None, keyvar="KM_%s_SHA" % line, pin=rel,
+                              dir=v["KM_REPO"] or owner(rel)))
+    return found
+
+
+def what(p):
+    if p["key"]:
+        return "%s/%s sha256 %s" % (p["kit"], p["name"], p["key"])
+    return "%s/%s build %s" % (p["kit"], p["name"], p["build"] or "(none named)")
+
+
+def resolve(store, p):
+    """The store key for pin P, or None."""
+    if p["key"]:
+        return p["key"] if store.has(p["key"]) else None
+    if p["build"]:
+        k = store.buildid(p["kit"], p["name"], p["build"])
+        return k if k and store.has(k) else None
+    return None
+
+
+def missing_line(p):
+    form = "<directory>" if p["kind"] == "dir" else "<object>"
+    return ("[MISSING] hand-in %s is in no hand-in store: %s hands it in"
+            " (build/pkg/handin put %s %s %s); its pin %s"
+            % (what(p), p["dir"], p["kit"], p["name"], form, p["pin"]))
+
+
+# --- the commands -----------------------------------------------------------------
+
+def commit_of(top):
+    try:
+        c = subprocess.run(["git", "-C", top, "rev-parse", "--short=12", "HEAD"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode().strip()
+        d = subprocess.run(["git", "-C", top, "status", "--porcelain", "--untracked-files=no"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode().strip()
+    except OSError:
+        return "none"
+    return (c or "none") + ("+dirty" if d else "")
+
+
+def cmd_put(store, top, kit, name, path):
+    if not KIT_RE.match(kit) or not NAME_RE.match(name):
+        raise Refused("kit %r or name %r: lower-case letters, digits, '.' (kit), '_' and '-' (name)" % (kit, name))
+    if not os.path.exists(path):
+        raise Refused("%s: no such file or directory" % path)
+    when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    rec = "date=%s amix=%s" % (when, commit_of(top))
+    build = None
+    if os.path.isdir(path):
+        listing = dir_list(path)
+        for line in listing.splitlines():
+            s, f = line.split("  ", 1)
+            store.add_bytes(os.path.join(path, f))
+        key, new = store.add_text(listing)
+        b = os.path.join(path, "BUILDID")
+        if os.path.isfile(b):
+            with open(b) as fp:
+                parts = fp.read().split()
+            build = parts[-1] if parts else None
+            if build and not NAME_RE.match(build.lower()):
+                raise Refused("%s: BUILDID %r is not a build id" % (b, build))
+        if build:
+            store.set_buildid(kit, name, build, key)
+            rec += " build=%s" % build
+        kind = "directory"
+    else:
+        if os.path.getsize(path) == 0:
+            raise Refused("%s is empty" % path)
+        key, new = store.add_bytes(path)
+        kind = "file"
+    store.note(kit, name, key, rec)
+    print("handin: %s %s/%s %s%s (%s)" % ("stored" if new else "had", kit, name, key,
+                                           " build " + build if build else "", kind))
+    for p in pins(top):
+        if (p["kit"], p["name"]) != (kit, name):
+            continue
+        if p["key"] and p["key"] != key:
+            say("handin: note: %s names %s %s; this one is %s" % (p["pin"], p["keyvar"], p["key"], key))
+        if not p["key"] and p["build"] and build and p["build"] != build:
+            say("handin: note: %s names build %s; this one is build %s" % (p["pin"], p["build"], build))
+    return 0
+
+
+def place(store, key, kind, dst):
+    """Put object KEY at DST (a file, or a directory from its list); True if written."""
+    if kind == "file":
+        if os.path.isfile(dst) and not os.path.islink(dst) and sha256(dst) == key:
+            return False
+        src = store.verified(key)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        tmp = dst + ".handin-new"
+        shutil.copyfile(src, tmp)
+        os.chmod(tmp, 0o644)
+        if sha256(tmp) != key:
+            os.unlink(tmp)
+            raise Refused("%s: the copy is not %s" % (dst, key))
+        if os.path.isdir(dst) and not os.path.islink(dst):
+            shutil.rmtree(dst)
+        os.replace(tmp, dst)
+        return True
+    if os.path.isdir(dst) and not os.path.islink(dst):
+        try:
+            if key_of(dst) == key:
+                return False
+        except Refused:
+            pass
+    with open(store.verified(key)) as fp:
+        listing = fp.read()
+    tmp = dst + ".handin-new"
+    if os.path.lexists(tmp):
+        shutil.rmtree(tmp) if os.path.isdir(tmp) and not os.path.islink(tmp) else os.unlink(tmp)
+    for line in listing.splitlines():
+        s, f = line.split("  ", 1)
+        if not SHA_RE.match(s) or f.startswith("/") or ".." in f.split("/"):
+            raise Refused("the store's list %s has a bad line: %r" % (key, line))
+        out = os.path.join(tmp, f)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        shutil.copyfile(store.verified(s), out)
+        os.chmod(out, 0o644)
+    if key_of(tmp) != key:
+        shutil.rmtree(tmp)
+        raise Refused("%s: the copy is not %s" % (dst, key))
+    old = dst + ".handin-old"
+    if os.path.lexists(dst):
+        os.rename(dst, old)
+    os.rename(tmp, dst)
+    if os.path.lexists(old):
+        shutil.rmtree(old) if os.path.isdir(old) and not os.path.islink(old) else os.unlink(old)
+    return True
+
+
+def cmd_get(store, top, out):
+    ps = pins(top)
+    miss = 0
+    for p in ps:
+        dst = os.path.join(out, "handin", p["kit"], p["name"])
+        key = resolve(store, p)
+        if key is None:
+            say(missing_line(p))
+            miss += 1
+            continue
+        how = "" if p["key"] else " (by build id: %s names no %s)" % (p["pin"], p["keyvar"])
+        if place(store, key, p["kind"], dst):
+            print("handin: %s/%s %s placed%s" % (p["kit"], p["name"], key[:12], how))
+        else:
+            print("handin: %s/%s %s in place%s" % (p["kit"], p["name"], key[:12], how))
+    if miss:
+        say("[MISSING] handin: %d of %d hand-in(s) are in no hand-in store (%s)" % (miss, len(ps), store.root))
+        return 3
+    print("handin: %d hand-in(s) from %s" % (len(ps), store.root))
+    return 0
+
+
+def cmd_check(store, top):
+    ps = pins(top)
+    miss = 0
+    for p in ps:
+        key = resolve(store, p)
+        if key is None:
+            miss += 1
+            print("MISSING %-28s %s  (%s, %s)" % ("%s/%s" % (p["kit"], p["name"]),
+                                                  p["key"] or "build " + str(p["build"]), p["dir"], p["pin"]))
+        else:
+            print("ok      %-28s %s%s" % ("%s/%s" % (p["kit"], p["name"]), key,
+                                          "" if p["key"] else "  (build %s)" % p["build"]))
+    print("handin: %d of %d hand-in(s) in %s%s" % (len(ps) - miss, len(ps), store.root,
+                                                  "" if not miss else "; %d missing" % miss))
+    return 3 if miss else 0
+
+
+def main(argv):
+    store_dir = os.environ.get("HANDIN_STORE", "")
+    top, out = TOP, None
+    args = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("--store", "--top", "--out") and i + 1 < len(argv):
+            v = argv[i + 1]
+            if a == "--store":
+                store_dir = v
+            elif a == "--top":
+                top = os.path.abspath(v)
+            else:
+                out = os.path.abspath(v)
+            i += 2
+            continue
+        args.append(a)
+        i += 1
+    if not args:
+        sys.stderr.write(__doc__)
+        return 2
+    cmd = args[0]
+    if cmd == "key" and len(args) == 2:
+        print(key_of(args[1]))
+        return 0
+    if cmd == "put" and len(args) == 4:
+        return cmd_put(Store(store_dir, create=True), top, args[1], args[2], args[3])
+    if cmd == "get" and len(args) == 1:
+        out = out or os.path.abspath(os.environ.get("DIST_OUT") or os.path.join(top, "out"))
+        return cmd_get(Store(store_dir), top, out)
+    if cmd == "check" and len(args) == 1:
+        return cmd_check(Store(store_dir), top)
+    sys.stderr.write(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Refused as e:
+        say("[FAIL] handin: %s" % e)
+        sys.exit(1)
+    except OSError as e:
+        say("[FAIL] handin: %s" % e)
+        sys.exit(1)

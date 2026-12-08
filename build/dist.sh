@@ -28,7 +28,9 @@
 #                provider before consumer (dlm, k30, port, the modules, the
 #                drivers: the directories that hold files git tracks), into
 #                out/kspace/pkgs, one version per name; a directory without
-#                one yet is named, and the step exits 3
+#                one yet is named, and the step exits 3. With
+#                HANDIN_STORE=<dir>, the objects make dist does not build
+#                come from that store first (build/pkg/handin)
 #   userland     every package.sh of userland/packages and userland/base/pkg,
 #                each after the packages its BUILD_DEPENDS names:
 #                out/userland/pkgs/*.pkg, one version per name
@@ -236,6 +238,16 @@ if [ -z "${AMIX_IN_CONTAINER:-}" ]; then
 		echo "       is its directory's last commit, so make dist needs the history" >&2
 		exit 1
 	}
+	# HANDIN_STORE=<dir>: the kspace step takes the objects the pins name under
+	# out/handin/ from that store (build/pkg/handin get, on this host); one it
+	# lacks is a [MISSING] line naming the directory that hands it in, and the
+	# recipe's own gap. Without it, out/handin/ is as it was left
+	if [ "$1" = kspace ] && [ -n "${HANDIN_STORE:-}" ]; then
+		case $HANDIN_STORE in /*) ;; *) HANDIN_STORE=$top/$HANDIN_STORE ;; esac
+		hrc=0
+		python3 -I "$here/pkg/handin" --store "$HANDIN_STORE" --top "$top" --out "$out" get || hrc=$?
+		case $hrc in 0|3) ;; *) echo "[FAIL] make dist: kspace: the hand-in store (above)" >&2; exit 1 ;; esac
+	fi
 	if [ -n "${DIST_HOST:-}" ]; then
 		AMIX_SYSTEM=$sys AMIX_IN_CONTAINER=host exec sh "$0" "$@"
 	fi

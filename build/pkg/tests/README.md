@@ -23,6 +23,9 @@ paths, its `@PKG@` (the line's instance in the prototype and `KM_FILES`) and
 a recipe's `depend` file; `test-pkgtoolshost` the host test of
 `common/pkgtools-host.sh` (host pkgtools built for another directory, such
 as the build container's `/src`, are built again where they are);
+`test-handin` the host test of `handin`, the store of the objects make dist
+does not build (put, get and check against stand-in pins; a missing object
+names the directory that hands it in; a damaged store is refused);
 `test-kdrv` the host test of `common/kdrv.sh`;
 `test-manpages` the host test of userland/packages/tools/manpages.sh's
 `amix_man_whatis` (pages and aliases listed, `whatis.d` and `replaces.d`

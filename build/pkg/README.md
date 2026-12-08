@@ -221,6 +221,30 @@ old one; it does not sit beside it.
 The roll keeps its own check: one version names one set of bytes. A version
 already in a catalog of record is not rolled again with other bytes.
 
+## Hand-ins
+
+Some kernel-space objects are built outside make dist, with a kit or compiler
+the build image does not carry. A recipe names such an object by its path
+under `out/handin/<kit>/<name>` and by its sha256 (`KM_<LINE>_KIT`,
+`KM_<LINE>_OBJ`, `KM_<LINE>_SHA` in a module's `pin.sh`; `<LINE>M_SRC` and
+`<LINE>M_SRC_SHA`, else `<LINE>M_BUILDID`, in a kernel's). The objects are
+never committed. `handin` keeps them in a store outside the repository, a
+directory named by `--store` or `HANDIN_STORE`, by sha256:
+
+```sh
+build/pkg/handin put k30.3 a4091 <object>     # store an object as it is handed in
+build/pkg/handin put k30.3 kern30m <dir>      # a kernel's files: the directory whole
+build/pkg/handin check                        # every pin, and whether the store has it
+build/pkg/handin get                          # place them under out/handin (or DIST_OUT)
+build/pkg/handin key <file|dir>               # the key put gives it
+```
+
+A directory's key is the sha256 of its list, one `<sha256>  <path>` line per
+file, sorted by path; a `BUILDID` file in it names the build, and one build has
+one directory. With `HANDIN_STORE` set, make dist's kspace step runs `get`
+first, on the host. An object the store lacks is a `[MISSING]` line naming the
+directory whose recipe hands it in, and that recipe's gap.
+
 ## Building
 
 ```sh

@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+# test-handin: host test of build/pkg/handin, the hand-in store.
+#
+# MIT licence, see LICENSE at the top of the repository.
+#
+# A stand-in checkout holds two module pins that name hand-ins (one also with
+# a line make dist builds), a pin that names none, and a kernel pin that takes
+# its kernel's files from out/handin; a store is filled with put and read by
+# get and check. Checked: keys of files and directories, the store's objects
+# read-only and written once, one directory a build id, the pins' directories
+# in every [MISSING] line, objects placed and left in place, wrong bytes
+# replaced, a damaged store refused, the kernel pin by its build id or its
+# <LINE>M_SRC_SHA. Prints "N/N passed"; exits non-zero on any failure.
+
+import hashlib
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+HANDIN = os.path.join(os.path.dirname(HERE), "handin")
+
+passed = failed = 0
+
+
+def check(what, ok, detail=""):
+    global passed, failed
+    if ok:
+        passed += 1
+    else:
+        failed += 1
+        print("FAIL %s%s" % (what, ("\n    " + detail.strip().replace("\n", "\n    ")) if detail else ""))
+
+
+def write(path, data, mode=0o644):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as fp:
+        fp.write(data if isinstance(data, bytes) else data.encode())
+    os.chmod(path, mode)
+
+
+def sha(data):
+    return hashlib.sha256(data if isinstance(data, bytes) else data.encode()).hexdigest()
+
+
+def run(*args, env=None):
+    e = dict(os.environ)
+    e.pop("HANDIN_STORE", None)
+    e.pop("DIST_OUT", None)
+    e.update(env or {})
+    p = subprocess.run(["python3", "-I", HANDIN] + list(args), env=e,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return p.returncode, p.stdout.decode(), p.stderr.decode()
+
+
+tmp = tempfile.mkdtemp(prefix="test-handin.")
+try:
+    top = os.path.join(tmp, "amix")
+    store = os.path.join(tmp, "store")
+    out = os.path.join(top, "out")
+    A, B, K = b"\x7fELF foo object k30.3", b"\x7fELF bar object", b"kernel brel"
+    write(os.path.join(top, "kernel/drivers/foo/pkg/pin.sh"),
+          "KM_NAME=foo\nKM_REPO=kernel/drivers/foo\nKM_K30_KIT=k30.3\n"
+          "KM_K30_OBJ=out/handin/k30.3/foo\nKM_K30_SHA=%s\nKM_K46_SHA=%s\n" % (sha(A), "0" * 64))
+    write(os.path.join(top, "kernel/drivers/two/pkg/bar/pin.sh"),
+          "KM_NAME=bar\nKM_REPO=kernel/drivers/two\nKM_K46_KIT=k46.9\n"
+          "KM_K46_OBJ=out/handin/k46.9/bar\nKM_K46_SHA=%s\n" % sha(B))
+    write(os.path.join(top, "kernel/drivers/plain/pkg/pin.sh"),
+          "KM_NAME=plain\nKM_REPO=kernel/drivers/plain\nKM_K30_SHA=%s\n" % ("1" * 64))
+    kpin = os.path.join(top, "kernel/k30/pkg/kernel-k30-m/pin.sh")
+    kpin_text = ('K30M_SRC="${K30M_SRC:-$AMIX_TOP/out/handin/k30.3/kern30m}"\n'
+                 "K30M_BUILDID=68030-261208-1111-sb67b39a\n")
+    write(kpin, kpin_text)
+    kdir = os.path.join(tmp, "kern")
+    write(os.path.join(kdir, "unix.brel-gcc14-gnu"), K)
+    write(os.path.join(kdir, "mod.d-gcc14/ufs"), b"ufs")
+    write(os.path.join(kdir, "BUILDID"), "BUILDID 68030-261208-1111-sb67b39a\n")
+    klist = "".join("%s  %s\n" % (sha(d), f) for f, d in
+                    sorted([("BUILDID", b"BUILDID 68030-261208-1111-sb67b39a\n"),
+                            ("mod.d-gcc14/ufs", b"ufs"), ("unix.brel-gcc14-gnu", K)]))
+    kkey = sha(klist)
+    fa = os.path.join(tmp, "foo.o")
+    write(fa, A)
+    fb = os.path.join(tmp, "bar.o")
+    write(fb, B)
+
+    # --- key -----------------------------------------------------------------------
+    rc, o, e = run("key", fa)
+    check("key: a file's is its sha256", rc == 0 and o.strip() == sha(A), o + e)
+    rc, o, e = run("key", kdir)
+    check("key: a directory's is the sha256 of its list, '<sha256>  <path>' by path",
+          rc == 0 and o.strip() == kkey, o + e)
+    bad = os.path.join(tmp, "withlink")
+    write(os.path.join(bad, "f"), b"x")
+    os.symlink("f", os.path.join(bad, "l"))
+    rc, o, e = run("key", bad)
+    check("key: a directory with a link in it is refused", rc == 1 and "not a regular file" in e, o + e)
+
+    # --- check before anything is stored -----------------------------------------------
+    rc, o, e = run("check", "--top", top)
+    check("no store named: refused", rc == 1 and "no store" in e, o + e)
+    os.makedirs(os.path.join(tmp, "notastore"))
+    rc, o, e = run("--store", os.path.join(tmp, "notastore"), "check", "--top", top)
+    check("a directory that is no store: refused", rc == 1 and "is no hand-in store" in e, o + e)
+    rc, o, e = run("--store", store, "put", "k30.3", "foo", fa, "--top", top)
+    os.unlink(os.path.join(store, "objects", sha(A)))
+    rc, o, e = run("--store", store, "check", "--top", top)
+    lines = o.splitlines()
+    check("check: each pin that names a hand-in, missing, with its directory and pin; exit 3",
+          rc == 3 and len([l for l in lines if l.startswith("MISSING")]) == 3
+          and any("k30.3/foo" in l and sha(A) in l and "kernel/drivers/foo/pkg/pin.sh" in l for l in lines)
+          and any("k46.9/bar" in l and "(kernel/drivers/two," in l for l in lines)
+          and any("k30.3/kern30m" in l and "build 68030-261208-1111-sb67b39a" in l and "(kernel/k30," in l
+                  for l in lines)
+          and not any("plain" in l for l in lines), o + e)
+
+    # --- put -----------------------------------------------------------------------
+    rc, o, e = run("--store", store, "put", "k30.3", "foo", fa, "--top", top)
+    obj = os.path.join(store, "objects", sha(A))
+    check("put: a file is stored by its sha256, read-only, and said",
+          rc == 0 and "stored k30.3/foo " + sha(A) in o and open(obj, "rb").read() == A
+          and not os.stat(obj).st_mode & 0o222, o + e)
+    idx = os.path.join(store, "index", "k30.3", "foo", sha(A))
+    check("put: the index names when, and from which commit",
+          os.path.isfile(idx) and "date=" in open(idx).read() and "amix=" in open(idx).read())
+    rc, o, e = run("--store", store, "put", "k30.3", "foo", fa, "--top", top)
+    check("put: the same bytes again: 'had', the object untouched", rc == 0 and "had k30.3/foo" in o, o + e)
+    other = os.path.join(tmp, "foo-new.o")
+    write(other, b"another build of foo")
+    rc, o, e = run("--store", store, "put", "k30.3", "foo", other, "--top", top)
+    check("put: bytes the pin does not name are stored, and the pin's key said",
+          rc == 0 and "kernel/drivers/foo/pkg/pin.sh names KM_K30_SHA " + sha(A) in e, o + e)
+    empty = os.path.join(tmp, "empty.o")
+    write(empty, b"")
+    rc, o, e = run("--store", store, "put", "k30.3", "foo", empty, "--top", top)
+    check("put: an empty file is refused", rc == 1 and "is empty" in e, o + e)
+    rc, o, e = run("--store", store, "put", "K30/../x", "foo", fa, "--top", top)
+    check("put: a kit or name that is no plain word is refused", rc == 1 and "kit" in e, o + e)
+    rc, o, e = run("--store", store, "put", "k30.3", "kern30m", kdir, "--top", top)
+    check("put: a directory: its files and its list, the build id noted",
+          rc == 0 and "stored k30.3/kern30m %s build 68030-261208-1111-sb67b39a (directory)" % kkey in o
+          and os.path.isfile(os.path.join(store, "objects", sha(K)))
+          and open(os.path.join(store, "objects", kkey)).read() == klist
+          and open(os.path.join(store, "index/k30.3/kern30m/buildid/68030-261208-1111-sb67b39a")).read().strip() == kkey,
+          o + e)
+    kdir2 = os.path.join(tmp, "kern2")
+    shutil.copytree(kdir, kdir2)
+    write(os.path.join(kdir2, "unix.brel-gcc14-gnu"), b"other brel, same build id")
+    rc, o, e = run("--store", store, "put", "k30.3", "kern30m", kdir2, "--top", top)
+    check("put: a second directory for one build id is refused",
+          rc == 1 and "build 68030-261208-1111-sb67b39a is in the store already" in e, o + e)
+
+    # --- get -------------------------------------------------------------------------
+    rc, o, e = run("--store", store, "get", "--top", top)
+    check("get: what the store holds is placed, the rest a [MISSING] line naming its directory; exit 3",
+          rc == 3 and open(os.path.join(out, "handin/k30.3/foo"), "rb").read() == A
+          and open(os.path.join(out, "handin/k30.3/kern30m/unix.brel-gcc14-gnu"), "rb").read() == K
+          and "[MISSING] hand-in k46.9/bar sha256 %s is in no hand-in store: kernel/drivers/two hands it in"
+              " (build/pkg/handin put k46.9 bar <object>); its pin kernel/drivers/two/pkg/bar/pin.sh" % sha(B) in e
+          and "1 of 3 hand-in(s) are in no hand-in store" in e, o + e)
+    check("get: the kernel by its build id, said", "k30.3/kern30m %s placed (by build id" % kkey[:12] in o, o)
+    rc, o, e = run("--store", store, "put", "k46.9", "bar", fb, "--top", top)
+    mt = os.stat(os.path.join(out, "handin/k30.3/foo")).st_mtime_ns
+    rc, o, e = run("--store", store, "get", "--top", top)
+    check("get: all there: exit 0; what is in place is left so",
+          rc == 0 and "k30.3/foo %s in place" % sha(A)[:12] in o and "k46.9/bar %s placed" % sha(B)[:12] in o
+          and os.stat(os.path.join(out, "handin/k30.3/foo")).st_mtime_ns == mt
+          and "3 hand-in(s) from" in o, o + e)
+    write(os.path.join(out, "handin/k30.3/foo"), b"stale bytes from an older roll")
+    write(os.path.join(out, "handin/k30.3/kern30m/unix.brel-gcc14-gnu"), b"stale brel")
+    write(os.path.join(out, "handin/k30.3/kern30m/extra"), b"left over")
+    rc, o, e = run("--store", store, "get", "--top", top)
+    check("get: wrong bytes are replaced by the pinned ones, a directory whole",
+          rc == 0 and open(os.path.join(out, "handin/k30.3/foo"), "rb").read() == A
+          and open(os.path.join(out, "handin/k30.3/kern30m/unix.brel-gcc14-gnu"), "rb").read() == K
+          and not os.path.exists(os.path.join(out, "handin/k30.3/kern30m/extra"))
+          and not [f for f in os.listdir(os.path.join(out, "handin/k30.3")) if "handin-" in f], o + e)
+    dout = os.path.join(tmp, "distout")
+    rc, o, e = run("--store", store, "get", "--top", top, env={"DIST_OUT": dout})
+    check("get: DIST_OUT is the output tree when no --out", rc == 0 and
+          os.path.isfile(os.path.join(dout, "handin/k46.9/bar")), o + e)
+    rc, o, e = run("get", "--top", top, "--out", os.path.join(tmp, "o2"), env={"HANDIN_STORE": store})
+    check("get: HANDIN_STORE is the store when no --store", rc == 0 and
+          os.path.isfile(os.path.join(tmp, "o2/handin/k30.3/foo")), o + e)
+    rc, o, e = run("--store", store, "check", "--top", top)
+    check("check: all there, exit 0", rc == 0 and "3 of 3 hand-in(s)" in o and "MISSING" not in o, o + e)
+
+    # the kernel pin by a key of its own
+    write(kpin, kpin_text + "K30M_SRC_SHA=%s\n" % kkey)
+    shutil.rmtree(os.path.join(out, "handin/k30.3/kern30m"))
+    rc, o, e = run("--store", store, "get", "--top", top)
+    check("get: a kernel pin with <LINE>M_SRC_SHA is taken by it, not by build id",
+          rc == 0 and "k30.3/kern30m %s placed\n" % kkey[:12] in o, o + e)
+    write(kpin, kpin_text.replace("1111-sb67b39a", "1125-sd1c2016"))
+    rc, o, e = run("--store", store, "check", "--top", top)
+    check("check: a build id the store has no directory for is missing",
+          rc == 3 and "MISSING k30.3/kern30m" in o and "build 68030-261208-1125-sd1c2016" in o, o + e)
+    write(kpin, kpin_text)
+
+    # a damaged store
+    os.chmod(obj, 0o644)
+    write(obj, b"rotten")
+    os.remove(os.path.join(out, "handin/k30.3/foo"))
+    rc, o, e = run("--store", store, "get", "--top", top)
+    check("get: an object whose bytes are not its key is refused, exit 1",
+          rc == 1 and "the store is damaged" in e and not os.path.exists(os.path.join(out, "handin/k30.3/foo")), o + e)
+    rc, o, e = run("--store", store, "put", "k30.3", "foo", fa, "--top", top)
+    check("put: the right bytes mend a damaged object",
+          rc == 0 and "stored k30.3/foo" in o and open(obj, "rb").read() == A, o + e)
+    rc, o, e = run()
+    check("no command: usage, exit 2", rc == 2 and "handin [--store DIR] put" in e, e)
+finally:
+    for r, ds, fs in os.walk(tmp):
+        for n in ds + fs:
+            p = os.path.join(r, n)
+            if not os.path.islink(p):
+                os.chmod(p, stat.S_IRWXU)
+    shutil.rmtree(tmp)
+
+print("%d/%d passed" % (passed, passed + failed))
+sys.exit(1 if failed else 0)

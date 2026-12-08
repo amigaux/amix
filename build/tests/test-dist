@@ -9,6 +9,7 @@
 # command line (through a stand-in docker) are checked. Prints "N/N passed";
 # exits non-zero on any failure.
 
+import hashlib
 import os
 import shutil
 import socket
@@ -50,7 +51,7 @@ tmp = tempfile.mkdtemp(prefix="test-dist.")
 try:
     top = os.path.join(tmp, "amix")
     for f in ("build/dist.sh", "build/pkg/layout.sh", "build/pkg/pkgmeta", "build/pkg/common/fetch.sh",
-              "build/pkg/common/pkgtools-host.sh", "system/check-amix-system",
+              "build/pkg/common/pkgtools-host.sh", "build/pkg/handin", "system/check-amix-system",
               "userland/pkgtools/tools/repo/gen-catalog.py",
               "userland/pkgtools/tools/repo/deps.conf", "userland/pkgtools/tools/repo/names.conf",
               "userland/pkgtools/tools/repo/cats.conf", "userland/pkgtools/tools/repo/descs.conf",
@@ -298,6 +299,7 @@ PY
           rc == 3 and "[MISSING] kspace: kernel/k30 has no pkg/build.sh yet\n" in out
           and "kernel/port has no pkg/build.sh" in out and "kernel/modules/monsw has no pkg/build.sh" in out
           and "kernel/dlm has no" not in out and "kernel/drivers/a4091 has no" not in out, out)
+
     check("kspace: kernel/dlm's amix-cdboot lands in out/kspace/beside",
           os.listdir(os.path.join(top, "out", "kspace", "beside")) == ["amix-cdboot"], out)
     check("kspace: their packages land in out/kspace/pkgs, through the one-version guard",
@@ -762,6 +764,40 @@ with open(os.path.join(o, "catalog.md5"), "w") as f:
     a = open(argrel).read().split("\n") if os.path.exists(argrel) else []
     check("release: RELEASE_PREVIOUS is --previous, and a refusal (exit 1) is the step's",
           rc == 1 and a[a.index("--previous") + 1] == stock if "--previous" in a else False, out + " ".join(a))
+
+    # HANDIN_STORE: the kspace step takes the pins' hand-ins from the store first
+    # (build/pkg/handin get, on the host); without it, out/handin is left alone
+    hx = "an hx object for k30.3\n"
+    hxsha = hashlib.sha256(hx.encode()).hexdigest()
+    write(os.path.join(top, "kernel", "drivers", "hx", "pkg", "pin.sh"),
+          "KM_NAME=hx\nKM_REPO=kernel/drivers/hx\nKM_K30_KIT=k30.3\n"
+          "KM_K30_OBJ=out/handin/k30.3/hx\nKM_K30_SHA=%s\n" % hxsha)
+    hstore, hobj = os.path.join(tmp, "handin-store"), os.path.join(tmp, "hx.o")
+    write(hobj, hx)
+    subprocess.run(["python3", "-I", os.path.join(top, "build", "pkg", "handin"), "--store", hstore,
+                    "put", "k30.3", "hx", hobj], check=True, stdout=subprocess.DEVNULL)
+    hplaced = os.path.join(top, "out", "handin", "k30.3", "hx")
+    brc, bout = run("kspace")
+    hrc, hout = run("kspace", HANDIN_STORE=hstore)
+    check("kspace with HANDIN_STORE: the pins' hand-ins are placed from the store, the step runs as before",
+          hrc == brc and "handin: k30.3/hx %s placed" % hxsha[:12] in hout
+          and open(hplaced).read() == hx, hout)
+    os.remove(hplaced)
+    hrc, hout = run("kspace")
+    check("kspace without HANDIN_STORE: out/handin is left as it is, no word of a store",
+          hrc == brc and not os.path.exists(hplaced) and "handin" not in hout, hout)
+    os.makedirs(os.path.join(tmp, "handin-empty", "objects"))
+    hrc, hout = run("kspace", HANDIN_STORE=os.path.join(tmp, "handin-empty"))
+    check("kspace: a hand-in the store lacks is a [MISSING] line naming the directory that hands it in",
+          hrc == brc and "[MISSING] hand-in k30.3/hx sha256 %s is in no hand-in store: kernel/drivers/hx hands it in" % hxsha
+          in hout and not os.path.exists(hplaced), hout)
+    hobjs = os.path.join(hstore, "objects", hxsha)
+    os.chmod(hobjs, 0o644)
+    write(hobjs, "rotten")
+    hrc, hout = run("kspace", HANDIN_STORE=hstore)
+    check("kspace: a damaged store stops the step, exit 1",
+          hrc == 1 and "the store is damaged" in hout and "[FAIL] make dist: kspace: the hand-in store" in hout, hout)
+    write(hobjs, hx)
 
     fake = os.path.join(tmp, "bin", "docker")
     # the image's passwd and group, which name no one but root
