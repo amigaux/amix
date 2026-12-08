@@ -1,0 +1,27 @@
+The pty master is closed only after the child's last output is read.
+A pty session reads and writes one fd, the master, without bidir_fd.
+When the child has exited, check_close closed the channel's write side,
+and for that fd this is close(): the read side went with it, although
+the flushing step just before had kept it open because output was
+waiting.  When the child's exit interrupted select before the server
+had read the output, as for a short command on a 68030, the session
+sent its exit status and none of the output.  The write side of a fd
+that is also the read side now waits for the flushing step, which
+closes both once nothing more is to be read.
+
+--- a/src/common-channel.c
++++ b/src/common-channel.c
+@@ -318,7 +318,12 @@
+ 	if ((channel->recv_eof && !write_pending(channel))
+ 		/* have a server "session" and child has exited */
+ 		|| (channel->writefd != FD_UNINIT
+-			&& channel->type->check_close && close_allowed)) {
++			&& channel->type->check_close && close_allowed
++			/* a pty is one fd both ways: closing it for writing
++			 * closes it for reading too, so it waits until the
++			 * flushing above has read the child's last output */
++			&& !(channel->writefd >= 0
++				&& channel->writefd == channel->readfd))) {
+ 		close_chan_fd(channel, channel->writefd, SHUT_WR);
+ 	}
+ 

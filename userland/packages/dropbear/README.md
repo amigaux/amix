@@ -260,6 +260,7 @@ otherwise.
 | `08-pty-fallback.patch` | When no pty can be had, the shell or command runs without one, as with OpenSSH's sshd, instead of failing the shell request and closing the connection. `pty_allocate` closes the master on every failure path (a failed `grantpt` or `unlockpt` left it open, holding a pty for the connection's life) and no longer copies a NULL `ptsname`. SVR4's `grantpt` forks and execs `/usr/lib/pt_chmod`; when the exec fails, its child returns from `grantpt` as a second server process on the same connection, and now logs why and exits at once. When `pt_chmod` runs and fails, `grantpt` leaves `errno` as it was, so that failure is logged by name. |
 | `09-user-licence.patch` | The session child takes the user licence the kernel counts login sessions against, as stock `login` does: as root, after `initgroups` and before `setuid`, `sysm68k(_m68k_LIMUSER, EUA_ADD_USER)` (`EUA_UUCP` for a `uucico` shell). Without it the kernel killed a user other than root at the first fork in a session with a pty ("Un-licensed user attempted to fork"). The child of a session without a pty first becomes the leader of its own session, as under OpenSSH's sshd, so the licence is its own and goes back when it exits. Errors as in `login`: at the limit a user other than root is refused with `login`'s message; `EINVAL` is ignored. |
 | `10-grantpt-sigchld.patch` | SVR4's `grantpt` forks `/usr/lib/pt_chmod` and waits for it with `waitpid`. The session's `SIGCHLD` handler is installed without `SA_RESTART`, so when `pt_chmod` was still running as the wait began, its exit interrupted the wait: `grantpt` failed with `EINTR` and the session had no pty ("grantpt: Interrupted system call"). `pt_chmod` is slow when it has to be read from the disk, as after the large reads of a package upgrade. `SIGCHLD` is now held while `grantpt` runs and is delivered after it returns. OpenSSH's `openpty` sets it to the default there instead, which would lose a session's exit in the meantime. |
+| `11-pty-close-flush.patch` | A pty session reads and writes one fd, the pty master. When the child had exited, upstream closed the channel's write side, and for that fd this is `close()`: the read side went with it, even when the flushing step just before had kept it open because output was waiting. When the child's exit interrupted `select` before the server had read the output, the session sent the exit status and none of the output: on a 68030 about one short command in four run on a pty (`ssh -t host command`) ended with no output. The write side of a fd that is also the read side now waits for the flushing step, which closes both once nothing more is to be read. |
 
 ### 68LC060 and 68030: the 64-bit arithmetic
 
@@ -394,6 +395,19 @@ covers the big-endian and 32-bit word paths.
   `dropbearkey` instead.
 
 ## Acceptance
+
+**Emulator, 2026-12-08, 2026.94-10: PASS.** `dropbear-2026.94-10.pkg`,
+413184 bytes, md5 `790ec18ac2430fefcb45a8f9b1b94366`, sha256 `5345f520…d833`
+(two rolls identical). The binary is 280430+3816+9500 bytes (text+data+bss).
+Kernel: the released kern30m -78 (68030), the 1.1.4 image after its first
+boot; `apkg upgrade` to 2026.94-9, then to this package:
+
+- **A short command on a pty** (`ssh -tt host 'echo …; tty; who | wc -l'`),
+  20 times as root: on 2026.94-9, 3 of 20 ended with the exit status and no
+  output; on 2026.94-10, 0 of 20, and 0 of 5 as a new user.
+- **`tests/smoke.sh` with `tests/host.sh`** on 2026.94-10, the server
+  stopped as a fresh install has it: box 25 ok, host 23 ok, no FAIL. No
+  "Un-licensed" line.
 
 **Emulator, 2026-12-08, 2026.94-9: PASS.** `dropbear-2026.94-9.pkg`, 412672
 bytes, md5 `d57b41f4304c68d16510908e217fc01a`, sha256 `22b53da6…2b53`

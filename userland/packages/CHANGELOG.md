@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-08 — dropbear 2026.94-10: a short command on a pty keeps its output (afecbb22, 36fbb416, d0569b3d)
+
+A short command run on a pty (ssh -t host command) no longer ends with its exit status and no output: the pty master is closed only after the child's last output is read (patch 11, one condition in check_close). About one such command in four lost its output on a 68030, in 2026.94-7 to -9 alike; row on k30: 3 of 20 lost on -9, 0 of 20 on -10. release/carried-1.1 keeps 2026.94-9.
+
 ## 2026-12-08 — dropbear 2026.94-9: logins for users other than root; no pty lost to an interrupted wait (6f36d840, 4510b34b, 2cc45217)
 
 A user other than root gets a working session with a pty: the server takes the user licence as login does, where before the kernel killed the session's first fork with "Un-licensed user attempted to fork". A session no longer loses its pty to an interrupted wait for pt_chmod, most often seen on a 68030 after a package upgrade ("PTY allocation request failed", "grantpt: Interrupted system call"). An upgrade restarts a running server, so the fixes take effect without a reboot; a stopped server is not started. The package's tests log in as a user other than root. Known, as in 2026.94-7: on a 68030 the first login after the server starts can end with no output; the next one works. Package d57b41f4.

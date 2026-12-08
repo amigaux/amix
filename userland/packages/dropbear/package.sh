@@ -2,8 +2,8 @@
 NAME=dropbear
 PKG=dropbear
 VERSION=2026.94
-PKGREV=9   # -9: sessions take the user licence as login does; SIGCHLD held around grantpt; an upgrade restarts a running server
-SOURCE_EPOCH=1796714634   # the -9 build of record (6f36d840), kept when only docs or build scripts change
+PKGREV=10   # -10: a pty session's output is read before the pty master is closed
+SOURCE_EPOCH=1796738280   # the -10 build of record (afecbb22), kept when only docs or build scripts change
 SUMMARY="Dropbear SSH 2026.94"
 DESC="Dropbear 2026.94, a small SSH server and client: dropbear, dbclient, dropbearkey and scp in one binary, with curve25519 and ML-KEM key exchange, ed25519 and RSA keys, chacha20-poly1305 and aes128-ctr. Needs /dev/urandom (the random module)."
 CATEGORY=network

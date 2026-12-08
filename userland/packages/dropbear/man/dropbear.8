@@ -536,6 +536,12 @@ the user, as
 does; the kernel gives it back when the session's shell or command exits.
 Before 2026.94-9 it took none, and a user other than root lost a session
 with a pty at its first fork.
+.PP
+A session with a pty sends all of its output before its exit status.
+Before 2026.94-10, on a 68030 about one short command in four run on a pty
+(
+.BR "ssh \-t" )
+ended with its exit status and no output.
 .SH NOTES
 SFTP is not served: a modern OpenSSH
 .B scp
