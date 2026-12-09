@@ -73,9 +73,15 @@ esac
 # gains more of libc, for CDE's shared libraries, and sets errno through
 # the GOT: the specs and libamixrt.so.1 change; cc1, libgcc.a, libamixc99.a
 # and the init objects stay.
-AMIX_GCC14_COMMIT=d5a43a736b1aa6377355cd7b2cc432b99d67b50a
+# 953e0fd (2026-12-09; the fork's next): gcc-0004 keeps combine from
+# narrowing a compare of a memory word through a mode-dependent address,
+# where a post-increment then stepped by the narrow size (lo[i] < 0x00200000
+# became cmp.w #31,(%a0)+): cc1, cc1plus and lto1 change; libgcc.a,
+# libamixc99.a, the specs, both init objects, libamixrt.so.1 and
+# libstdc++.so.6 are byte-identical.
+AMIX_GCC14_COMMIT=953e0fd479b4f1c656f96b9264c84314e43f4c87
 AMIX_GCC14_PINS="\
-libexec/gcc/m68k-elf/14.2.0/cc1 10ee4bf556707d7f483fd36a848a4d211f6f696d42e6a5ea861992953b81a356
+libexec/gcc/m68k-elf/14.2.0/cc1 4a718410525d2909895a055a3b7c939443c3412ce07be8dbae9c089f21e78daa
 lib/gcc/m68k-elf/14.2.0/libgcc.a f271dcd62d64f1ddd334e2592106539cc936a60dc9dbfac5cedc5315de1523cb
 m68k-elf/lib/libamixc99.a 2b91d5062d35f4a6f324ee831b9979b301645f8eceafb0d5dbac51d3e5eb4d39
 lib/gcc/m68k-elf/14.2.0/specs 5f61d48351b44038352d51949a5f1a03212942fa203d5badeb0472b32aa44cc4
