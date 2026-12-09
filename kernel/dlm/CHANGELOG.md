@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — kbootset 1.1.0.261209-51: check compares the major table row by row (eb2057ef, 12c2f0b1)
+
+`kbootset check` compares each module-kernel generation's major table with the registry row by row. A table an older kbootset composed, lacking only majors registered since (a 1.1 generation's c 56, c 57, c 68), is a note naming them, no longer a problem; a row the registry lacks or holds with another number or name stays a problem. C3-5 version 30, kbootset(1M), a kbox.sh case with status checks. Package 28b374db, box binary 8c70875a, kbootset(1M) 1d92a4f0.
+
 ## 2026-12-09 — kbootset -50: a swap shortage is said as memory; no member-sized copies (bb619088, bb523d58, 11fbcbdc, 3d3401f6)
 
 kbootset: a failed allocation is the outcome line ("not enough swap for WHAT (N bytes): add swap (swap -a) or free memory, then run kbootset CMD again", status 1, nothing written) instead of a read-back, file or gate failure. A build or commit needs much less memory: read-back compares 64 KiB at a time, store I/O moves whole sectors from the caller's buffer, and the kernel gates relocate in place and re-read the file (CRC-32). check prints the memory line only after a failed allocation. Package kbootset-1.1.0.261209-50 (62bf3529, 219648 bytes); rebuilt with the same bytes in the image of the gcc14 8f9dcdc re-pin.

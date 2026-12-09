@@ -638,6 +638,13 @@ char *conf_adminfile(const struct conf *cf, int overwrite)
         fputc('\n', out);
     fprintf(out, "instance=%s\n", overwrite ? "overwrite" : "quit");
 
+    /* a file used as it is once it exists: on the disk before that */
+    if (sync_stream(out, path) != 0) {
+        fclose(out);
+        warnx2("error writing admin file %s", path);
+        free(path);
+        return NULL;
+    }
     if (fclose(out) != 0) {
         warnx2("error writing admin file %s", path);
         free(path);
@@ -662,6 +669,19 @@ int conf_stock_engine(const struct conf *cf, const char *pkgadd)
     r = strcmp(stock, pkgadd) == 0;
     free(stock);
     return r;
+}
+
+/* the stock /usr/sbin/pkgadd under the root, allocated, when it is
+ * executable; NULL when not */
+char *conf_stock_pkgadd(const struct conf *cf)
+{
+    char *stock;
+
+    stock = cat2(cf->root, DEF_PKGADD_FB);
+    if (access(stock, X_OK) == 0)
+        return stock;
+    free(stock);
+    return NULL;
 }
 
 char *conf_pkgcmd(const struct conf *cf, int is_rm)

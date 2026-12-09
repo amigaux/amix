@@ -156,7 +156,15 @@ PKGTRANS="$HOSTBIN/pkgtrans"
 # (C2-2) brings its packages' floors first, and its record keeps them.
 # 0.3.27 (2026-12-09): a plan's lines keep their order when apkg's output
 # goes to a file (stdout is flushed before a would-run line on stderr).
-VER_APKG="0.3.27"
+# 0.3.28 (2026-12-09): 0.3.27 with the release line's 0.3.18.1 and 0.3.18.2:
+# what apkg writes (the journal, a downloaded or copied package, the
+# catalog, conffile and kernel-space records) is on the disk before it is
+# renamed into place, and the directories it makes and renames into; a
+# pkgadd that crashes while it lays APKGENG hands the engine to the stock
+# /usr/sbin/pkgadd; before an engine other than the stock one lays APKGENG,
+# a copy of the contents file and of the APKGENG records is kept on the
+# disk with a marker, and after a cut upgrade and recover put it back.
+VER_APKG="0.3.28"
 # VER_ENG: 1.12.1 (2026-10-05) -- the first engine mint whose binaries carry
 # no 68060-unimplemented integer instruction (heirloom/amix-cc expands the
 # 64-bit multiply; scan060 gates it below).  1.12.0 names TWO different
@@ -206,16 +214,25 @@ VER_APKG="0.3.27"
 # 1.12.11 (2026-12-08) -- pkgrm copies a contents line that does not name the
 # package as it is, without parsing it: a removal no longer costs a full parse
 # and rewrite of every line, twice.  1.12.10 stays what it is.
-VER_ENG="1.12.11"
+# 1.12.12 (2026-12-08) -- what the engine writes is on the disk before it is
+# committed: every laid file, t.contents and the /var/sadm/pkg copies before
+# their rename or close, and the files a class action script laid once it
+# returns (fsync; past the direct blocks the last block freed and rewritten
+# O_SYNC, so the indirect block fsync leaves behind is written too), and
+# every directory it makes or puts entries in is fsynced before the
+# contents file is committed (sync and a short wait after symlinks), so a
+# power cut after an install or removal leaves each file old or new, never
+# new names over unwritten blocks and nothing in lost+found.
+VER_ENG="1.12.12"
 # EPOCH_APKG, EPOCH_ENG: each version's own epoch: every
 # time stamp of its datastream, through the engine's SOURCE_DATE_EPOCH roll
 # (heirloom 21072b2), so one version is one set of bytes wherever and
 # whenever it is rolled.  Pinned beside the version and moved with it, never
 # taken from the environment (a build container sets its own) nor from this
 # file's last commit (which every arm here shares).  EPOCH_ENG:
-# 2026-12-08 00:00:00 UTC, the day 1.12.11 was set (1.12.10's was 1793923200, 1.12.9's 1793836800,
+# 2026-12-08 00:00:00 UTC, the day 1.12.12 was set (1.12.11's the same, 1.12.10's was 1793923200, 1.12.9's 1793836800,
 # 1.12.7's and 1.12.8's 1793750400, 1.12.6's 1793577600, 1.12.5's 1793318400); EPOCH_APKG: 2026-12-09
-# 00:00:00 UTC, the day 0.3.27 was set (0.3.24 to 0.3.26's was 1796688000, 0.3.20 to 0.3.23's was 1796515200, 0.3.19's was 1796083200, 0.3.18's was 1795996800, 0.3.17's 1795910400, 0.3.16's 1795737600, 0.3.15's 1795651200, 0.3.14's 1795478400, 0.3.12 and 0.3.13's 1794700800, 0.3.7 to 0.3.11's 1793750400, 0.3.6's 1793577600, 0.3.5's
+# 00:00:00 UTC, the day 0.3.27 and 0.3.28 were set (0.3.24 to 0.3.26's was 1796688000, 0.3.20 to 0.3.23's was 1796515200, 0.3.19's was 1796083200, 0.3.18's was 1795996800, 0.3.17's 1795910400, 0.3.16's 1795737600, 0.3.15's 1795651200, 0.3.14's 1795478400, 0.3.12 and 0.3.13's 1794700800, 0.3.7 to 0.3.11's 1793750400, 0.3.6's 1793577600, 0.3.5's
 # 1793491200, 0.3.4's
 # 1793318400).  The other arms roll without one, as before.
 EPOCH_APKG=1796774400
@@ -700,6 +717,8 @@ EOF
   # every other payload byte is 0.3.17's.
   # Version 0.3.19 (2026-12-01).  The apkg binary and apkg.1 change;
   # every other payload byte is 0.3.18's.
+  # Version 0.3.20 to 0.3.28 (2026-12-06 to 2026-12-09).  The apkg binary
+  # and apkg.1 change; every other payload byte is 0.3.19's.
   { printf 'APKG: the apkg client, contents-fsck and amix-sadm-migrate, MIT.\n'
     printf 'Source: https://github.com/amigaux/amix, in userland/pkgtools.\n\n'
     cat "$REPO/src/apkg/LICENSE"; } > "$A/copyright"

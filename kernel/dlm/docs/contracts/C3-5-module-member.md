@@ -1,4 +1,4 @@
-# C3-5 — the module package and the per-module manifest record, version 27
+# C3-5 — the module package and the per-module manifest record, version 30
 
 - **Status:** agreed 2026-10-26, version 1; version 2
   (2026-10-26): what `kbootset` accepts and writes for a parameter value
@@ -39,7 +39,9 @@
   (§1.1); version 25 (2026-11-15): va2000's short name (§1.1); version 26
   (2026-11-15): the package's kbootset floor, `APKG_KBOOTSET=` (§1.2, C2-2
   version 7); version 27 (2026-11-28): zz9knet's short name and floor
-  (§1.1, §1.2).
+  (§1.1, §1.2); version 30 (2026-12-08): `kbootset check` compares the
+  major table row by row, and a table an older registry gave is a note
+  (§3; versions 28 and 29 belong to a later kernel line, not to 1.1).
   Every consumer
   is in kernel/dlm: `kbootset` writes the records, boot2 and the module core
   read them. A change from here is a contract change with a version bump.
@@ -286,7 +288,13 @@ major <c|b> <n> <name>
   whose major is a row the kernel's own drivers fill (M-REG1 on the
   kernels of record: character 0–6, 8–37, 40–41, 46, 50, 53; block
   16–19). `kbootset check` compares each module-kernel generation's table
-  with its registry: a different table is a problem, no table a note.
+  with its registry row by row (version 30): a row the registry does not
+  hold, or holds with another number or name, is a problem; a table whose
+  every row the registry holds, only the rows added since missing (one an
+  older `kbootset` composed, such as a 1.1 generation's before c 57), is
+  a note that names them, since a module with one of those majors does
+  not load while that generation boots; no table is a note too. A
+  pristine generation is never composed again, so its note stays.
 - boot2 ignores the record (an unknown, non-critical one), and a kernel
   without patch 0051 reads only `module` and `param` records, so the two
   combine both ways.

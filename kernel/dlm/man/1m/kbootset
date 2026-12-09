@@ -219,8 +219,18 @@ Recomputes the SHA-256 and CRC-32 of every member in the store and of
 every file the manifests name under the root, compares each module
 kernel's major table with this
 .BR kbootset 's
-registry (a different table is a problem, none a note), and compares the
+registry row by row, and compares the
 installed packages with the default generation.
+A table row the registry does not have, or has with another number or
+name, is a problem.
+A table an older
+.B kbootset
+composed, which lacks only rows added to the registry since, is a note
+naming them: a module with one of those majors does not load while that
+generation boots (a new
+.B build
+composes a current table; the pristine generation keeps its own).
+No table is a note too.
 An installed kernel the default does not hold is named as what it is:
 on trial in generation
 .IR N ,

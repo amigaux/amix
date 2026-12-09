@@ -1,6 +1,6 @@
 .\" apkg.1 - manual page for apkg, the Amix remote package client.
 .\" Copyright (c) 2026 Jussi Alanärä.  MIT license - see LICENSE.
-.TH APKG 1 "December 2026" "apkg 0.3.27" "Amix User Commands"
+.TH APKG 1 "December 2026" "apkg 0.3.28" "Amix User Commands"
 .SH NAME
 apkg \- remote package client for Amiga Unix (SVR4)
 .SH SYNOPSIS
@@ -309,9 +309,12 @@ or removed (a remove, or the other kernel package of a line that an
 install replaces first; see
 .BR "KERNEL SPACE" ),
 and a kernel-space transaction ends with the kbootset
-build and commit.  With
+build and commit.  A copy of the package database kept around an engine step (see
+.BR "THE ENGINE STEP" )
+goes back first.
+With
 .B \-f
-the journal is printed and discarded and nothing else is changed; when
+the journal (and such a copy) is printed and discarded and nothing else is changed; when
 that leaves a line without a kernel package (a replacement cut between
 its removal and the new install) it says so.
 While a journal exists,
@@ -392,6 +395,31 @@ Config files come through as in any install: a file you edited is kept
 with the new default beside it, an untouched one takes the new default
 (the baseline apkg stored before the first attempt stays until the
 install ends).
+.SH "THE ENGINE STEP"
+An engine older than APKGENG 1.12.12 does not put what it writes on the
+disk before it goes on, so a power cut while it lays APKGENG itself can
+leave the contents file unreadable and the engine's own binaries short,
+and then neither engine can lay APKGENG again.  Before apkg hands APKGENG
+to an engine other than the stock
+.BR /usr/sbin/pkgadd ,
+it keeps a copy of
+.B /var/sadm/install/contents
+and of
+.B /var/sadm/pkg/APKGENG
+in
+.BR /var/apkg/engsave ,
+on the disk, with a marker that the step is under way; when the engine is
+done and the contents file is on the disk, the marker and the copy go.
+The next
+.B "apkg upgrade"
+or
+.B "apkg recover"
+after a cut finds the marker, puts the copy back (one line, also in
+.BR /var/apkg/log :
+"the engine step was cut; restored the contents file and the APKGENG
+records from before it") and lays APKGENG again, with the stock pkgadd
+when the engine crashes.  The step is one package, so the copy is exact for
+every other package.  A copy without its marker is only removed.
 .SH FILESYSTEM
 A package whose
 .B pkginfo
@@ -1340,7 +1368,16 @@ pkgadd binary (default
 .BR /usr/apkg/bin/pkgadd ;
 falls back to
 .B /usr/sbin/pkgadd
-when the default is missing).  The stock
+when the default is missing, and for the engine package APKGENG when the
+pkgadd crashes while it installs it: a power cut during an engine update
+can leave the engine unable to run, and the stock pkgadd then lays it
+again; apkg says so in one line).  The stock pkgadd does not lay a
+package over a whole instance of another version (\(lqUnable to determine
+whether to overwrite an existing package instance\(rq), so for that run
+apkg sets the APKGENG records aside in
+.B /var/apkg/engrec
+and removes them once the package is laid, or puts them back if it is not.
+The stock
 .B /usr/sbin/pkgadd
 refuses any package whose
 .B pkginfo
@@ -1742,6 +1779,16 @@ install, the pending note says what is installed (see
 .TP 24
 .B /etc/apkg.conf
 configuration; a conffile, kept by an upgrade when edited
+.TP
+.B /var/apkg/engsave
+the copy kept around the engine step, and its marker
+.B STEP
+.TP
+.B /var/apkg/engrec
+the APKGENG records, set aside while the stock pkgadd lays APKGENG
+.TP
+.B /var/apkg/log
+what a recovery of the engine step did
 .TP
 .B /etc/apkg.conf.new
 the new default, when an upgrade kept your edited file

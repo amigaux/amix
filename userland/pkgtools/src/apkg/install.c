@@ -69,6 +69,8 @@
 #include <unistd.h>
 
 #include "apkg.h"
+
+#include <time.h>
 #include "source.h"
 
 /* ---------------- installed state ---------------- */
@@ -230,6 +232,16 @@ static void print_argv(const char *pfx, char **argv)
  * fork/exec/wait failure.  The child's stdin is redirected to /dev/null
  * so a pkgadd that would prompt gets EOF and aborts rather than blocking
  * this waitpid() forever (see the file header / the fail-fast fix). */
+/* the signal that ended the last run_cmd child, 0 when it exited; its
+ * caller says so (a crashing engine may be followed by the fallback) */
+static int g_cmdsig;
+
+static void say_signal(const char *cmd)
+{
+    if (g_cmdsig != 0)
+        warnx2("%s terminated abnormally (signal %d)", cmd, g_cmdsig);
+}
+
 static int run_cmd(char **argv)
 {
     int pid;
@@ -262,8 +274,10 @@ static int run_cmd(char **argv)
         warnx2("waitpid failed");
         return -1;
     }
+    g_cmdsig = WIFSIGNALED(st) ? WTERMSIG(st) : 0;
     if (!WIFEXITED(st)) {
-        warnx2("%s terminated abnormally", argv[0]);
+        if (g_cmdsig == 0)
+            warnx2("%s terminated abnormally", argv[0]);
         return -1;
     }
     return WEXITSTATUS(st);
@@ -350,6 +364,8 @@ static int run_pkgrm(const struct conf *cf, const char *pkgrm,
     if (opt_verbose)
         print_argv("running:", argv);
     rc = run_cmd(argv);
+    if (rc < 0)
+        say_signal(argv[0]);
     free(admin);
     return rc;
 }
@@ -944,12 +960,53 @@ static void txn_summary(const struct conf *cf, int upgrade,
         printf("licence notices: apkg licence <name>\n");
 }
 
+/* The engine's own pkgadd died by a signal while it laid the engine
+ * package itself: a power cut during an engine update can leave its
+ * binaries with unwritten blocks, and then every later pkgadd crashes
+ * (a bus error) before it can lay the engine again.  The stock
+ * /usr/sbin/pkgadd lays it instead.  It refuses an instance an install
+ * cut short and removes it while doing so, so a refusal is followed by
+ * one more run, which installs it fresh; a whole instance it does not
+ * overwrite, so that one is set aside first (engstep.c).  1 when it is
+ * laid, 0 not. */
+static int engine_fallback(const struct conf *cf, const char *pkgadd,
+                           const char *file, const char *pkginst, int ow)
+{
+    char *stock;
+    int sig;
+    int rc;
+
+    sig = g_cmdsig;
+    if (sig == 0)
+        return 0;
+    if (conf_stock_engine(cf, pkgadd) ||
+        strncmp(pkginst, "APKGENG", 7) != 0 ||
+        (pkginst[7] != '\0' && pkginst[7] != '.') ||
+        (stock = conf_stock_pkgadd(cf)) == NULL) {
+        say_signal(pkgadd);
+        return 0;
+    }
+    printf("apkg: %s crashed (signal %d); installing %s with %s\n",
+           pkgadd, sig, pkginst, stock);
+    fflush(stdout);
+    engstep_aside(cf, pkginst);
+    rc = run_pkgadd(cf, stock, file, pkginst, ow);
+    if (rc > 0 && g_cmdsig == 0)
+        rc = run_pkgadd(cf, stock, file, pkginst, ow);
+    engstep_unaside(cf, pkginst, rc == 0);
+    if (rc != 0)
+        say_signal(stock);
+    free(stock);
+    return rc == 0;
+}
+
 /* pkgadd one staged package and, for kernel space, write its record */
 static int install_one(const struct conf *cf, const char *pkgadd,
                        const char *file, const char *pkginst, int ow,
                        const struct txnpkg *p)
 {
     char iver[128];
+    int step;
     int rc;
 
     /* a file that becomes a conffile: untouched ones take the new
@@ -960,8 +1017,17 @@ static int install_one(const struct conf *cf, const char *pkgadd,
         (void)conffile_prepare(cf, file, pkginst);
         (void)conffile_unconf(cf, file, pkginst);
     }
-    if (run_pkgadd(cf, pkgadd, file, pkginst, ow) != 0)
+    /* the engine laying itself: a copy of the package database first,
+     * kept until what the engine wrote is on the disk (engstep.c) */
+    step = !p->kspace && engstep_applies(cf, pkgadd, pkginst);
+    if (step && engstep_begin(cf, (long)time(NULL)) != 0)
         return EX_PKGCMD;
+    g_cmdsig = 0;
+    if (run_pkgadd(cf, pkgadd, file, pkginst, ow) != 0 &&
+        !engine_fallback(cf, pkgadd, file, pkginst, ow))
+        return EX_PKGCMD;
+    if (step)
+        engstep_end(cf);
     drop_saved_record(cf, pkginst);
     if (!p->kspace)
         return EX_OK;
@@ -2184,6 +2250,12 @@ int cmd_recover(const struct conf *cf)
     int i;
     int rc;
 
+    /* a cut engine step: the copy of the package database goes back
+     * first, and APKGENG is laid again below (or by the upgrade) */
+    if (opt_force)
+        engstep_discard(cf);
+    else if (engstep_recover(cf) < 0)
+        return EX_USAGE;
     if (!txn_exists(cf)) {
         if (kspace_pending_exists(cf) && !opt_force) {
             printf("no unfinished transaction; composing the installed "
@@ -2322,6 +2394,8 @@ int recover_before_upgrade(const struct conf *cf)
     struct txn t;
     int rc;
 
+    if (engstep_recover(cf) < 0)
+        return EX_USAGE;
     if (!txn_exists(cf))
         return EX_OK;
     printf("finishing the interrupted transaction first (apkg recover)\n");

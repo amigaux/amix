@@ -29,7 +29,7 @@
 
 #include <stdio.h>
 
-#define APKG_VERSION "0.3.27"
+#define APKG_VERSION "0.3.28"
 
 /*
  * Built-in defaults for every knob on the fetch path.  All seven are
@@ -260,6 +260,7 @@ extern int conf_load(const char *conffile_opt, const char *target_opt,
                      struct conf *cf);
 extern char *conf_pkgcmd(const struct conf *cf, int is_rm);
 extern int conf_stock_engine(const struct conf *cf, const char *pkgadd);
+extern char *conf_stock_pkgadd(const struct conf *cf);
 
 /* the resolver's -v line (nameserver list, dns_timeout, dns_retries),
  * printed beside the fetch one; a no-op unless -v */
@@ -761,6 +762,23 @@ extern int txn_refuse_if_pending(const struct conf *cf);
 extern int txn_save(const struct conf *cf, const struct txn *t);
 extern int txn_load(const struct conf *cf, struct txn *t);
 extern void txn_clear(const struct conf *cf);
+/* a written stream's data on the disk before it is renamed or relied on */
+extern int sync_stream(FILE *fp, const char *path);
+extern void osync_big(FILE *fp, long size);
+extern int rename_synced(const char *from, const char *to);
+extern void fsync_dir_of(const char *path);
+
+/* engstep.c: the copy of the package database around the engine step */
+extern int engstep_applies(const struct conf *cf, const char *pkgadd,
+                           const char *pkginst);
+extern int engstep_marker(const struct conf *cf);
+extern int engstep_begin(const struct conf *cf, long started);
+extern void engstep_end(const struct conf *cf);
+extern int engstep_recover(const struct conf *cf);
+extern void engstep_discard(const struct conf *cf);
+extern void engstep_aside(const struct conf *cf, const char *pkginst);
+extern void engstep_unaside(const struct conf *cf, const char *pkginst,
+                            int laid);
 extern void txn_free(struct txn *t);
 /* one package into the journal; staged = the datastream pkgadd gets
  * ("-" for a remove), source = the record's `source` (kernel space) */

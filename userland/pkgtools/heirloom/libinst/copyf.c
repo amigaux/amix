@@ -136,6 +136,9 @@ copyf(char *a_srcPath, char *a_dstPath, time_t a_mytime)
 					(void) close(srcFd);
 					return (-1);
 				}
+				/* AMIX PORT: pkgsync.c */
+				(void) pkg_fsync_dir(a_dstPath);
+				pkg_dir_note(a_dstPath);
 			}
 			*pt = '/';
 		}
@@ -155,7 +158,20 @@ copyf(char *a_srcPath, char *a_dstPath, time_t a_mytime)
 	 * source and target files are open: copy data
 	 */
 
-	status = copyFile(srcFd, dstFd, a_srcPath, a_dstPath, &srcStatbuf, 0);
+	/* AMIX PORT: the data on the disk before the copy counts as made */
+
+	status = pkg_osync_big(dstFd, (long)srcStatbuf.st_size);
+	if (status == 0) {
+		status = copyFile(srcFd, dstFd, a_srcPath, a_dstPath,
+			&srcStatbuf, 0);
+	}
+
+	if (status == 0 && pkg_settle(dstFd, a_dstPath) != 0) {
+		progerr(ERR_OUTPUT_WRITING, a_dstPath, errno, strerror(errno));
+		(void) close(srcFd);
+		(void) close(dstFd);
+		return (-1);
+	}
 
 	(void) close(srcFd);
 	(void) close(dstFd);
@@ -187,6 +203,10 @@ copyf(char *a_srcPath, char *a_dstPath, time_t a_mytime)
 		progerr(ERR_READ, a_srcPath, errno, strerror(errno));
 		return (-1);
 	}
+
+	/* AMIX PORT: its directory is fsynced before contents (pkgsync.c) */
+
+	pkg_dir_note(a_dstPath);
 
 	/* success! */
 

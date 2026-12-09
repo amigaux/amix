@@ -111,6 +111,9 @@ run apkg-conffile-e2e sh src/apkg/tests/conffile-e2e.sh
 run apkg-conffile-gain sh src/apkg/tests/conffile-gain.sh
 run apkg-partial sh src/apkg/tests/partial.sh
 run apkg-depfloor bash src/apkg/tests/depfloor.sh
+run apkg-engine-fallback bash src/apkg/tests/engine-fallback.sh
+run apkg-durable bash src/apkg/tests/durable.sh
+run apkg-engstep bash src/apkg/tests/engstep.sh
 run apkg-nohttp-variant sh src/apkg/tests/nohttp-variant.sh
 run conffile sh src/conffile/tests/run-tests.sh
 run contents-fsck make -C src/contents-fsck test

@@ -40,6 +40,8 @@
 #include <signal.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 #include "apkg.h"
 
@@ -179,6 +181,25 @@ int ci_strfind(const char *hay, const char *needle)
     return 0;
 }
 
+
+/* mkdir, and on success an fsync of the new directory: on the Amix ufs its
+ * inode reaches the disk without its block and size for up to 60 s, and a
+ * cut then makes fsck delete it and send what is in it to lost+found.
+ * fsync of a read-only descriptor writes the inode.  EEXIST is success. */
+static int mkdir_synced(const char *dir)
+{
+    int fd;
+
+    if (mkdir(dir, 0755) != 0)
+        return errno == EEXIST ? 0 : -1;
+    fd = open(dir, O_RDONLY);
+    if (fd >= 0) {
+        (void)fsync(fd);
+        close(fd);
+    }
+    return 0;
+}
+
 /* mkdir -p; returns 0 ok, -1 error */
 int mkpath(const char *dir)
 {
@@ -198,7 +219,7 @@ int mkpath(const char *dir)
         if (*p == '/') {
             *p = '\0';
             if (stat(copy, &st) != 0) {
-                if (mkdir(copy, 0755) != 0 && errno != EEXIST) {
+                if (mkdir_synced(copy) != 0) {
                     free(copy);
                     return -1;
                 }
@@ -207,7 +228,7 @@ int mkpath(const char *dir)
             p++;
         } else {
             if (stat(copy, &st) != 0) {
-                if (mkdir(copy, 0755) != 0 && errno != EEXIST) {
+                if (mkdir_synced(copy) != 0) {
                     free(copy);
                     return -1;
                 }

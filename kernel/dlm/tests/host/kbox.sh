@@ -328,22 +328,35 @@ grep -qx "modules: safe mode: the safe set is empty; no module loads this boot" 
 python3 -I $T/disk.py kinfo $T/kinfo $g,0,6,$START,0x40000000,$A4091,$A4091 0,$A4091,0x40000000,0 z3660eth,monsw
 
 # 6b''. check compares a module kernel's major table with the registry
-# (core patch 0051, C3-5 v22): none, as an older kbootset composed it (a
-# note, no problem); one row changed (a problem); the registry's rows
+# (core patch 0051, C3-5 v22, row by row since v30): none, as an older
+# kbootset composed it (a note, no problem); an older registry's table, the
+# rows added since missing (as a 1.1 generation's lacks c 56, c 57, c 68: a
+# note naming them, no problem); the registry's rows (ok); a row the
+# registry lacks, and one row changed (each a problem).  The generation
+# holds the kernel alone, so the table is check's only verdict: status 0
+# with no problem, 1 with one
 sed 's/#.*//' abi/registry/majors | awk 'NF == 3 { print "major", $1, $2, $3 }' > $T/maj
-for v in none changed same; do
+for v in none older same extra changed; do
 	{ sed -n '1,4p' $T/mods.spec; echo "arena 0x0009a000 0x00060000"; echo "ident 0x00099fc0"
-	  case $v in changed) sed 's/^major c 52 monsw$/major c 52 other/' $T/maj ;; same) cat $T/maj ;; esac
-	  sed -n '5,$p' $T/mods.spec; } > $T/maj.spec
+	  case $v in changed) sed 's/^major c 52 monsw$/major c 52 other/' $T/maj ;; same) cat $T/maj ;;
+	  extra) cat $T/maj; echo "major c 66 other" ;;
+	  older) grep -v -e '^major c 56 xsurf$' -e '^major c 57 zz9knet$' -e '^major c 68 va2000$' $T/maj ;; esac
+	  sed -n '5p' $T/mods.spec; } > $T/maj.spec
 	gm=$($B/kbootset -R $R commit --spec $T/maj.spec 2>/dev/null | sed -n 's/^kbootset: generation \([0-9]*\) committed.*/\1/p')
 	[ -n "$gm" ] || { echo "kbox: the $v major-table generation was not committed"; exit 1; }
 	set +e
-	$B/kbootset -R $R check > $T/out
+	$B/kbootset -R $R check > $T/out; rc=$?
 	set -e
+	p=$(sed -n 's/^kbootset: check: \([0-9]*\) problem.*/\1/p' $T/out); p=${p:-0}
+	case $v in none|older|same) d=0 ;; *) d=1 ;; esac
+	[ "$p" -eq $d ] && [ $rc -eq $d ] ||
+		{ echo "kbox: check on the $v major table: $p problem(s), status $rc" >&2; cat $T/out >&2; exit 1; }
 	case $v in
 	none) grep -q "generation $gm has no major table (an older kbootset composed it)" $T/out ;;
-	changed) grep -q "generation $gm: its major table differs from this kbootset's registry" $T/out ;;
+	older) grep -qF "generation $gm's major table predates the registry's c 56 xsurf, c 57 zz9knet, c 68 va2000 (an older kbootset composed it): a module with those majors does not load while generation $gm boots; kbootset build composes a current one" $T/out &&
+		! grep -q "generation $gm: its major table differs" $T/out ;;
 	same) grep -q "generation $gm: major table ok" $T/out ;;
+	extra|changed) grep -q "generation $gm: its major table differs from this kbootset's registry" $T/out ;;
 	esac || { echo "kbox: check on the $v major table:" >&2; grep -i "major\|generation $gm" $T/out >&2; exit 1; }
 done
 

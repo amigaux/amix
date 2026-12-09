@@ -230,5 +230,13 @@ echo "== reproducible roll =="
 echo "== cut datastream =="
 "$TOP/tests/bad-stream/run.sh" || { echo "SMOKE FAIL: cut datastream"; exit 1; }
 
+# ------------------------------------------------------------------
+# 9. what the engine writes is on the disk before it is committed:
+#    laid files, t.contents, the installed pkginfo (AMIX PORT fix
+#    2026-12-08: a power cut left new names over unwritten blocks)
+# ------------------------------------------------------------------
+echo "== durable writes =="
+"$TOP/tests/durable/run.sh" || { echo "SMOKE FAIL: durable writes"; exit 1; }
+
 echo "== host build + smoke test PASSED =="
 ls -l "$BIN"

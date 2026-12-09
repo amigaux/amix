@@ -822,6 +822,8 @@ static int do_get(const char *url, const char *dest,
     /* stream the body to dest.part, then rename */
     g_part = cat2(dest, ".part");
     g_out = fopen(g_part, "wb");
+    if (g_out != NULL && content_length > 0)
+        osync_big(g_out, content_length);
     if (g_out == NULL) {
         warnx2("cannot write %s", g_part);
         free(hdr);
@@ -882,6 +884,14 @@ static int do_get(const char *url, const char *dest,
     }
     close(g_sock);
     g_sock = -1;
+    if (sync_stream(g_out, g_part) != 0) {
+        (void)fclose(g_out);
+        g_out = NULL;
+        warnx2("write error on %s", g_part);
+        net_cleanup();
+        free(u.path);
+        return HTTP_ENET;
+    }
     if (fclose(g_out) != 0) {
         g_out = NULL;
         warnx2("write error closing %s", g_part);
@@ -898,7 +908,7 @@ static int do_get(const char *url, const char *dest,
         free(u.path);
         return HTTP_ENET;
     }
-    if (rename(g_part, dest) != 0) {
+    if (rename_synced(g_part, dest) != 0) {
         warnx2("cannot rename %s to %s", g_part, dest);
         net_cleanup();
         free(u.path);

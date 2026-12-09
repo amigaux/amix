@@ -804,6 +804,15 @@ vfpWriteToFile(VFP_T *a_vfp, char *a_path)
 
 	len = vfpGetModifiedLen(a_vfp);
 
+	/* AMIX PORT: O_SYNC when pkg_settle() below cannot cover it */
+
+	if (pkg_osync_big(fd, (long)len) != 0) {
+		lerrno = errno;
+		(void) close(fd);
+		errno = lerrno;
+		return (-1);
+	}
+
 	/*
 	 * if there is data associated with the file, write it out;
 	 * if an error occurs, close the file and return failure.
@@ -818,6 +827,15 @@ vfpWriteToFile(VFP_T *a_vfp, char *a_path)
 			errno = lerrno;
 			return (-1);
 		}
+	}
+
+	/* AMIX PORT: the data on the disk before the caller commits the file */
+
+	if (pkg_settle(fd, a_path) != 0) {
+		lerrno = errno;
+		(void) close(fd);
+		errno = lerrno;
+		return (-1);
 	}
 
 	/* close the file */

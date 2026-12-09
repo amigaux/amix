@@ -556,6 +556,15 @@ extern int	vfpSetModified(VFP_T *a_vfp);
 extern int	vfpSetSize(VFP_T *a_vfp, size_t a_size);
 extern void	vfpTruncate(VFP_T *a_vfp);
 extern int	vfpWriteToFile(VFP_T *a_vfp, char *a_path);
+extern int	pkg_fsync(int a_fd);
+extern int	pkg_fsync_fp(FILE *a_fp);
+extern int	pkg_fsync_path(char *a_path);
+extern int	pkg_osync_big(int a_fd, long a_size);
+extern int	pkg_settle(int a_fd, char *a_path);
+extern int	pkg_fsync_dir(char *a_path);
+extern void	pkg_dir_note(char *a_path);
+extern void	pkg_symlink_note(char *a_path);
+extern void	pkg_dir_flush(void);
 #else	/* __STDC__ */
 
 extern FILE	*epopen();
@@ -648,6 +657,15 @@ extern int	vfpSetModified();
 extern int	vfpSetSize();
 extern void	vfpTruncate();
 extern int	vfpWriteToFile();
+extern int	pkg_fsync();
+extern int	pkg_fsync_fp();
+extern int	pkg_fsync_path();
+extern int	pkg_osync_big();
+extern int	pkg_settle();
+extern int	pkg_fsync_dir();
+extern void	pkg_dir_note();
+extern void	pkg_symlink_note();
+extern void	pkg_dir_flush();
 
 #endif	/* __STDC__ */
 

@@ -693,8 +693,14 @@ remove_done:
 	if (fpi != NULL)
 		(void) fclose(fpi);
 
-	if (fpo != NULL)
+	if (fpo != NULL) {
+		/* AMIX PORT: the data on the disk before the rename commits it */
+		if (result == 0 && pkg_fsync_fp(fpo) != 0) {
+			progerr(gettext(SPECIAL_ACCESS));
+			result = 1;
+		}
 		(void) fclose(fpo);
+	}
 
 	if (result == 0) {
 		if (tcpath[0] != '\0' && cpath[0] != '\0' &&

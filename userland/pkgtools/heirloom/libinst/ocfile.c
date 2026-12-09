@@ -569,6 +569,13 @@ swapcfile(VFP_T **a_cfVfp, VFP_T **a_cfTmpVfp, char *pkginst, int dbchg)
 	time_t	clock;
 	const char	timefmt[] = "%c\n";
 
+	/*
+	 * AMIX PORT: the directories this run put entries in are on the
+	 * disk before the contents file names their files (pkgsync.c)
+	 */
+
+	pkg_dir_flush();
+
 	/* normalize pkginst so its never null */
 
 	if (pkginst == (char *)NULL) {

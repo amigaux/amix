@@ -36,12 +36,12 @@
 #     SONAME /usr/lib/libc.so.1) and is passed by path.
 
 # One line: heirloom/build-amix-static.sh reads SRCS with awk.
-SRCS = main.c util.c conf.c vercmp.c catalog.c md5.c http.c dns.c install.c source.c kspace.c txn.c sha256.c fsreq.c conffile.c compose.c
+SRCS = main.c util.c conf.c vercmp.c catalog.c md5.c http.c dns.c install.c source.c kspace.c txn.c sha256.c fsreq.c conffile.c compose.c engstep.c
 
 # ---------------- host ----------------
 
 CC = gcc
-CFLAGS = -std=gnu89 -O2 -Wall -Wextra $(HOST_ENDIAN_FLAGS)
+CFLAGS = -std=gnu89 -O2 -Wall -Wextra $(HOST_ENDIAN_FLAGS) -DAPKG_TESTHOOKS
 HOST_OBJS = $(SRCS:%.c=obj-host/%.o)
 
 # ---------------- amix (cross) ----------------

@@ -561,6 +561,7 @@ averify(int fix, char *ftype, char *path, struct ainfo *ainfo)
 					    ainfo->local);
 					return (VE_FAIL);
 				}
+				pkg_dir_note(path);	/* AMIX PORT */
 				retcode = 0;
 			} else {
 				/* Go back to previous working directory */
@@ -698,8 +699,14 @@ averify(int fix, char *ftype, char *path, struct ainfo *ainfo)
 			if ((*ftype == 'd') || (*ftype == 'x')) {
 				char	*pt, *p;
 
-				/* Try to make it the easy way */
-				if (mkdir(path, ainfo->mode)) {
+				/*
+				 * Try to make it the easy way.  AMIX PORT:
+				 * every directory made is fsynced (pkgsync.c)
+				 */
+				if (mkdir(path, ainfo->mode) == 0) {
+					(void) pkg_fsync_dir(path);
+					pkg_dir_note(path);
+				} else {
 					/*
 					 * Failing that, walk through the
 					 * parent directories creating
@@ -710,9 +717,12 @@ averify(int fix, char *ftype, char *path, struct ainfo *ainfo)
 					do {
 						if (pt = strchr(pt, '/'))
 							*pt = '\0';
-						if (access(p, 0) &&
-						    mkdir(p, ainfo->mode))
-							break;
+						if (access(p, 0)) {
+							if (mkdir(p, ainfo->mode))
+								break;
+							(void) pkg_fsync_dir(p);
+							pkg_dir_note(p);
+						}
 						if (pt)
 							*pt++ = '/';
 					} while (pt);
@@ -728,6 +738,7 @@ averify(int fix, char *ftype, char *path, struct ainfo *ainfo)
 					    ainfo->local);
 					return (VE_FAIL);
 				}
+				pkg_symlink_note(path);	/* AMIX PORT */
 
 			} else if (*ftype == 'c') {
 				int wilddevno = 0;

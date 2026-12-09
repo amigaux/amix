@@ -86,6 +86,13 @@ rrmdir(char *a_path)
 			BINDIR "/rmdir", "rmdir", a_path, (char *)NULL);
 	}
 
+	/*
+	 * Amix ufs: the removed entries reach the disk at once, the freeing
+	 * of their inodes is a delayed write; a cut in between and fsck puts
+	 * the nameless inodes in lost+found.  No fsync reaches a freed inode.
+	 */
+	sync();
+
 	/* return 0 if last command successful, else return 1 */
 	return ((i == 0 && status == 0) ? 0 : 1);
 }

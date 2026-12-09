@@ -995,11 +995,15 @@ int kpkg_write_record_fields(const struct conf *cf,
         free(full);
         fprintf(fp, "file %s %ld %s\n", c.paths[i], sz, hex);
     }
+    if (rc == EX_OK && sync_stream(fp, tmp) != 0) {
+        warnx2("error writing %s", tmp);
+        rc = EX_USAGE;
+    }
     if (fclose(fp) != 0 && rc == EX_OK) {
         warnx2("error writing %s", tmp);
         rc = EX_USAGE;
     }
-    if (rc == EX_OK && rename(tmp, path) != 0) {
+    if (rc == EX_OK && rename_synced(tmp, path) != 0) {
         warnx2("cannot rename %s to %s", tmp, path);
         rc = EX_USAGE;
     }

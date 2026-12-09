@@ -1,3 +1,10 @@
+## 2026-12-09 — APKGENG 1.12.12 and apkg 0.3.18.2: installs survive a power cut (pkgtools-rel 8de94fd4)
+
+- APKGENG 1.12.12: what the engine writes is on the disk before it is committed (laid files, the contents file, /var/sadm/pkg copies, class-action-script files): fsync, and for files over 96 KB the last block rewritten synchronously, because on 1.1 fsync leaves the indirect block unwritten; every directory it makes or adds to is fsynced, and a run that made symlinks ends with sync() and a 2 s wait; sync() after removing its work directory.
+- apkg 0.3.18.1: its journal, downloads, records and their directories the same; a pkgadd that crashes while laying APKGENG hands it to the stock /usr/sbin/pkgadd with one line.
+- apkg 0.3.18.2: a copy of the contents file and the APKGENG records is kept around the engine step (/var/apkg/engsave); after a cut in that step the next apkg run puts it back before any engine runs, says so in one line and logs it, and lays APKGENG again; for the stock pkgadd the records are set aside in /var/apkg/engrec.
+- Packages: APKG-0.3.18.2 dbd8f2f5 (md5 39eec594), APKGENG-1.12.12 a29f769b (md5 bdfd6afb). Shown by power-cut rows E1217a-h on both kernels and on the A4000T.
+
 ## 2026-12-08 — apkg 0.3.27: a plan's lines keep their order in a file (2cc82bfd)
 
 A plan written to a file or a log keeps its order: an "upgrading … first" line now comes before the "would run:" lines it explains (stdout is flushed before a line on stderr). APKG-0.3.27.pkg md5 ef6e8d52; APKGENG unchanged. Row E2512f.

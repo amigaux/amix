@@ -42,6 +42,8 @@
 static int kernrow(int type, long n);
 static void majtable(char *text);
 static void majrows(const char *text, char *out, size_t cap);
+static int majsub(const char *got, const char *want, char *miss, size_t cap);
+static int rowin(const char *text, const char *row);
 
 static int
 refuse(struct ks *k, int gate, const char *msg)
@@ -1485,9 +1487,21 @@ kb_check(struct ks *k, const char *root, void (*say)(const char *line))
 					"a kernel that reads it refuses every major; kbootset build composes one",
 					(unsigned long)g->id);
 			else if (strcmp(got, want)) {
-				sprintf(line, "generation %lu: its major table differs from this kbootset's "
-					"registry", (unsigned long)g->id);
-				bad++;
+				/* row by row: an older registry's table (each of its rows a
+				 * row of this one, only rows added since missing) is a note */
+				char miss[300];
+
+				if (majsub(got, want, miss, sizeof miss)) {
+					sprintf(line, "generation %lu: its major table differs from this kbootset's "
+						"registry", (unsigned long)g->id);
+					bad++;
+				} else
+					sprintf(line, "generation %lu's major table predates the registry's%s (an "
+						"older kbootset composed it): a module with %s does not load "
+						"while generation %lu boots%s", (unsigned long)g->id, miss,
+						strchr(miss + 1, ',') ? "those majors" : "that major",
+						(unsigned long)g->id, g->state == AXG_PRISTINE ? "" :
+						"; kbootset build composes a current one");
 			} else
 				sprintf(line, "generation %lu: major table ok", (unsigned long)g->id);
 			say(line);
@@ -1661,6 +1675,58 @@ majrows(const char *text, char *out, size_t cap)
 		}
 		p = e ? e + 1 : 0;
 	}
+}
+
+/* majsub: whether the table got (majrows form) has a row the registry's want
+ * lacks (1) or is want less some rows (0, those rows into miss, as
+ * " c 57 zz9knet, ..."; cut short with " ..." past cap) */
+static int
+majsub(const char *got, const char *want, char *miss, size_t cap)
+{
+	const char *p, *e;
+	char row[80];
+	size_t len;
+
+	for (p = got; *p; p = e + 1) {
+		e = strchr(p, '\n');
+		len = (size_t)(e - p) + 1;
+		if (len >= sizeof row)
+			return 1;
+		memcpy(row, p, len);
+		row[len] = 0;
+		if (!rowin(want, row))
+			return 1;
+	}
+	miss[0] = 0;
+	for (p = want; *p; p = e + 1) {
+		e = strchr(p, '\n');
+		len = (size_t)(e - p) + 1;
+		if (len >= sizeof row)
+			continue;
+		memcpy(row, p, len);
+		row[len] = 0;
+		if (rowin(got, row))
+			continue;
+		if (strlen(miss) + len + 8 > cap) {
+			strcat(miss, " ...");
+			break;
+		}
+		sprintf(miss + strlen(miss), "%s %.*s", miss[0] ? "," : "", (int)(len - 7), row + 6);
+	}
+	return 0;
+}
+
+/* rowin: whether the newline-ended row is one of text's lines */
+static int
+rowin(const char *text, const char *row)
+{
+	size_t len = strlen(row);
+	const char *p = text;
+
+	for (; *p; p = strchr(p, '\n') + 1)
+		if (!strncmp(p, row, len))
+			return 1;
+	return 0;
 }
 
 /* the generation's records before its members (10 §5.1); a root or swap

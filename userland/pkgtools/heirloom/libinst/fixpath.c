@@ -568,8 +568,12 @@ mkpath(char *p)
 		if (pt = strchr(pt, '/')) {
 			*pt = '\0';
 		}
-		if ((access(p, F_OK) != 0) && (mkdir(p, 0755) != 0)) {
-			return (-1);
+		if (access(p, F_OK) != 0) {
+			if (mkdir(p, 0755) != 0) {
+				return (-1);
+			}
+			(void) pkg_fsync_dir(p);	/* AMIX PORT: pkgsync.c */
+			pkg_dir_note(p);
 		}
 		if (pt) {
 			*pt++ = '/';

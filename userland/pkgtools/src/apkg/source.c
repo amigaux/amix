@@ -88,6 +88,7 @@ static int copy_file(const char *src, const char *dst)
     FILE *out;
     char buf[8192];
     unsigned n;
+    struct stat st;
 
     in = fopen(src, "rb");
     if (in == NULL)
@@ -97,6 +98,8 @@ static int copy_file(const char *src, const char *dst)
         fclose(in);
         return -1;
     }
+    if (fstat(fileno(in), &st) == 0)
+        osync_big(out, (long)st.st_size);
     while ((n = (unsigned)fread(buf, 1, sizeof(buf), in)) > 0) {
         if (fwrite(buf, 1, n, out) != n) {
             fclose(in);
@@ -110,6 +113,10 @@ static int copy_file(const char *src, const char *dst)
         return -1;
     }
     fclose(in);
+    if (sync_stream(out, dst) != 0) {
+        fclose(out);
+        return -1;
+    }
     if (fclose(out) != 0)
         return -1;
     return 0;
@@ -119,6 +126,7 @@ static int copy_file(const char *src, const char *dst)
 static int zcat_to(const char *srcz, const char *out)
 {
     char *cmd;
+    FILE *fp;
     int rc;
 
     if (opt_dryrun) {
@@ -132,6 +140,16 @@ static int zcat_to(const char *srcz, const char *out)
     free(cmd);
     if (rc != 0) {
         warnx2("zcat failed on %s", srcz);
+        unlink(out);
+        return -1;
+    }
+    /* the shell wrote it: open it again to put its data on the disk */
+    fp = fopen(out, "a");
+    rc = fp == NULL ? -1 : sync_stream(fp, out);
+    if (fp != NULL && fclose(fp) != 0)
+        rc = -1;
+    if (rc != 0) {
+        warnx2("write error on %s", out);
         unlink(out);
         return -1;
     }
@@ -224,6 +242,7 @@ static int raw_extract(const char *dev, long off, long len, const char *dst)
         close(fd);
         return -1;
     }
+    osync_big(out, len);
     remaining = len;
     while (remaining > 0) {
         if (remaining >= (long)sizeof(buf))
@@ -248,6 +267,11 @@ static int raw_extract(const char *dev, long off, long len, const char *dst)
         remaining -= got;
     }
     close(fd);
+    if (sync_stream(out, dst) != 0) {
+        fclose(out);
+        warnx2("write error closing %s", dst);
+        return -1;
+    }
     if (fclose(out) != 0) {
         warnx2("write error closing %s", dst);
         return -1;
@@ -316,6 +340,11 @@ static int raw_fetch_text(const char *dev, long off, long max,
         return -1;
     }
     free(buf);
+    if (sync_stream(out, dst) != 0) {
+        fclose(out);
+        warnx2("write error closing %s", dst);
+        return -1;
+    }
     if (fclose(out) != 0) {
         warnx2("write error closing %s", dst);
         return -1;

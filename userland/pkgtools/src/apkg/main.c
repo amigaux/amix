@@ -241,7 +241,7 @@ static int cmd_update(const struct conf *cf)
     nk = cat.nk;
     catalog_free(&cat);
 
-    if (rename(tmp, cf->catalog) != 0) {
+    if (rename_synced(tmp, cf->catalog) != 0) {
         warnx2("cannot rename %s to %s", tmp, cf->catalog);
         unlink(tmp);
         free(tmp);

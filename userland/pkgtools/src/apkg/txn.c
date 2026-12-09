@@ -42,7 +42,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <errno.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+#ifdef F_FREESP
+#include <sys/statvfs.h>
+#endif
 
 #include "apkg.h"
 
@@ -218,13 +225,210 @@ int txn_save(const struct conf *cf, const struct txn *t)
             fprintf(fp, " %s", p->deps);
         fprintf(fp, "\n");
     }
-    if (fclose(fp) != 0 || rename(tmp, cf->txnfile) != 0) {
+    i = sync_stream(fp, tmp);
+    if (fclose(fp) != 0 || i != 0 || rename_synced(tmp, cf->txnfile) != 0) {
         warnx2("cannot write the journal %s", cf->txnfile);
         unlink(tmp);
         free(tmp);
         return -1;
     }
     free(tmp);
+    return 0;
+}
+
+/* The Amix ufs writes a create, a rename and the inode with its size at
+ * once and file data up to v_autoup (60) s later, so a power cut after a
+ * rename can leave the new name over blocks that were never written.  Every
+ * file apkg commits by a rename (the journal, the cache, the catalog, the
+ * conffile and kernel-space records) goes through sync_stream() first:
+ * stdio's buffer, then fsync(2).  fsync is not the whole of it: a file past
+ * its 12 direct blocks (98304 bytes at 8 KB) keeps its block addresses in
+ * the indirect block, a delayed write fsync never pushes, and a cut reads
+ * the file as its first 98304 bytes and zeros.  So such a file's last block
+ * is freed (F_FREESP: the indirect block is written at once, every earlier
+ * entry with it) and written again with O_SYNC (allocated afresh, the
+ * indirect block written again).  That covers files up to 12 + NINDIR
+ * blocks (16 MB + 96 KB); a larger one is written O_SYNC from the start
+ * when its size is known (osync_big) or copied through O_SYNC here.  A
+ * file system without fsync (EINVAL) is not an error.  0 / -1. */
+
+#define SETTLE_NDADDR 12        /* direct blocks in a ufs inode */
+
+/* the largest file the single indirect block covers, 0 when this does
+ * not apply (only ufs where F_FREESP exists; on a host without it any
+ * file system, where the steps are harmless and get tested) */
+static long settle_limit(int fd, long *bsize)
+{
+    struct stat st;
+#ifdef F_FREESP
+    struct statvfs vf;
+
+    if (fstatvfs(fd, &vf) != 0 || strcmp(vf.f_basetype, "ufs") != 0)
+        return 0;
+#endif
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_blksize < 512)
+        return 0;
+    *bsize = (long)st.st_blksize;
+    return (SETTLE_NDADDR + (long)st.st_blksize / 4) * (long)st.st_blksize;
+}
+
+static int settle_free(int fd, long off)
+{
+#ifdef F_FREESP
+    struct flock fl;
+
+    memset(&fl, 0, sizeof(fl));
+    fl.l_whence = 0;
+    fl.l_start = (off_t)off;
+    fl.l_len = 0;
+    return fcntl(fd, F_FREESP, &fl);
+#else
+    return ftruncate(fd, (off_t)off);
+#endif
+}
+
+static int fsync_ok(int fd)
+{
+    if (fsync(fd) != 0 && errno != EINVAL)
+        return -1;
+    return 0;
+}
+
+/* before the first write of a stream that will be `size' bytes: O_SYNC
+ * (with block-sized stdio writes) when sync_stream could not cover it */
+void osync_big(FILE *fp, long size)
+{
+    long bsize = 0;
+    long lim;
+    int fl;
+
+    lim = settle_limit(fileno(fp), &bsize);
+    if (lim == 0 || size <= lim)
+        return;
+    if ((fl = fcntl(fileno(fp), F_GETFL, 0)) >= 0 &&
+        fcntl(fileno(fp), F_SETFL, fl | O_SYNC) == 0)
+        (void)setvbuf(fp, NULL, _IOFBF, (size_t)bsize);
+}
+
+/* a file past the single indirect block, written without O_SYNC: copied
+ * through O_SYNC to `path'~ and renamed over `path' (a temporary the caller
+ * commits by its own rename later) */
+static int settle_copy(const char *path, long bsize)
+{
+    char *tmp;
+    char *buf;
+    int in;
+    int out;
+    int n;
+    int rc = 0;
+
+    tmp = cat2(path, "~");
+    buf = xmalloc((unsigned)bsize);
+    in = open(path, O_RDONLY);
+    out = in < 0 ? -1 : open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_SYNC, 0644);
+    if (out < 0)
+        rc = -1;
+    while (rc == 0 && (n = (int)read(in, buf, (unsigned)bsize)) > 0)
+        if (write(out, buf, (unsigned)n) != n)
+            rc = -1;
+    if (rc == 0 && n < 0)
+        rc = -1;
+    if (in >= 0)
+        close(in);
+    if (out >= 0 && (fsync_ok(out) != 0 || close(out) != 0))
+        rc = -1;
+    if (rc == 0 && rename(tmp, path) != 0)
+        rc = -1;
+    if (rc != 0)
+        (void)unlink(tmp);
+    free(buf);
+    free(tmp);
+    return rc;
+}
+
+/* fsync the directory `path' is in: on the Amix ufs a directory that grew
+ * (a new entry needing a new block) has its new size and block address in
+ * its inode, which waits for the delayed update (~60 s); a cut then loses
+ * the entries in the new block.  fsync of a read-only descriptor writes it.
+ * A directory past its direct blocks is not covered on 1.1 (its indirect
+ * block, as for files): apkg's directories stay far below that. */
+void fsync_dir_of(const char *path)
+{
+    char *dir;
+    int fd;
+
+    dir = dirname_of(path);
+    fd = open(dir, O_RDONLY);
+    if (fd >= 0) {
+        (void)fsync(fd);
+        close(fd);
+    }
+    free(dir);
+}
+
+static int settle_stream(FILE *fp, const char *path);
+
+/* rename, then the target's directory on the disk (fsync_dir_of) */
+int rename_synced(const char *from, const char *to)
+{
+    if (rename(from, to) != 0)
+        return -1;
+    fsync_dir_of(to);
+    return 0;
+}
+
+static int settle_stream(FILE *fp, const char *path)
+{
+    struct stat st;
+    char *buf;
+    long bsize = 0;
+    long lim;
+    long off;
+    long len;
+    int fd = fileno(fp);
+    int rfd;
+    int fl;
+    int n;
+
+    if (fflush(fp) != 0 || fsync_ok(fd) != 0)
+        return -1;
+    if ((fl = fcntl(fd, F_GETFL, 0)) < 0 || (fl & O_SYNC) != 0)
+        return 0;
+    lim = settle_limit(fd, &bsize);
+    if (lim == 0 || fstat(fd, &st) != 0 ||
+        (long)st.st_size <= SETTLE_NDADDR * bsize)
+        return 0;
+    if ((long)st.st_size > lim)
+        return settle_copy(path, bsize);
+
+    /* the last block: from its start to the end of the file */
+    off = (((long)st.st_size - 1) / bsize) * bsize;
+    len = (long)st.st_size - off;
+    buf = xmalloc((unsigned)len);
+    rfd = open(path, O_RDONLY);
+    n = rfd < 0 ? -1 : (lseek(rfd, (off_t)off, SEEK_SET) == (off_t)off ?
+                        (int)read(rfd, buf, (unsigned)len) : -1);
+    if (rfd >= 0)
+        close(rfd);
+    if (n != len || settle_free(fd, off) != 0 ||
+        fcntl(fd, F_SETFL, fl | O_SYNC) < 0 ||
+        lseek(fd, (off_t)off, SEEK_SET) != (off_t)off ||
+        write(fd, buf, (unsigned)len) != len) {
+        free(buf);
+        return -1;
+    }
+    free(buf);
+    (void)fcntl(fd, F_SETFL, fl);
+    /* the stream's own position is past the end it wrote: put it back */
+    (void)fseek(fp, 0L, SEEK_END);
+    return fsync_ok(fd);
+}
+
+int sync_stream(FILE *fp, const char *path)
+{
+    if (settle_stream(fp, path) != 0)
+        return -1;
+    fsync_dir_of(path);     /* its entry, made by this file's create */
     return 0;
 }
 

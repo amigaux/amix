@@ -145,7 +145,8 @@ static int pend_drop(const struct conf *cf, const char *pkginst,
             if (strcmp(p[i].pkginst, pkginst) != 0 ||
                 strcmp(p[i].path, path) != 0)
                 fprintf(fp, "%s %s\n", p[i].pkginst, p[i].path);
-        if (fclose(fp) != 0 || rename(tmp, pp) != 0) {
+        i = sync_stream(fp, tmp);
+        if (fclose(fp) != 0 || i != 0 || rename_synced(tmp, pp) != 0) {
             warnx2("cannot update %s", pp);
             rc = -1;
         }
@@ -287,10 +288,10 @@ static int apply(const struct conf *cf, const struct pend *p, int how)
         printf("would install %s.new as %s, keeping yours as %s.old\n",
                p->path, p->path, p->path);
     } else {
-        if (file_exists(disk) && rename(disk, oldf) != 0) {
+        if (file_exists(disk) && rename_synced(disk, oldf) != 0) {
             warnx2("cannot rename %s to %s", disk, oldf);
             rc = -1;
-        } else if (rename(newf, disk) != 0) {
+        } else if (rename_synced(newf, disk) != 0) {
             warnx2("cannot rename %s to %s", newf, disk);
             rc = -1;
         } else {
@@ -929,9 +930,11 @@ static int copy_file(const char *src, const char *dst)
     if (ferror(in))
         rc = -1;
     fclose(in);
+    if (rc == 0 && sync_stream(out, tmp) != 0)
+        rc = -1;
     if (fclose(out) != 0)
         rc = -1;
-    if (rc == 0 && rename(tmp, dst) != 0)
+    if (rc == 0 && rename_synced(tmp, dst) != 0)
         rc = -1;
     if (rc != 0)
         (void)unlink(tmp);

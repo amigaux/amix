@@ -789,11 +789,21 @@ instvol(struct cfextra **extlist, char *srcinst, int part,
 				 * that the attributes are correct.
 				 */
 
+				/*
+				 * AMIX PORT: a class action script lays its
+				 * files with cp, which leaves their data in
+				 * the cache for up to a minute: start what
+				 * the script wrote on its way to the disk,
+				 * and wait for the files it was given.
+				 */
+				(void) sync();
 				if ((rfp = regfiles_head) != NULL) {
 					while (rfp != NULL) {
 					    ept = &(extlist[rfp->val]->cf_ent);
 					    cverify(1, &ept->ftype, ept->path,
 						&ept->cinfo, 0);
+					    (void) pkg_fsync_path(ept->path);
+					    pkg_dir_note(ept->path);
 					    rfp = rfp->next;
 					}
 					regfiles_free();
