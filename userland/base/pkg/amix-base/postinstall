@@ -1,0 +1,19 @@
+#!/bin/sh
+# postinstall -- amix-base: the mount step's first record of the controller
+# cards (/etc/amix/cards, mountfsys(1M)), from the running kernel, so the
+# first boot after the install already compares against the cards of the
+# system it was installed on. A record already there is left: it may hold a
+# change the step has not seen accepted. Not on another root (an image or
+# a medium being built): there the first boot writes it.
+[ "${PKG_INSTALL_ROOT:-/}" = / ] || exit 0
+R=/etc/amix/cards
+[ -s $R ] && exit 0
+[ -x /sbin/kbootset ] || exit 0
+[ -d /etc/amix ] || mkdir -p /etc/amix
+if /sbin/kbootset cards > $R.new 2> /dev/null && [ -s $R.new ]; then
+	mv $R.new $R
+	echo "amix-base: the controller cards recorded for the mount step (/etc/amix/cards)"
+else
+	rm -f $R.new
+fi
+exit 0

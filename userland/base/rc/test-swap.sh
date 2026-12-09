@@ -53,12 +53,13 @@ case "\$1" in
 	;;
 esac
 EOF
-# rdb <raw s0>: the partitions of disk c6d0 (s1 root, s2 swap, s3 home), and
+# rdb <raw s0>: the partitions of disk c6d0 (s1 root, s2 swap, s3 home; the
+# same disk as ced0 after a renumbering), and
 # of c7d0, whose s2 is 8 GiB
 cat > "$T/bin/rdb" <<'EOF'
 #!/bin/sh
 case "$1" in
-/dev/rdsk/c6d0s0) printf 'root 2 204800\nswap 204802 102400\nhome 307202 40000\n' ;;
+/dev/rdsk/c6d0s0|/dev/rdsk/ced0s0) printf 'root 2 204800\nswap 204802 102400\nhome 307202 40000\n' ;;
 /dev/rdsk/c7d0s0) printf 'root 2 204800\nswap 204802 16777216\n' ;;
 *) exit 1 ;;
 esac
@@ -206,9 +207,10 @@ expect "no RDB: logged" "swap: /dev/dsk/c5d0s2: no length in the RDB of c5d0; le
 # name a card renumbering left behind is not added, whether it opens no
 # disk or another one, and said on the console and in rc.log
 printf '/dev/dsk/c5d0s2\t-\t-\tswap\t-\tno\t-\n' | vfstab
+: | areas
 o=$(run start)
 same "stale name, no disk: nothing" "" "$(cat "$T/calls")"
-expect "stale name, no disk: said" "swap: /dev/dsk/c5d0s2: not added: not on the root disk, c6d0 (were cards renumbered?" "$o"
+expect "stale name, no disk: said" "swap: /dev/dsk/c5d0s2: not added: not on the root disk, c6d0; if the cards were renumbered, write the slice's new name in /etc/vfstab (a slice meant for swap on another disk has otherdisk in its options)" "$o"
 expect "stale name, no disk: logged" "swap: /dev/dsk/c5d0s2: not added: not on the root disk, c6d0" "$(cat "$T/rc.log")"
 # the root now c8d0 (the cards renumbered): vfstab's c6d0s2 opens another
 # disk, which is left alone; vfstab's root line is not consulted
@@ -218,6 +220,56 @@ printf '%s\n' "$STOCK" | vfstab
 o=$(run start)
 same "stale name, another disk: nothing" "" "$(cat "$T/calls")"
 expect "stale name, another disk: said" "swap: /dev/dsk/c6d0s2: not added: not on the root disk, c8d0" "$o"
+# the root's own swap under its old name: the root now ced0, the kernel's
+# boot area on ced0s2, vfstab's c6d0s2: the tail goes on ced0s2, said with
+# the name to write; c6d0s2 is not touched
+echo dsk/ced0s1 > "$T/root"
+echo "/dev/dsk/ced0s2 0 20476" | areas
+o=$(run start)
+same "root's swap renamed: tail on the new name" "-a /dev/dsk/ced0s2 20480 81920" "$(cat "$T/calls")"
+expect "root's swap renamed: said" "swap: /dev/dsk/ced0s2: vfstab still names /dev/dsk/c6d0s2; this disk is now ced0, the root disk, whose s2 the kernel swaps on; write the new name" "$o"
+expect "root's swap renamed: logged" "swap: /dev/dsk/ced0s2: vfstab still names /dev/dsk/c6d0s2" "$(cat "$T/rc.log")"
+refuse "root's swap renamed: no refusal" "not added" "$o"
+# the stale line and the new one both in vfstab: one slice, added once
+printf '%s\n/dev/dsk/ced0s2\t-\t-\tswap\t-\tno\t-\n' "$STOCK" | vfstab
+echo "/dev/dsk/ced0s2 0 20476" | areas
+run start > /dev/null
+same "both names: once" "-a /dev/dsk/ced0s2 20480 81920" "$(cat "$T/calls")"
+# vfstab already naming ced0s2: added once, nothing said about a name
+printf '/dev/dsk/ced0s2\t-\t-\tswap\t-\tno\t-\n' | vfstab
+echo "/dev/dsk/ced0s2 0 20476" | areas
+o=$(run start)
+same "new name written: once" "-a /dev/dsk/ced0s2 20480 81920" "$(cat "$T/calls")"
+refuse "new name written: nothing said" "still names" "$o"
+# no swap line in vfstab: nothing added (the administrator's choice)
+printf '/dev/dsk/c6d0s1\t/dev/rdsk/c6d0s1\t/\tufs\t1\tno\t-\n' | vfstab
+echo "/dev/dsk/ced0s2 0 20476" | areas
+run start > /dev/null
+same "no swap line: nothing" "" "$(cat "$T/calls")"
+# a stale line for another slice number than the boot area's: not taken
+printf '/dev/dsk/c6d0s3\t-\t-\tswap\t-\tno\t-\n' | vfstab
+echo "/dev/dsk/ced0s2 0 20476" | areas
+o=$(run start)
+same "other slice: nothing" "" "$(cat "$T/calls")"
+expect "other slice: said" "swap: /dev/dsk/c6d0s3: not added: not on the root disk, ced0" "$o"
+# the boot area not on the root disk: not taken
+printf '%s\n' "$STOCK" | vfstab
+echo "/dev/dsk/c8d0s2 0 20476" | areas
+o=$(run start)
+same "area off the root disk: nothing" "" "$(cat "$T/calls")"
+expect "area off the root disk: said" "swap: /dev/dsk/c6d0s2: not added: not on the root disk, ced0" "$o"
+# a 68040/68060 kernel whose boot area fills the slice: nothing to add, the
+# name still said
+echo dsk/ced0s1 > "$T/root"
+echo "UNIX_System_V box 4.0 2.1c 0800430 Amiga (Unlimited) 68060-261101-56 m68k" > "$T/uname"
+touch "$T/k46"
+echo "/dev/dsk/ced0s2 0 102400" | areas
+o=$(run start)
+same "k46 full slice: nothing" "" "$(cat "$T/calls")"
+expect "k46 full slice: said" "swap: /dev/dsk/ced0s2: vfstab still names /dev/dsk/c6d0s2" "$o"
+rm -f "${T:?}/uname" "${T:?}/k46"
+echo dsk/c8d0s1 > "$T/root"
+: | areas
 # marked otherdisk (one option of several): added
 printf '/dev/dsk/c6d0s2\t-\t-\tswap\t-\tno\tro,otherdisk\n' | vfstab
 o=$(run start)
@@ -526,8 +578,11 @@ same "two areas: left" "" "$(cat "$T/calls")"
 echo "/dev/dsk/c6d0s2 0 20476" | areas
 cp "$T/bin/swap" "$T/swap.real"
 printf '#!/bin/sh\ncase "$1" in -a) echo "-a $2 $3 $4" >> %s/calls; echo "/usr/sbin/swap: Invalid argument" >&2; exit 1 ;; esac\nexec %s/swap.real "$@"\n' "$T" "$T" > "$T/bin/swap"
-run start > /dev/null
+o=$(run start)
 same "EINVAL: no step down" "-a /dev/dsk/c6d0s2 20480 81920" "$(cat "$T/calls")"
+expect "EINVAL: said" "swap: /dev/dsk/c6d0s2: 40 MiB at block 20480 not added: /usr/sbin/swap: Invalid argument" "$o"
+expect "EINVAL: logged" "swap: /dev/dsk/c6d0s2: 40 MiB at block 20480 not added: /usr/sbin/swap: Invalid argument" "$(cat "$T/rc.log")"
+refuse "EINVAL: no page size" "page size" "$o"
 cp "$T/swap.real" "$T/bin/swap"
 # a bad entry is said and skipped
 echo "swap_add=lots 30" > "$T/rc.conf"
@@ -536,6 +591,83 @@ run start > /dev/null
 same "bad entry: skipped" "-a /dev/dsk/c6d0s2 20480 40960" "$(cat "$T/calls")"
 expect "bad entry: logged" "swap: swap_add: lots is neither all nor a size in MiB; skipped" "$(cat "$T/rc.log")"
 ls "$T"/swap.[0-9]* > /dev/null 2>&1 && bad "an error file was left" || ok
+
+# the page size: the kernel's amix_pagesize, read with the guard's marker,
+# else the CPU in the build id. $T/k46 makes the fake swap -l list half, as
+# the stock one does on a kernel with 4 KiB pages
+echo "swap_add=all" > "$T/rc.conf"
+U30="UNIX_System_V box 4.0 2.1c 0800430 Amiga (Unlimited) 68030-261202-1 m68k"
+U60="UNIX_System_V box 4.0 2.1c 0800430 Amiga (Unlimited) 68060-261202-1 m68k"
+# a 68030 kernel with the symbol, 2 KiB pages: as by its CPU
+echo "$U30" > "$T/uname"
+echo 2048 > "$T/adb.amix_pagesize"
+echo "/dev/dsk/c6d0s2 0 20476" | areas
+run start > /dev/null
+same "68030, amix_pagesize 2048: the tail as listed" "-a /dev/dsk/c6d0s2 20480 81920" "$(cat "$T/calls")"
+# a 68060 kernel with the symbol, 4 KiB pages: as by its CPU
+echo "$U60" > "$T/uname"
+echo 4096 > "$T/adb.amix_pagesize"
+touch "$T/k46"
+echo "/dev/dsk/c6d0s2 0 40960" | areas
+run start > /dev/null
+same "68060, amix_pagesize 4096: the tail past its real length" "-a /dev/dsk/c6d0s2 40960 61440" "$(cat "$T/calls")"
+# a 68030 kernel with 4 KiB pages: its 40960-block area listed 20480; the
+# symbol doubles it as on a 68060
+echo "$U30" > "$T/uname"
+echo "/dev/dsk/c6d0s2 0 40960" | areas
+o=$(run start)
+same "68030 4 KiB: the tail past its real length" "-a /dev/dsk/c6d0s2 40960 61440" "$(cat "$T/calls")"
+expect "68030 4 KiB: said" "Added swap slice tail /dev/dsk/c6d0s2, 61440 blocks at 40960 (swap_add all)." "$o"
+refuse "68030 4 KiB: nothing more said" "not added" "$o"
+# the same kernel read by its CPU alone (no symbol): the tail asked inside
+# the boot area, refused as one the kernel has (EEXIST): said with the page
+# size used, not stepped down
+rm -f "${T:?}/adb.amix_pagesize"
+echo "/dev/dsk/c6d0s2 0 40960" | areas
+o=$(run start)
+same "68030 4 KiB by CPU: one try" "-a /dev/dsk/c6d0s2 20480 81920" "$(cat "$T/calls")"
+expect "68030 4 KiB by CPU: the refusal said" "swap -a /dev/dsk/c6d0s2 20480 81920 failed: /usr/sbin/swap: File exists" "$o"
+expect "68030 4 KiB by CPU: the line" "swap: /dev/dsk/c6d0s2: 40 MiB at block 20480 not added: /usr/sbin/swap: File exists; it overlaps an area the kernel has (page size 2048, from uname)" "$o"
+expect "68030 4 KiB by CPU: logged" "it overlaps an area the kernel has (page size 2048, from uname)" "$(cat "$T/rc.log")"
+refuse "68030 4 KiB by CPU: not for want of memory" "want of memory" "$o"
+same "68030 4 KiB by CPU: nothing added" "/dev/dsk/c6d0s2 0 40960" "$(cat "$T/areas")"
+# the symbol without the guard's marker (another kernel's namelist): not
+# believed; no guard either, so 30 MiB in all, from the listed length
+echo 4096 > "$T/adb.amix_pagesize"
+rm -f "${T:?}/adb.swg_magic" "${T:?}/k46"
+echo "/dev/dsk/c6d0s2 0 20476" | areas
+run start > /dev/null
+same "amix_pagesize, no marker: by CPU" "-a /dev/dsk/c6d0s2 20480 40960" "$(cat "$T/calls")"
+echo 53574721 > "$T/adb.swg_magic"
+# a value that is no page size: by CPU
+echo 1234 > "$T/adb.amix_pagesize"
+echo "/dev/dsk/c6d0s2 0 20476" | areas
+run start > /dev/null
+same "amix_pagesize 1234: by CPU" "-a /dev/dsk/c6d0s2 20480 81920" "$(cat "$T/calls")"
+# the limit on a 68030 kernel with 4 KiB pages and the eighth rule: maxmem
+# in 4 KiB pages, maxmem/8 MiB (a 32 MB machine: maxmem 7510, 938 MiB with
+# 29 MiB of pageable memory)
+echo 4096 > "$T/adb.amix_pagesize"
+touch "$T/k46"
+echo 0 > "$T/adb.swg_keep"
+echo 7510 > "$T/adb.maxmem"; echo 8192 > "$T/adb.physmem"
+echo 2000000 > "$T/max"
+echo dsk/c7d0s1 > "$T/root"
+printf '/dev/dsk/c7d0s2\t-\t-\tswap\t-\tno\t-\n' | vfstab
+echo "/dev/dsk/c7d0s2 0 40960" | areas
+o=$(run start)
+same "68030 4 KiB limit: tried next" "-a /dev/dsk/c7d0s2 40960 16736256
+-a /dev/dsk/c7d0s2 40960 1921024" "$(cat "$T/calls")"
+expect "68030 4 KiB limit: said" "swap: /dev/dsk/c7d0s2: 938 of 8172 MiB added; the kernel refused more for want of memory (it takes at most 938 MiB per area with 29 MiB of pageable memory)" "$o"
+# the same machine's kernel with 2 KiB pages (maxmem 15021): 469, as before
+echo 2048 > "$T/adb.amix_pagesize"
+rm -f "${T:?}/k46"
+echo 15021 > "$T/adb.maxmem"; echo 16384 > "$T/adb.physmem"
+echo "/dev/dsk/c7d0s2 0 20476" | areas
+o=$(run start)
+expect "68030 2 KiB limit: as before" "(it takes at most 469 MiB per area with 29 MiB of pageable memory)" "$o"
+rm -f "${T:?}/root" "${T:?}/max" "${T:?}/uname" "${T:?}/adb.amix_pagesize" "${T:?}/adb.swg_keep" "${T:?}/adb.maxmem" "${T:?}/adb.physmem"
+printf '%s\n' "$STOCK" | vfstab
 
 # stop: the files go, then every area after the first
 printf '/dev/dsk/c6d0s2 0 20476\n/dev/dsk/c6d0s2 20480 81920\n%s/more 0 32\n' "$T" | areas

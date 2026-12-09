@@ -1,5 +1,5 @@
 .\" kbootset(1M) -- the generation composer (kernel/dlm).
-.\" Written from docs/contracts/C2-4-kbootset-cli.md version 27 and
+.\" Written from docs/contracts/C2-4-kbootset-cli.md version 45 and
 .\" docs/spec/40-generations-and-composer.md; installed as
 .\" /opt/amix/man/1m/kbootset (userland/packages/docs/man-pages.md).
 .\" Plain -man requests only: the stock nroff of 1991 formats it.
@@ -558,9 +558,15 @@ the kernel's line does not match the box's processor (line).
 done: the store changed as asked, or there was nothing to do.
 .TP
 1
-an I/O error, a read-back mismatch, or a damaged store.
+an I/O error, a read-back mismatch, a damaged store, or not enough memory.
 A commit interrupted before its commit point leaves the store unchanged,
 and the next run reports the journal.
+A process's memory is bounded by free swap, whatever the RAM, and a build
+or commit holds the whole generation (the kernel and every module) in
+memory.
+When an allocation failed, the last line says so,
+.BR "kbootset: not enough swap for " \fIwhat\fP " (" \fIn\fP " bytes): add swap (swap \-a) or free memory, then run kbootset " \fIcommand\fP " again" ,
+and a build or commit has written nothing to the store.
 .TP
 2
 usage.

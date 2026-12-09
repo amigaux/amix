@@ -82,6 +82,19 @@ struct ks {
 	char msg[400];		/* what happened, one line, for the caller */
 };
 
+/* the first allocation that failed in this run (C2-4 section 27): the
+ * outcome line names it, instead of what the failure looked like where it
+ * was met (a read, a gate) */
+struct ks_nomem {
+	unsigned long bytes;	/* 0: none failed */
+	int err;		/* errno */
+	char what[104];
+};
+extern struct ks_nomem ks_nomem;
+
+/* malloc(n), and the first failure kept in ks_nomem */
+void *ks_alloc(unsigned long n, const char *what);
+
 #define KS_OK		0
 #define KS_EIO		(-1)	/* a read, a write or a read-back failed */
 #define KS_EREFUSE	(-2)	/* refused by a gate or a rule; nothing written */

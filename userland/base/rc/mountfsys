@@ -1,0 +1,263 @@
+#!/sbin/sh
+# mountfsys -- mount the file systems at boot: /etc/rc2.d/S01MOUNTFSYS (the
+# stock script's place; it replaces the stock one, and /etc/init.d/MOUNTFSYS
+# and /etc/rc1.d/S01MOUNTFSYS are its links), the stock "mountall -l" with a
+# guard before it.
+#
+# The guard: a disk's name, /dev/dsk/c<N>d<M>s<S>, carries its controller's
+# card number (card N/8, N in hex), and adding or removing a controller's
+# driver can renumber the cards: a vfstab line written for one disk then
+# names another, or none, and mountall would check it with fsck -y and mount
+# it. So each boot compares the cards as the running kernel numbers them
+# ("kbootset cards": the controller's key, and a Zorro board's base) with
+# those of the last boot the guard accepted (/etc/amix/cards), and leaves out
+# of what mountall reads every mount line whose card is not the same: such a
+# line is held, not checked and not mounted, and said on the console and in
+# rc.log, with the disk's new name when the guard can tell it (its old card's
+# controller found once among this boot's cards). The root and swap lines,
+# and lines not mounted at boot, are not the guard's (swap: the swap step).
+#
+# A held line stays held, word for word, until it is changed or removed
+# (/etc/amix/cards.held; /etc/amix/cards.seen, the cards it was held
+# against; /etc/amix/cards.vfstab, vfstab as it was then). The new
+# numbering is accepted:
+#   - by itself, when the cards changed and no mount line is on a changed
+#     card;
+#   - when /etc/vfstab is not what it was when the guard held lines, the
+#     cards unchanged since: the edited and the new lines are taken as
+#     written for the cards as they are. The contents are compared, not
+#     the files' times: at this step the clock can be hours off until the
+#     time sync later in the boot;
+#   - by hand, "sh /etc/init.d/MOUNTFSYS accept": every held line is let go.
+# The record is never written by the boot that found the change, and
+# /etc/vfstab is never written. The record's first copy is written when the
+# package is installed (postinstall), else at the first boot without one.
+#
+# The table mountall read is /etc/amix/vfstab.boot. Without the tools the
+# guard needs (awk and cmp, on /usr; /sbin/kbootset), the lines are mounted
+# as they stand, as the stock script did, and that is said.
+#
+# MIT licence: /opt/amix/doc/amix-base/LICENSE (LICENSE at the top of the
+# repository).
+
+RC_SUBR=${RC_SUBR:-/usr/lib/amix/rc.subr}
+MG_VFSTAB=${MG_VFSTAB:-/etc/vfstab}
+MG_DIR=${MG_DIR:-/etc/amix}
+MG_USR=${MG_USR:-/usr/sbin}
+KBOOTSET=${KBOOTSET:-/sbin/kbootset}
+MOUNTALL=${MOUNTALL:-/sbin/mountall}
+
+rec=$MG_DIR/cards
+held=$MG_DIR/cards.held
+table=$MG_DIR/vfstab.boot
+now=$MG_DIR/cards.now
+seen=$MG_DIR/cards.seen
+saw=$MG_DIR/cards.vfstab
+said=$MG_DIR/held.said
+
+if [ -r "$RC_SUBR" ]
+then
+	. "$RC_SUBR"
+else
+	rc_log() {
+		:
+	}
+fi
+
+say() {
+	echo "mount: $*"
+	rc_log mount "$*"
+}
+
+# cards: this boot's cards into $now; 1, said, when they cannot be read
+cards() {
+	if [ ! -x "$KBOOTSET" ]
+	then
+		say "the controller cards are not known (no $KBOOTSET); vfstab's lines are mounted as they stand"
+		return 1
+	fi
+	[ -d "$MG_DIR" ] || mkdir -p "$MG_DIR"
+	if "$KBOOTSET" cards > "$now" 2>/dev/null
+	then
+		return 0
+	fi
+	rm -f "${now:?}"
+	say "the controller cards are not known (kbootset cards failed); vfstab's lines are mounted as they stand"
+	return 1
+}
+
+# sift <mode>: vfstab into $table, the lines held into $held.new, a line on
+# the console and in rc.log for each. Mode same: only the held lines are
+# held; changed: also every mount line whose card is not the record's;
+# accept: as same
+sift() {
+	awk '
+	function card(n,   i, v) {
+		v = 0
+		for (i = 1; i <= length(n); i++)
+			v = v * 16 + index("0123456789abcdef", substr(n, i, 1)) - 1
+		return v
+	}
+	# "card K: cA-cB <key> [base <base>]": the line and the controller
+	FILENAME == rf && $1 == "card" { k = $2 + 0; rl[k] = $0; rk[k] = id(); next }
+	FILENAME == nf && $1 == "card" { k = $2 + 0; nl[k] = $0; nk[k] = id(); next }
+	FILENAME == hf { h[$0] = 1; next }
+	FILENAME == rf || FILENAME == nf { next }
+	{
+		if ($0 ~ /^#/ || NF < 6 || $3 == "/" || $4 == "swap" || $6 != "yes" ||
+		    $1 !~ /^\/dev\/dsk\/c[0-9a-f]+d[0-9]+s[0-9]+$/) {
+			print > tf
+			next
+		}
+		nn = ""
+		d = substr($1, 11)
+		n = substr(d, 1, index(d, "d") - 1)
+		rest = substr(d, length(n) + 1)
+		v = card(n)
+		k = int(v / 8)
+		why = ""
+		if (mode == "changed" && rl[k] != nl[k]) {
+			why = "the controller cards changed since the last boot: card " k " was " \
+			    (rk[k] == "" ? "no card" : rk[k]) ", now " (nk[k] == "" ? "no card" : nk[k])
+			# the old controller found once among this boot cards: its new name
+			c = 0
+			for (j in nk)
+				if (rk[k] != "" && nk[j] == rk[k]) { c++; nj = j }
+			if (c == 1)
+				nn = "/dev/dsk/c" sprintf("%x", nj * 8 + v % 8) rest
+			else
+				nn = ""
+		} else if ($0 in h)
+			why = "held"
+		if (why == "") {
+			print > tf
+			next
+		}
+		print > hn
+		if (why == "held")
+			printf "%s: not mounted: vfstab names %s, held since the controller cards changed; write the disk'\''s name as the cards are now (kbootset cards), or remove the line\n", $3, $1
+		else if (nn != "")
+			printf "%s: not mounted: vfstab still names %s; this disk is now %s; write the new name (%s)\n", $3, $1, nn, why
+		else
+			printf "%s: not mounted: vfstab names %s; %s; write the disk'\''s name as the cards are now (kbootset cards), or run \"sh /etc/init.d/MOUNTFSYS accept\" if the line is right as it stands\n", $3, $1, why
+	}
+	function id(   s, i) {
+		s = ""
+		for (i = 4; i <= NF; i++)
+			s = s (i > 4 ? " " : "") $i
+		return s
+	}
+	' mode="$1" rf="$rec" nf="$now" hf="$held" tf="$table" hn="$held.new" \
+	    "$rec" "$now" "$held" "$MG_VFSTAB"
+}
+
+# guard: the table mountall reads, $table; 1 when the guard cannot run
+# edited: is vfstab not what it was when the lines were held?
+edited() {
+	if cmp -s "$saw" "$MG_VFSTAB"
+	then
+		return 1
+	fi
+	return 0
+}
+
+guard() {
+	for t in awk cmp cp
+	do
+		if type $t > /dev/null 2>&1
+		then
+			:
+		else
+			say "the guard cannot run ($t not found: is /usr mounted?); vfstab's lines are mounted as they stand"
+			return 1
+		fi
+	done
+	cards || return 1
+	if [ ! -s "$rec" ]
+	then
+		cp "$now" "$rec"
+		rc_log mount "the controller cards recorded"
+	fi
+	[ -f "$held" ] || cp /dev/null "$held"
+	# accepted: vfstab not what it was when the guard held lines, the
+	# cards the same as when it held them
+	mode=same
+	if cmp -s "$rec" "$now"
+	then
+		:
+	elif [ -s "$held" ] && cmp -s "$seen" "$now" && [ -f "$saw" ] &&
+	    edited
+	then
+		mode=accept
+	else
+		mode=changed
+	fi
+	cp /dev/null "$table"
+	cp /dev/null "$held.new"
+	sift $mode > "$said"
+	# counted outside the loop: the stock sh runs a redirected loop in a
+	# subshell, whose variables do not come back
+	_n=`grep -c . $said`
+	while read _l
+	do
+		say "$_l"
+	done < "$said"
+	rm -f "${said:?}"
+	case $mode in
+	changed)
+		if [ $_n -eq 0 ]
+		then
+			cp "$now" "$rec"
+			say "the controller cards changed; no mount line is on a changed card: the new numbering is recorded"
+		else
+			say "$_n vfstab line(s) not mounted: the controller cards changed since the last boot, and the old names can reach another disk; /etc/vfstab is not changed"
+		fi
+		;;
+	accept)
+		cp "$now" "$rec"
+		say "/etc/vfstab was edited after lines were held: the cards as they are now are recorded"
+		;;
+	esac
+	if [ -s "$held.new" ]
+	then
+		# the held lines, the cards they were held against and vfstab as
+		# it was; written anew only when the lines or the cards change
+		if cmp -s "$held.new" "$held" && cmp -s "$seen" "$now"
+		then
+			:
+		else
+			mv "$held.new" "$held"
+			cp "$now" "$seen"
+			cp "$MG_VFSTAB" "$saw"
+		fi
+	else
+		rm -f "${held:?}" "${seen:?}" "${saw:?}"
+	fi
+	rm -f "${held:?}.new" "${now:?}"
+	return 0
+}
+
+case "$1" in
+accept)
+	cards || exit 1
+	mv "$now" "$rec"
+	rm -f "${held:?}" "${seen:?}" "${saw:?}"
+	say "the controller cards as they are now are recorded; no line is held"
+	;;
+*)
+	cd /
+	if guard
+	then
+		"$MOUNTALL" -l "$table"
+	else
+		"$MOUNTALL" -l
+	fi
+	# make sure /usr subtree is present by testing for /usr/sbin
+	if [ ! -d "$MG_USR" ]
+	then
+		echo "/usr sub-tree is not present - changing to single user mode"
+		/etc/init S
+	fi
+	;;
+esac
+exit 0

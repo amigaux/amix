@@ -1,0 +1,153 @@
+.TH MOUNTFSYS 1M "9 December 2026" "amix-base"
+.SH NAME
+mountfsys \- mount the file systems at boot, holding back lines whose disk was renumbered
+.SH SYNOPSIS
+.B /etc/init.d/MOUNTFSYS
+.br
+.B sh /etc/init.d/MOUNTFSYS accept
+.SH DESCRIPTION
+The base package's mount step runs at every boot as
+.B /etc/rc2.d/S01MOUNTFSYS
+(and, in single-user mode,
+.BR /etc/rc1.d/S01MOUNTFSYS ),
+in the place of the system's own script.
+As that script did, it runs
+.B "mountall \-l"
+over the lines of
+.B /etc/vfstab
+that are mounted at boot, and goes to single-user mode when
+.B /usr/sbin
+is not there afterwards.
+.PP
+Before
+.B mountall
+it holds back the lines whose disk name may now reach another disk.
+A disk's name,
+.BI /dev/dsk/c N d M s S\fR,
+carries the number of its controller's card: card
+.IR N /8,
+with
+.I N
+in hexadecimal (card 0 is c0 to c7, card 1 c8 to cf).
+Fitting or removing a disk controller, or adding or removing its driver,
+can renumber the cards at the next boot: an A4091 fitted beside an IDE root
+disk takes card 0, and the root disk c6d0 becomes ced0.
+A vfstab line written as
+.B /dev/dsk/c6d0s4
+then names partition 4 of whatever disk is unit 6 of the new card 0, or of
+none, and the system's script would check it with
+.B "fsck \-y"
+and mount it there.
+.PP
+So at each boot the step compares the cards as the running kernel numbers
+them
+.RB ( "kbootset cards" :
+each card's controller, and a Zorro board's base address) with those of the
+last boot it accepted, kept in
+.BR /etc/amix/cards .
+A mount line whose card is not the same is held: it is not checked, not
+mounted, and said on the console and in
+.BR /var/adm/rc.log .
+When the line's old controller is found once among this boot's cards, the
+line names the disk's new name:
+.PP
+.nf
+.ft CW
+mount: /home: not mounted: vfstab still names /dev/dsk/c6d0s4; this disk
+is now /dev/dsk/ced0s4; write the new name (the controller cards changed
+since the last boot: card 0 was mobo:gayle, now zorro:0202:54 base
+0x40000000)
+mount: 1 vfstab line(s) not mounted: the controller cards changed since
+the last boot, and the old names can reach another disk; /etc/vfstab is not
+changed
+.ft R
+.fi
+.PP
+Otherwise it says what card the line was on and what is there now.
+The root line, the swap lines (see
+.BR bootswap (1M)),
+lines not mounted at boot, and lines that do not name a
+.BI /dev/dsk/c N d M s S
+slice are passed to
+.B mountall
+as they are.
+.SS Accepting the new numbering
+A held line stays held, word for word, until it is changed or removed, and
+.B /etc/vfstab
+is never written by the step.
+The new numbering is taken as the one to compare against:
+.TP
+.I by itself
+when the cards changed and no mount line is on a changed card (a board
+added after the root disk's controller, for example);
+.TP
+.I "after an edit"
+when
+.B /etc/vfstab
+is not what it was when the step held lines, and the cards are the same as
+when it held them (the contents are compared, not the file's time: the clock
+can be hours off at this step, until the time sync later in the boot): the lines that were edited or added are taken as written for the
+cards as they are now, and a line left word for word as it was held stays
+held;
+.TP
+.I by hand
+with
+.BR "sh /etc/init.d/MOUNTFSYS accept" ,
+which records the cards as they are now and lets every held line go, for a
+line that is right as it stands (a disk moved with its controller).
+.PP
+The record is never written by the boot that found the change.
+The package records the cards when it is installed, so its first boot is
+compared too; without a record, the first boot writes one and holds
+nothing.
+.SS Limits
+The step sees a changed card, not a changed disk: a disk swapped for
+another on the same controller and unit is mounted as before.
+The lines the system's
+.B bcheckrc
+mounts before run level 2
+.RB ( /var
+and
+.BR /stand )
+are not the step's; after changing controllers, check them before the next
+boot.
+A controller changed in the very boot that installs the package is not
+seen.
+Without
+.B awk
+and
+.B cmp
+(a
+.B /usr
+that is not mounted yet) or
+.BR /sbin/kbootset ,
+the lines are mounted as they stand, and the step says so.
+.SH FILES
+.TP
+.B /etc/vfstab
+the lines, read only.
+.TP
+.B /etc/amix/cards
+the cards of the last boot the step accepted.
+.TP
+.B /etc/amix/cards.held
+.TP
+.B /etc/amix/cards.seen
+.TP
+.B /etc/amix/cards.vfstab
+the held lines, the cards they were held under, and
+.B /etc/vfstab
+as it was then.
+.TP
+.B /etc/amix/vfstab.boot
+the table
+.B mountall
+read at this boot.
+.TP
+.B /var/adm/rc.log
+what was held and recorded.
+.SH SEE ALSO
+.BR bootswap (1M),
+.BR kbootset (1M),
+.BR mountall (1M),
+.BR vfstab (4)

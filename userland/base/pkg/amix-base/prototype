@@ -1,4 +1,5 @@
 i pkginfo
+i postinstall
 d none /usr/amix 0755 root sys
 d none /usr/amix/bin 0755 root sys
 f none /usr/amix/bin/man 0555 bin bin
@@ -23,6 +24,10 @@ f none /usr/sbin/ntpsync 0555 root sys
 f none /usr/sbin/initwait 0555 root sys
 f none /usr/sbin/shutdown 0755 root sys
 l none /sbin/shutdown=/usr/sbin/shutdown
+f none /etc/rc2.d/S01MOUNTFSYS 0744 root sys
+l none /etc/init.d/MOUNTFSYS=/etc/rc2.d/S01MOUNTFSYS
+l none /etc/rc1.d/S01MOUNTFSYS=/etc/rc2.d/S01MOUNTFSYS
+d none /etc/amix 0755 root sys
 f none /etc/rc2.d/S90swap 0444 root sys
 l none /etc/init.d/swap=/etc/rc2.d/S90swap
 l none /etc/rc0.d/K05swap=/etc/rc2.d/S90swap
@@ -71,6 +76,7 @@ f none /opt/amix/man/1/man 0644 root bin
 f none /opt/amix/man/1m/rc.subr 0644 root bin
 f none /opt/amix/man/1m/devnodes 0644 root bin
 f none /opt/amix/man/1m/bootswap 0644 root bin
+f none /opt/amix/man/1m/mountfsys 0644 root bin
 f none /opt/amix/man/1m/dlpi-mac 0644 root bin
 f none /opt/amix/man/1m/ifup 0644 root bin
 f none /opt/amix/man/1m/ifdown 0644 root bin

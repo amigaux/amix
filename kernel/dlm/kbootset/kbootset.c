@@ -86,6 +86,7 @@
  *
  * Copyright (c) 2026 Jussi Alanärä.  MIT licence, see LICENSE.
  */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -130,43 +131,63 @@ struct file {
 
 static int store_sync(struct file *d);
 
-/* raw devices take whole sectors: every access is widened to sectors
- * through a bounce buffer (the core's offsets are all sector-aligned) */
+/* raw devices take whole sectors: every access is widened to sectors (the
+ * core's offsets are all sector-aligned).  The whole sectors go straight
+ * from and to the caller's buffer, the last part sector through one on the
+ * stack, so a member's write takes no second buffer of its size */
 static int
 fio(struct file *d, int wr, ax_u32 off, ax_u8 *buf, ax_u32 len)
 {
-	ax_u32 n = (len + SECTOR - 1) / SECTOR * SECTOR;
-	ax_u8 *b = malloc(n ? n : 1);
-	int rc = -1;
+	ax_u32 full = len / SECTOR * SECTOR, part = len - full;
+	ax_u8 t[SECTOR];
 
-	if (!b || off % SECTOR)
-		goto out;
-	memset(b, 0, n);
+	if (off % SECTOR)
+		return -1;
 	if (wr) {
-		memcpy(b, buf, len);
-		if (n > len) {		/* keep the bytes after len in the last sector */
-			ax_u8 t[SECTOR];
-			if (fseek(d->f, (long)(d->base + off + n - SECTOR), SEEK_SET) == 0 &&
-			    fread(t, 1, SECTOR, d->f) == SECTOR)
-				memcpy(b + len, t + (len - (n - SECTOR)), n - len);
+		if (part) {		/* keep the bytes after len in the last sector */
+			if (fseek(d->f, (long)(d->base + off + full), SEEK_SET) != 0 ||
+			    fread(t, 1, SECTOR, d->f) != SECTOR)
+				memset(t, 0, SECTOR);
+			memcpy(t, buf + full, part);
 		}
-		rc = fseek(d->f, (long)(d->base + off), SEEK_SET) != 0 ||
-		     fwrite(b, 1, n, d->f) != n || fflush(d->f) != 0 || store_sync(d) != 0 ? -1 : 0;
-	} else {
-		rc = fseek(d->f, (long)(d->base + off), SEEK_SET) != 0 ||
-		     fread(b, 1, n, d->f) != n ? -1 : 0;
-		if (rc == 0)
-			memcpy(buf, b, len);
+		return fseek(d->f, (long)(d->base + off), SEEK_SET) != 0 ||
+		       (full && fwrite(buf, 1, full, d->f) != full) ||
+		       (part && fwrite(t, 1, SECTOR, d->f) != SECTOR) ||
+		       fflush(d->f) != 0 || store_sync(d) != 0 ? -1 : 0;
 	}
-out:
-	free(b);
-	return rc;
+	if (fseek(d->f, (long)(d->base + off), SEEK_SET) != 0 ||
+	    (full && fread(buf, 1, full, d->f) != full) ||
+	    (part && fread(t, 1, SECTOR, d->f) != SECTOR))
+		return -1;
+	memcpy(buf + full, t, part);
+	return 0;
 }
 
 static int fread_(void *c, ax_u32 o, ax_u8 *b, ax_u32 l) { return fio(c, 0, o, b, l); }
 static int fwrite_(void *c, ax_u32 o, const ax_u8 *b, ax_u32 l) { return fio(c, 1, o, (ax_u8 *)b, l); }
 
 static const char *jpath;
+
+/* C2-4 section 27: when an allocation failed, that is the outcome line,
+ * whatever the failure looked like where it was met (a read, a gate), and
+ * the outcome is KS_EIO (status 1), not a refusal */
+static int
+nomem_say(struct ks *k, int rc, const char *cmd)
+{
+	if (rc == KS_OK || !ks_nomem.bytes)
+		return rc;
+	k->gate = 0;
+	/* EAGAIN is brk's answer when free swap is short (ENOMEM elsewhere):
+	 * say that, not errno 11's "No more processes" */
+	if (ks_nomem.err == EAGAIN || ks_nomem.err == ENOMEM)
+		sprintf(k->msg, "not enough swap for %.100s (%lu bytes): add swap (swap -a) or free "
+			"memory, then run kbootset %.20s again", ks_nomem.what, ks_nomem.bytes, cmd);
+	else
+		sprintf(k->msg, "not enough memory for %.100s (%lu bytes; errno %d, %.60s): add swap "
+			"(swap -a) or free memory, then run kbootset %.20s again", ks_nomem.what,
+			ks_nomem.bytes, ks_nomem.err, strerror(ks_nomem.err), cmd);
+	return KS_EIO;
+}
 
 /* make each missing directory above path, as mkdir -p would */
 static void
@@ -333,6 +354,7 @@ media(const char *root, char **cmd, int argc)
 			rc = kb_build(&k, root, &f, now(), &id);
 		if (rc == KS_OK)
 			rc = kb_commit(&k, root, &id, 0);
+		rc = nomem_say(&k, rc, "create");
 		if (k.msg[0])
 			printf("kbootset: %s\n", k.msg);
 		fclose(d.f);
@@ -1071,6 +1093,7 @@ main(int argc, char **argv)
 			return fprintf(stderr, "kbootset: create needs --dev or --image\n"), 2;
 		rc = kb_find_store(&k, &ki, have_kinfo, bootset, dev, &disk, !noroot);
 		if (rc != KS_OK) {
+			rc = nomem_say(&k, rc, cmd[0]);
 			printf("kbootset: %s\n", k.msg);
 			return rc == KS_EREFUSE ? 4 : 1;
 		}
@@ -1193,6 +1216,8 @@ main(int argc, char **argv)
 				bad += r == KB_ND_MISSING;
 			}
 
+			if (ks_nomem.bytes && nomem_say(&k, KS_EIO, "check") != KS_OK)
+				printf("kbootset: %s\n", k.msg);
 			printf("kbootset: check: %d problem(s)\n", bad);
 			fclose(d.f);
 			return bad ? 1 : 0;
@@ -1286,6 +1311,7 @@ main(int argc, char **argv)
 	    (!strcmp(cmd[0], "commit") || !strcmp(cmd[0], "mark-good") || !strcmp(cmd[0], "collect") ||
 	     !strcmp(cmd[0], "rollback") || !strcmp(cmd[0], "default") || !strcmp(cmd[0], "mark-bad")))
 		kb_gen_sweep(&k, root, ki.gen_id);
+	rc = nomem_say(&k, rc, cmd[0]);
 	if (k.msg[0])
 		printf("kbootset: %s\n", k.msg);
 	fclose(d.f);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — kbootset -50: a swap shortage is said as memory; no member-sized copies (bb619088, bb523d58, 11fbcbdc, 3d3401f6)
+
+kbootset: a failed allocation is the outcome line ("not enough swap for WHAT (N bytes): add swap (swap -a) or free memory, then run kbootset CMD again", status 1, nothing written) instead of a read-back, file or gate failure. A build or commit needs much less memory: read-back compares 64 KiB at a time, store I/O moves whole sectors from the caller's buffer, and the kernel gates relocate in place and re-read the file (CRC-32). check prints the memory line only after a failed allocation. Package kbootset-1.1.0.261209-50 (62bf3529, 219648 bytes); rebuilt with the same bytes in the image of the gcc14 8f9dcdc re-pin.
+
 ## 2026-12-06 — kbootset -49: the boot-time namelist reads only what it is made from (ff714897, 95f2cc44)
 
 kbootset: the boot-time namelist (`namelist`, and the one `mark-good` writes) now reads only what it is made from. For a brel kernel that is the member's ELF header; other kernels and root modules are checked by their CRC-32 but not their SHA-256. check, build, commit and mark-good's verification of the default still check both. Before, each run read the whole kernel member and every root module and hashed them all. On the 1.1.3 k30 emulator image one run drops from 4.5–6.4 s to 0.3–0.4 s, and it runs twice per boot; on an A4000T in Z3660 030 mode the two runs took about 145 s and 160 s. The namelist's bytes are unchanged (C2-4 version 36, section 12). pkg: kbootset -49 (1.1.0.261206-49) at ff71489; box binary 35535ec1, package 656f9f28.

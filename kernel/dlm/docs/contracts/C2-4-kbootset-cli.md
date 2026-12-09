@@ -1,6 +1,6 @@
-# C2-4 — `kbootset` as a called program, version 36
+# C2-4 — `kbootset` as a called program, version 45
 
-- **Status:** agreed 2026-10-25; version 2 (2026-10-26): where `bootset=` is read (§3); version 3 (2026-10-26): the box form and the default journal exist (§2), `/etc/default/bootset` (§6); version 4 (2026-10-26): `/dev/kinfo` made when missing (§2); version 5 (2026-10-26): `kbootset retry` for the base system's fsck-repair reboot (§7); version 6 (2026-10-26): `create` zeroes and refuses an occupied slice, `status` prints the set id (§8). version 7 (2026-10-26): `commit` writes nothing when the generation equals the default, and `commit --again` (§3, §10). version 8 (2026-10-26): module members in `build`, `commit`, `media` and `status` (§11). version 9 (2026-10-26): the booted kernel's namelist, `kbootset namelist` and `mark-good` (§9, §12). version 10 (2026-10-26): a boot from a read-only medium, a CD or a floppy pair (§13). version 11 (2026-10-26): a read-only medium's gate 3 checks only the root controller (§13). version 12 (2026-10-27): `kbootset nodes`, the sd disk nodes of a four-card kernel, run by `commit` and reported by `check` (§14). version 13 (2026-10-27): `media --disk --ramdisk`, the netinstall raw image (§13). version 14 (2026-10-27, from a bench run): `status` in a safe boot names the safe set and says why the others did not load (§11). version 15 (2026-10-28, from a loader fallback in a bench run): `mark-good` after a boot where the loader fell back from the default verifies the default and marks it bad when its bytes are damaged (§9). version 16 (2026-10-30): `kbootset major`, a module's majors from the registry, for the base system's boot scripts (§15). version 17 (2026-10-31): the kbootset package ships the two boot scripts that call `namelist` and `mark-good`; the installer no longer writes them (§9, §12, §16). version 18 (2026-10-31): `kbootset major -l`, the whole registry (§15). version 19 (2026-10-31): the kbootset package owns `/dev/kinfo` (§2). version 20 (2026-10-31): a demand member may load at the first mount of its filesystem type, and `status` says so (§11). version 21 (2026-11-01): `kbootset cards`, the running kernel's sd cards with their controllers' match keys, and one disk's key, for an installer that takes the controller from the disk the user picks (§17); version 22 (2026-11-02): `cards` reads and prints the controller number `N` in hex, as the stock names write it (§17); version 23 (2026-11-02): `kbootset inquiry CARD UNIT` and `kbootset cards --probe`, one read-only SCSI INQUIRY per unit through `/dev/scsi`, so an installer knows a unit's type before anything reads it (§18). version 24 (2026-11-02): the A3000 onboard WD (`mobo:a3000-wd`) as a known limit of §18. Version 25 (2026-11-02): the limit is lifted for k30 -70 on (§18). Version 26 (2026-11-03): the namelist carries `crash_sync`'s word and the loaded modules' globals, and `modadmin` rewrites it after a load or an unload (§12). Version 27 (2026-11-04): `kbootset default`, and what `build`, `commit`, `check` and `status` say after an upgrade (§3, §19); a `brel` generation keeps its own `unix.sym`, and `status` tells a namelist that lacks a loaded module from another kernel's (§12); nothing to commit also removes the build's module copies (§10); the directory of a generation gone from the store is removed (§19); version 28 (2026-11-05): the order of store writes, and the cache flush on gayle, `kbootset flush` (§20). Version 29 (2026-11-13): when the file's box facts are read, and a disk moved to another controller (§6). Version 30 (2026-11-14): a disk root's swap is slice 2 of its root disk, so the moved-disk step and the pristine build pass no `--swap` (§6). Version 31 (2026-11-15): a transaction that upgrades kbootset on a box with kernel-space records runs the trigger too (§3, C2-2 version 7). Version 32 (2026-11-30): writing a new namelist removes `/etc/netstat_data` (§12). Version 36 (2026-12-06): the namelist reads only what it is made from, a `brel`'s header and the other members with their CRC-32 alone (§12); versions 33 to 35 are changes of the next release, not in this one. Other repositories build against this text; a change from here is a contract change with a version bump. The exit codes and messages are implemented (`kbootset/kbootset.c`).
+- **Status:** agreed 2026-10-25; version 2 (2026-10-26): where `bootset=` is read (§3); version 3 (2026-10-26): the box form and the default journal exist (§2), `/etc/default/bootset` (§6); version 4 (2026-10-26): `/dev/kinfo` made when missing (§2); version 5 (2026-10-26): `kbootset retry` for the base system's fsck-repair reboot (§7); version 6 (2026-10-26): `create` zeroes and refuses an occupied slice, `status` prints the set id (§8). version 7 (2026-10-26): `commit` writes nothing when the generation equals the default, and `commit --again` (§3, §10). version 8 (2026-10-26): module members in `build`, `commit`, `media` and `status` (§11). version 9 (2026-10-26): the booted kernel's namelist, `kbootset namelist` and `mark-good` (§9, §12). version 10 (2026-10-26): a boot from a read-only medium, a CD or a floppy pair (§13). version 11 (2026-10-26): a read-only medium's gate 3 checks only the root controller (§13). version 12 (2026-10-27): `kbootset nodes`, the sd disk nodes of a four-card kernel, run by `commit` and reported by `check` (§14). version 13 (2026-10-27): `media --disk --ramdisk`, the netinstall raw image (§13). version 14 (2026-10-27, from a bench run): `status` in a safe boot names the safe set and says why the others did not load (§11). version 15 (2026-10-28, from a loader fallback in a bench run): `mark-good` after a boot where the loader fell back from the default verifies the default and marks it bad when its bytes are damaged (§9). version 16 (2026-10-30): `kbootset major`, a module's majors from the registry, for the base system's boot scripts (§15). version 17 (2026-10-31): the kbootset package ships the two boot scripts that call `namelist` and `mark-good`; the installer no longer writes them (§9, §12, §16). version 18 (2026-10-31): `kbootset major -l`, the whole registry (§15). version 19 (2026-10-31): the kbootset package owns `/dev/kinfo` (§2). version 20 (2026-10-31): a demand member may load at the first mount of its filesystem type, and `status` says so (§11). version 21 (2026-11-01): `kbootset cards`, the running kernel's sd cards with their controllers' match keys, and one disk's key, for an installer that takes the controller from the disk the user picks (§17); version 22 (2026-11-02): `cards` reads and prints the controller number `N` in hex, as the stock names write it (§17); version 23 (2026-11-02): `kbootset inquiry CARD UNIT` and `kbootset cards --probe`, one read-only SCSI INQUIRY per unit through `/dev/scsi`, so an installer knows a unit's type before anything reads it (§18). version 24 (2026-11-02): the A3000 onboard WD (`mobo:a3000-wd`) as a known limit of §18. Version 25 (2026-11-02): the limit is lifted for k30 -70 on (§18). Version 26 (2026-11-03): the namelist carries `crash_sync`'s word and the loaded modules' globals, and `modadmin` rewrites it after a load or an unload (§12). Version 27 (2026-11-04): `kbootset default`, and what `build`, `commit`, `check` and `status` say after an upgrade (§3, §19); a `brel` generation keeps its own `unix.sym`, and `status` tells a namelist that lacks a loaded module from another kernel's (§12); nothing to commit also removes the build's module copies (§10); the directory of a generation gone from the store is removed (§19); version 28 (2026-11-05): the order of store writes, and the cache flush on gayle, `kbootset flush` (§20). Version 29 (2026-11-13): when the file's box facts are read, and a disk moved to another controller (§6). Version 30 (2026-11-14): a disk root's swap is slice 2 of its root disk, so the moved-disk step and the pristine build pass no `--swap` (§6). Version 31 (2026-11-15): a transaction that upgrades kbootset on a box with kernel-space records runs the trigger too (§3, C2-2 version 7). Version 32 (2026-11-30): writing a new namelist removes `/etc/netstat_data` (§12). Version 36 (2026-12-06): the namelist reads only what it is made from, a `brel`'s header and the other members with their CRC-32 alone (§12); versions 33 to 35 are changes of the next release, not in this one. Version 45 (2026-12-09): an allocation that fails is the outcome line, `not enough swap`, status 1; a commit holds no second buffer of a member's size; a path is named with one slash after the root (§27, the next release's versions 44 and 45 together); versions 37 to 44 and §21 to §26 are changes of the next release, not in this one. Other repositories build against this text; a change from here is a contract change with a version bump. The exit codes and messages are implemented (`kbootset/kbootset.c`).
 - **Implements:** `docs/spec/40-generations-and-composer.md` §3, §6 (the apkg trigger), §7 (the installer)
 - **Called by:** apkg 0.3 (the trigger), the installer (`-R`), the media builders (`--image`)
 
@@ -797,3 +797,52 @@ written, and only the header copy not in use is written.
 - **The host test** is in `tests/host/kbox.sh`: `KBOOTSET_SYNCLOG` names a file
   that gets one line per store write with the unit flushed or -1, in the host
   build only.
+
+## 27. Memory (version 45)
+
+On the box, a process's anonymous memory is bounded by free swap, whatever
+the RAM. kbootset holds every member of a generation in memory while it
+builds and commits it.
+
+**What a commit holds.**
+- Every member's bytes, the kernel's included.
+- The kernel's symbol block and namelist.
+- Nothing more of a member's size:
+  - the gates that read inside the kernel (the symbol block, the build id)
+    relocate it in place and read it again from its file, checked by
+    CRC-32 (a kernel that changed meanwhile is refused at gate 1, `the
+    kernel changed while it was read: run kbootset again`);
+  - the store is written from the member's own buffer, with only a final
+    part sector through a sector-sized one;
+  - the read-back compares 64 KiB at a time.
+
+**A failed allocation** is the outcome line, whatever the failure looked
+like where it was met (a file that "cannot be read", a gate). Status 1:
+
+`kbootset: not enough swap for WHAT (N bytes): add swap (swap -a) or free memory, then run kbootset CMD again`
+
+- WHAT is the file or member (a path from the root: `/stand/k30/unix`), N
+  the allocation that failed. This is the line when the allocation failed
+  with EAGAIN (brk's answer when free swap is short) or ENOMEM.
+- Any other errno, which no box has shown, keeps its number and text:
+  `kbootset: not enough memory for WHAT (N bytes; errno E, TEXT): add swap (swap -a) or free memory, then run kbootset CMD again`.
+- A build or commit that fails this way has written nothing to the store:
+  every allocation of a member's size comes before the journal is written.
+- `check` prints the line before its summary, and says a file or member it
+  could not read for memory as `not read: not enough memory` (a member's
+  own line: `out of memory`), never as missing or not installed.
+
+Earlier versions made a second buffer of the largest member's size for the
+read-back, and a third, sector-widened, for each write and read. A failed
+allocation there read `write or read-back failed at 0xOFF (N bytes)`,
+though nothing had failed on the disk.
+
+**What is left on k46.** A k46 kernel is an ET_REL file with no
+`unix.sym` beside it, and the namelist code (`knl.c`) takes its own whole
+copy of it to read the symbols. On k46 a build's peak stays about 6.1 MB
+(k30: 2.7 MB) for that copy. `knl.c` links into the host tool `nlmake`
+too, which has no `ks_alloc`; reading the namelist from the kernel's own
+buffer is a later change.
+
+**The host test** is `tests/host/kmem.sh` (`KS_ALLOC_FAIL=N`, host builds
+only, fails each allocation of N bytes or more with EAGAIN).

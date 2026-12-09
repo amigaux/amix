@@ -7,9 +7,8 @@
 #   a slice     its length read off the disk's RDB (/usr/amiga/bin/rdb, as
 #               the stock script read it); the kernel's own boot area decides
 #               where the added area starts (swap -l counts 2 KiB pages,
-#               so on a 68040/68060 kernel, whose pages are 4 KiB, it lists
-#               half of each area: the step doubles it there, the kernel told
-#               by the CPU in its build id, uname's 680x0-<date>-<n>):
+#               so on a kernel with 4 KiB pages it lists half of each area:
+#               the step scales it by the page size, below):
 #                 no area listed on the slice    at block 0
 #                 one area, from block 0         at the next 16-block
 #                                                boundary past it
@@ -26,21 +25,34 @@
 # A slice is added only when it is on the root disk, as devnm names it at
 # this boot, or when its line has otherdisk in its mount options: a name a
 # card renumbering moved to no disk, or to another one, is left, said and
-# logged.
+# logged. One such name is the root's own swap: when the kernel's boot area
+# is on the root disk, on the slice number the line names, the line is taken
+# as that slice under its new name (its tail added there, never twice) and
+# said, with the name to write; vfstab is not written.
 #
-# When the kernel refuses an area for want of memory (ENOMEM: its array must
-# fit in kernel memory), the step steps down: to the largest size below the
-# refused one among the rest of swap_add and the kernel's own limit (68040/
-# 68060: maxmem/8 MiB; 68030 with the guard's eighth rule, told by its symbol
-# swg_keep: maxmem/32 MiB; maxmem read with adb), else to half the refused size
-# in whole MiB, not under 8 MiB; SWAP_TRIES (8) tries an area at most. Any
-# other failure ends it. A kernel without the ENOMEM guard waits forever on
-# an area that does not fit: on one (no guard marker) a slice gets 30 MiB
+# The page size: the kernel's own amix_pagesize (bytes), read with adb from
+# the booted namelist with the guard's marker (below); on a kernel without it
+# (the released ones), by the CPU in its build id, uname's 680x0-<date>-<n>:
+# 4 KiB on a 68040/68060, 2 KiB else. A kernel whose page size does not
+# follow from the CPU has the symbol.
+#
+# When the kernel refuses an area for want of memory (ENOMEM: its array, 16
+# bytes a page, must fit in kernel memory), the step steps down: to the
+# largest size below the refused one among the rest of swap_add and the
+# kernel's own limit (the array at most an eighth of the pageable memory:
+# maxmem/8 MiB with 4 KiB pages, maxmem/32 with 2 KiB; known on a 68040/68060
+# kernel, and on a 68030 one with the guard's eighth rule, told by its symbol
+# swg_keep; maxmem read with adb, in the kernel's pages), else to half the
+# refused size in whole MiB, not under 8 MiB; SWAP_TRIES (8) tries an area at
+# most. Any other failure ends it for that area, with one line that says so
+# (for an area past the boot area refused as one the kernel already has,
+# with the page size used). A kernel without the ENOMEM guard waits forever
+# on an area that does not fit: on one (no guard marker) a slice gets 30 MiB
 # in all, whatever swap_add says. An area added smaller than asked, or not
 # at all, is one line on the console and in rc.log, with the limit when it
 # is known.
 # "swap -l" and "swap -s" count 2 KiB pages: half the real figures on a
-# 68040/68060 kernel.
+# kernel with 4 KiB pages.
 # stop: as the stock script: the files go, then every area after the first.
 #
 # Each area added is said on the console and in /var/adm/rc.log. The package
@@ -61,6 +73,8 @@ SWAP_FILES=${SWAP_FILES:-"/SWAPFILE /usr/src/SWAPFILE"}
 # output: "SC_ADD failed", then "swap: Not enough space"; exit status 2,
 # which other failures share)
 SWAP_NOMEM=${SWAP_NOMEM:-"Not enough space"}
+# and when the area overlaps one the kernel already has (EEXIST)
+SWAP_EXIST=${SWAP_EXIST:-"File exists"}
 SWAP_TRIES=${SWAP_TRIES:-8}
 # the smallest half tried: 8 MiB
 SWAP_MIN=${SWAP_MIN:-16384}
@@ -69,7 +83,7 @@ SWAP_UNIX=${SWAP_UNIX:-/stand/unix}
 SWAP_KMEM=${SWAP_KMEM:-/dev/kmem}
 
 # add <path> <swaplo> <blocks> <what> [<how>]: 0 when added; on a failure, nomem
-# says whether the kernel ran out of memory for it
+# says whether the kernel ran out of memory for it, fail_m what swap said
 add() {
 	_e=$RC_RUN/swap.$$
 	nomem=no
@@ -84,6 +98,7 @@ add() {
 	# its lines joined by blanks; not tr into sed, which drops the whole
 	# unterminated line tr leaves
 	_m=`awk '{ printf "%s%s", s, $0; s = " " } END { print "" }' $_e`
+	fail_m=$_m
 	rm -f "${_e:?}"
 	echo "swap -a $1 $2 $3 failed: $_m" >&2
 	rc_log swap "swap -a $1 $2 $3 failed: $_m"
@@ -96,52 +111,68 @@ add() {
 # an area that does not fit (its guard's marker swg_magic reads 53574721,
 # "SWG!", from cuts 68030-261101-67 and 68060-261101-56 on; which also
 # proves the namelist is the running kernel's), k_eighth yes when a 68030
-# guard has the eighth rule (its swg_keep, cut 68030-261106-72 on). A build
-# number does not tell: trial and test builds have others.
+# guard has the eighth rule (its swg_keep, cut 68030-261106-72 on), k_ps the
+# page size in bytes from amix_pagesize (0 when it is not there, or not with
+# the marker). A build number does not tell: trial and test builds have
+# others.
 kread() {
 	[ -n "$k_read" ] && return
 	k_read=1
 	k_m=0
 	k_p=0
+	k_ps=0
 	k_guard=no
 	k_eighth=no
 	[ -x "$SWAP_ADB" ] && [ -r "$SWAP_UNIX" ] || return
-	_r=`(echo maxmem/D; echo physmem/D; echo swg_magic/X; echo swg_keep/D) |
+	_r=`(echo maxmem/D; echo physmem/D; echo swg_magic/X; echo swg_keep/D; echo amix_pagesize/D) |
 		"$SWAP_ADB" -k "$SWAP_UNIX" "$SWAP_KMEM" 2>/dev/null |
 		awk '$1 == "maxmem:" { m = $2 } $1 == "physmem:" { p = $2 }
 		$1 == "swg_magic:" && $2 ~ /^(0x)?0*53574721$/ { g = 1 }
 		$1 == "swg_keep:" { e = 1 }
-		END { print m + 0, p + 0, g + 0, g * e }'`
+		$1 == "amix_pagesize:" && $2 ~ /^(2048|4096|8192)$/ { s = $2 }
+		END { print m + 0, p + 0, g + 0, g * e, g * s }'`
 	set -- $_r
-	[ $# -eq 4 ] || return
+	[ $# -eq 5 ] || return
 	k_m=$1
 	k_p=$2
 	[ $3 -eq 1 ] && k_guard=yes
 	[ $4 -eq 1 ] && k_eighth=yes
+	k_ps=$5
+}
+
+# pages: the page size, k_ps bytes, and SWAP_PGX (swap -l's 2 KiB pages to
+# the kernel's); ps_how where it came from: the kernel's amix_pagesize, else
+# the CPU in the build id; k_46 yes on a 68040/68060 kernel
+pages() {
+	kread
+	k_46=no
+	"$UNAME" -a 2>/dev/null | grep ' 680[46]0-' > /dev/null && k_46=yes
+	ps_how=amix_pagesize
+	if [ $k_ps -eq 0 ]
+	then
+		ps_how=uname
+		k_ps=2048
+		[ $k_46 = yes ] && k_ps=4096
+	fi
+	SWAP_PGX=`expr $k_ps / 2048`
 }
 
 # limit: the kernel's own limit for one area, read at the first refusal:
 # lim_n blocks, lim_m MiB, mem_m MiB of pageable memory; empty when not
-# known. An area of M MiB is taken when M <= maxmem/8 on a 68040/68060
-# kernel (maxmem in 4 KiB pages), and M <= maxmem/32 on a 68030 kernel whose
-# guard has the eighth rule (maxmem in 2 KiB pages). A maxmem over physmem
-# is a namelist without symbols: no limit.
+# known. The area's array, 16 bytes a page, may take an eighth of the
+# pageable memory, maxmem pages: M MiB is taken when M <= maxmem * X * X / 32,
+# X the page size over 2 KiB (maxmem/8 with 4 KiB pages, maxmem/32 with
+# 2 KiB): the rule of a 68040/68060 kernel's guard, and of a 68030 one with
+# the eighth rule. A maxmem over physmem is a namelist without symbols: no
+# limit.
 limit() {
 	[ -n "$lim_read" ] && return
 	lim_read=1
 	kread
 	[ $k_m -gt 0 ] && [ $k_m -le $k_p ] || return
-	if [ $SWAP_PGX -eq 2 ]
-	then
-		lim_m=`expr $k_m / 8`
-		mem_m=`expr $k_m / 256`
-	elif [ $k_eighth = yes ]
-	then
-		lim_m=`expr $k_m / 32`
-		mem_m=`expr $k_m / 512`
-	else
-		return
-	fi
+	[ $k_46 = yes ] || [ $k_eighth = yes ] || return
+	lim_m=`expr $k_m \* $SWAP_PGX \* $SWAP_PGX / 32`
+	mem_m=`expr $k_m \* $SWAP_PGX / 512`
 	lim_n=`expr $lim_m \* 2048`
 }
 
@@ -159,6 +190,7 @@ fit() {
 	_got=0
 	_t=0
 	_short=no
+	_other=
 	while :
 	do
 		case "$_l" in
@@ -173,7 +205,11 @@ fit() {
 			_got=$_n
 			break
 		fi
-		[ $nomem = yes ] || break
+		if [ $nomem = no ]
+		then
+			_other=$fail_m
+			break
+		fi
 		_short=yes
 		[ $_t -lt $SWAP_TRIES ] || break
 		limit
@@ -196,6 +232,18 @@ fit() {
 		fi
 		_n=$_x
 	done
+	if [ -n "$_other" ]
+	then
+		# not for want of memory: said, and the area left
+		_s="$_p: `expr $_n / 2048` MiB at block $_o not added: $_other"
+		case "$_other" in
+		*"$SWAP_EXIST"*)
+			[ $_o -gt 0 ] && _s="$_s; it overlaps an area the kernel has (page size $k_ps, from $ps_how)"
+			;;
+		esac
+		echo "swap: $_s"
+		rc_log swap "$_s"
+	fi
 	[ $_short = yes ] || return 0
 	_s="$_p: `expr $_got / 2048` of `expr $_want / 2048` MiB added; the kernel refused more for want of memory"
 	[ -n "$lim_m" ] && _s="$_s (it takes at most $lim_m MiB per area with $mem_m MiB of pageable memory)"
@@ -212,8 +260,13 @@ file() {
 # rootslice <path> <options>: is the slice on the root disk, or its vfstab
 # line marked otherdisk (in the mount options)? Else said and logged. The
 # root disk is the running kernel's name for it (rootdisk, from devnm), so
-# a vfstab name a card renumbering left pointing at another disk is caught
+# a vfstab name a card renumbering left pointing at another disk is caught.
+# rs_path is the slice to use: the line's own, or, when the kernel's boot
+# area (swap -l's area from block 0) is on the root disk on the slice number
+# the line names, that slice: the root's swap under the name the cards give
+# it now
 rootslice() {
+	rs_path=$1
 	_k=`echo $1 | sed -n 's:^/dev/dsk/\(c[0-9a-f]*d[0-9]*\)s[0-9]*$:\1:p'`
 	[ -n "$_k" ] && [ "$_k" = "$rootdisk" ] && return 0
 	case ",$2," in
@@ -222,9 +275,21 @@ rootslice() {
 	if [ -z "$rootdisk" ]
 	then
 		_s="$1: not added: the root disk is not known ($DEVNM / named none)"
-	else
-		_s="$1: not added: not on the root disk, $rootdisk (were cards renumbered? a slice meant for swap on another disk has otherdisk in its vfstab options)"
+		echo "swap: $_s"
+		rc_log swap "$_s"
+		return 1
 	fi
+	_n=`echo $1 | sed -n 's:^/dev/dsk/c[0-9a-f]*d[0-9]*\(s[0-9]*\)$:\1:p'`
+	_b=`"$SWAP" -l 2>/dev/null | awk 'NR > 1 && $1 ~ /^\/dev\/dsk\// && $3 == 0 { print $1; exit }'`
+	if [ -n "$_n" ] && [ "$_b" = "/dev/dsk/$rootdisk$_n" ]
+	then
+		rs_path=$_b
+		_s="$_b: vfstab still names $1; this disk is now $rootdisk, the root disk, whose $_n the kernel swaps on; write the new name"
+		echo "swap: $_s"
+		rc_log swap "$_s"
+		return 0
+	fi
+	_s="$1: not added: not on the root disk, $rootdisk; if the cards were renumbered, write the slice's new name in /etc/vfstab (a slice meant for swap on another disk has otherdisk in its options)"
 	echo "swap: $_s"
 	rc_log swap "$_s"
 	return 1
@@ -298,14 +363,12 @@ start)
 	lim_n=
 	mem_m=
 	k_read=
-	# swap -l's blocks to the kernel's: 2 on a 4 KiB-page kernel
-	SWAP_PGX=1
-	"$UNAME" -a 2>/dev/null | grep ' 680[46]0-' > /dev/null && SWAP_PGX=2
+	# the page size; swap -l's blocks to the kernel's: 2 with 4 KiB pages
+	pages
 	# swap_add (default all); on a kernel with no guard, which would wait
 	# for ever on an area that does not fit, 30 whatever it says: such a
 	# kernel boots as a fallback, with the list set for another
 	SWAP_SIZES=`rc_conf swap add all`
-	kread
 	if [ $k_guard = no ]
 	then
 		SWAP_SIZES=30
@@ -319,13 +382,21 @@ start)
 	# of /'s device number, so the name follows the cards as they are now
 	rootdisk=`"$DEVNM" / 2>/dev/null | sed -n 's:^[^ ]*dsk/\(c[0-9a-f]*d[0-9]*\)s[0-9]* .*:\1:p'`
 	files=
+	sliced=
 	for l in `awk '$4 == "swap" && $1 !~ /^#/ { print $1 "|" $7 }' "$SWAP_VFSTAB" 2>/dev/null`
 	do
 		p=`expr "$l" : '\([^|]*\)|'`
 		o=`expr "$l" : '[^|]*|\(.*\)'`
 		case $p in
 		/dev/dsk/*)
-			rootslice $p "$o" && slice $p
+			rootslice $p "$o" || continue
+			# each slice once: a stale name taken as the root's swap
+			# and the new name on a line of its own are one slice
+			case " $sliced " in
+			*" $rs_path "*) continue ;;
+			esac
+			sliced="$sliced $rs_path"
+			slice $rs_path
 			;;
 		*)
 			if [ -f $p ]

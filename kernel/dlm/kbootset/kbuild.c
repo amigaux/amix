@@ -63,8 +63,16 @@ under(const char *root, const char *path)
 	static char buf[2][1024];
 	static int which;
 
+	size_t rl = strlen(root);
+
 	which ^= 1;
-	sprintf(buf[which], "%.500s%s%.500s", root, path[0] == '/' ? "" : "/", path);
+	/* one slash between them: the root "/" and "/stand" make "/stand",
+	 * not "//stand", in every path a message names */
+	if (rl > 500)
+		rl = 500;
+	if (rl && root[rl - 1] == '/' && path[0] == '/')
+		rl--;
+	sprintf(buf[which], "%.*s%s%.500s", (int)rl, root, path[0] == '/' ? "" : "/", path);
 	return buf[which];
 }
 
@@ -80,7 +88,7 @@ slurp(const char *path, ax_u32 *len)
 	fseek(f, 0, SEEK_END);
 	n = ftell(f);
 	fseek(f, 0, SEEK_SET);
-	if (n < 0 || (unsigned long)n > MAXFILE || (p = malloc(n ? n : 1)) == 0) {
+	if (n < 0 || (unsigned long)n > MAXFILE || (p = ks_alloc((unsigned long)n, path)) == 0) {
 		fclose(f);
 		return 0;
 	}
@@ -152,7 +160,10 @@ sidecar(struct ks *k, const char *root, int line, struct kb_kernel *kk)
 		sprintf(m, "no kernel package for line k%d is installed (/stand/k%d/kabi)", line, line);
 		return refuse(k, 1, m);
 	}
-	text = malloc(len + 1);
+	if ((text = ks_alloc(len + 1, "a record's text")) == 0) {
+		free(t);
+		return KS_EIO;
+	}
 	memcpy(text, t, len);
 	text[len] = 0;
 	free(t);
@@ -425,48 +436,12 @@ nroot_mods(void);
 /*
  * The kernel's symbol block (C3-2, the sidecar's ksym=): the names a
  * module may import from this kernel, with their tier.  Found by binding
- * a copy of the kernel as boot2 does (the loader's layout) and reading
- * the block at its image offset.  Only the names are read, so the bind
- * address does not matter.
+ * the kernel as boot2 does (the loader's layout) and reading the block at
+ * its image offset.  Only the names are read, so the bind address does not
+ * matter.
  */
 static ax_u8 *kblk;
 static ax_u32 kblklen;
-
-static int
-kblock_load(struct ks *k, const struct kb_kernel *kk, const ax_u8 *kernel, ax_u32 klen)
-{
-	struct ax_bootdata bd;
-	struct ax_relerr er;
-	ax_u8 *img;
-	ax_u32 a, o = 0, vaddr = 0x08000000UL;
-	int found = 0;
-
-	free(kblk);
-	kblk = 0;
-	if (!kk->has_ksym)
-		return KS_OK;		/* a static kernel: nothing to check against */
-	if ((img = malloc(klen)) == 0)
-		return refuse(k, 0, "out of memory for the kernel's symbol block");
-	memcpy(img, kernel, klen);
-	if (ax_rel(img, klen, vaddr, 1, &bd, &er) == AXR_OK) {
-		a = vaddr + kk->ksym_off;
-		/* as boot2's img(): a brel is one image, its data inside "text" */
-		if (bd.dsize && a >= bd.dvaddr && a - bd.dvaddr + kk->ksym_len <= bd.dsize)
-			o = bd.doffset + (a - bd.dvaddr), found = 1;
-		else if (!bd.dsize && a >= bd.tvaddr && a - bd.tvaddr + kk->ksym_len <= bd.tsize)
-			o = bd.toffset + (a - bd.tvaddr), found = 1;
-	}
-	if (found && kk->ksym_len >= 40 && o + kk->ksym_len <= klen &&
-	    AX_GET32(img + o) == 0x4b53594dUL && AX_GET32(img + o + 4) == 2 &&
-	    (kblk = malloc(kk->ksym_len)) != 0) {
-		memcpy(kblk, img + o, kk->ksym_len);
-		kblklen = kk->ksym_len;
-	}
-	free(img);
-	if (!kblk)
-		return refuse(k, 2, "the sidecar's ksym= names no KSYM version 2 block in the kernel");
-	return KS_OK;
-}
 
 /* the value of the global (or weak) symbol name in the ELF namelist nl,
  * or 0: a kernel may carry the name as file statics too (delay on the k30
@@ -496,51 +471,95 @@ nl_value(const ax_u8 *nl, ax_u32 len, const char *name)
 }
 
 /*
- * The kernel's own build id, the string kinfo and uname -m read (C3-3
- * section 3): buildid on k46 (ET_REL), kinfo_buildid on k30 through its
- * unix.sym, without the leading blanks a stamp may write (the port's
- * " 68060-…").  1 with it in out, 0 when the kernel has no such symbol.
+ * The two gates that read inside the kernel image: the symbol block above
+ * and the kernel's own build id, the string kinfo and uname -m read (C3-3
+ * section 3: buildid on k46 (ET_REL), kinfo_buildid on k30 through its
+ * unix.sym, without the leading blanks a stamp may write).  Both need the
+ * image's layout, which ax_rel gives by relocating, and neither reads a
+ * relocated word.  So the kernel is relocated in place, once, both are
+ * read, and its bytes are read again from its file into the same buffer
+ * and checked against their CRC-32: no second kernel-sized buffer at the
+ * gates, the peak of a build's memory.  own gets the build id ("" when
+ * the kernel has none to compare).
  */
 static int
-kernel_build(const char *root, const struct kb_kernel *kk, const ax_u8 *kern, ax_u32 klen,
-	     char *out, size_t cap)
+kernel_probe(struct ks *k, const char *root, const char *kpath, const struct kb_kernel *kk,
+	     ax_u8 *kernel, ax_u32 klen, char *own, size_t cap)
 {
 	struct kb_layout lay;
 	struct ax_bootdata bd;
 	struct ax_relerr er;
-	ax_u8 *sym = 0, *nl = 0, *img = 0;
-	ax_u32 slen = 0, nlen, v = 0, o = 0, bind = 0x08000000UL, i;
+	ax_u8 *sym = 0, *nl = 0;
+	ax_u32 slen = 0, nlen, v = 0, o, a, crc, i;
 	char path[40], why[120];
-	int ok = 0;
+	int rel, rc = KS_OK;
+	FILE *f;
 
-	if (kk->brel) {
-		if (strncmp(kk->sym, "unix.sym ", 9))
-			return 0;
-		sprintf(path, "/stand/%.3s/unix.sym", kk->line);
-		if ((sym = slurp(under(root, path), &slen)) == 0)
-			return 0;
+	free(kblk);
+	kblk = 0;
+	own[0] = 0;
+	if (kk->build[0] && (!kk->brel || !strncmp(kk->sym, "unix.sym ", 9))) {
+		if (kk->brel) {
+			sprintf(path, "/stand/%.3s/unix.sym", kk->line);
+			sym = slurp(under(root, path), &slen);
+		}
+		/* the namelist from the raw kernel (ET_REL) or unix.sym (brel) */
+		if ((!kk->brel || sym) &&
+		    kb_namelist(sym ? 0 : kernel, sym ? 0 : klen, sym, slen, 0x08000000UL, 0, &lay, &nl,
+				&nlen, why) == 0)
+			v = nl_value(nl, nlen, kk->brel ? "kinfo_buildid" : "buildid");
+		free(sym);
+		free(nl);
 	}
-	if (kb_namelist(sym ? 0 : kern, sym ? 0 : klen, sym, slen, bind, 0, &lay, &nl, &nlen, why) == 0 &&
-	    ((v = nl_value(nl, nlen, kk->brel ? "kinfo_buildid" : "buildid")) != 0) &&
-	    (img = malloc(klen)) != 0) {
-		memcpy(img, kern, klen);
-		if (ax_rel(img, klen, bind, 1, &bd, &er) == AXR_OK) {
-			if (bd.dsize && v >= bd.dvaddr && v - bd.dvaddr < bd.dsize)
-				o = bd.doffset + (v - bd.dvaddr), ok = 1;
-			else if (!bd.dsize && v >= bd.tvaddr && v - bd.tvaddr < bd.tsize)
-				o = bd.toffset + (v - bd.tvaddr), ok = 1;
+	if (!kk->has_ksym && !v)
+		return KS_OK;		/* a static kernel and no build id: nothing to read */
+	crc = ax_crc32(k->crctab, kernel, klen);
+	rel = ax_rel(kernel, klen, 0x08000000UL, 1, &bd, &er) == AXR_OK;
+	if (rel && kk->has_ksym) {
+		a = 0x08000000UL + kk->ksym_off;
+		o = 0;
+		/* as boot2's img(): a brel is one image, its data inside "text" */
+		if (bd.dsize && a >= bd.dvaddr && a - bd.dvaddr + kk->ksym_len <= bd.dsize)
+			o = bd.doffset + (a - bd.dvaddr) + 1;
+		else if (!bd.dsize && a >= bd.tvaddr && a - bd.tvaddr + kk->ksym_len <= bd.tsize)
+			o = bd.toffset + (a - bd.tvaddr) + 1;
+		if (o-- && kk->ksym_len >= 40 && o + kk->ksym_len <= klen &&
+		    AX_GET32(kernel + o) == 0x4b53594dUL && AX_GET32(kernel + o + 4) == 2) {
+			if ((kblk = ks_alloc(kk->ksym_len, "the kernel's symbol block")) == 0)
+				rc = KS_EIO;
+			else {
+				memcpy(kblk, kernel + o, kk->ksym_len);
+				kblklen = kk->ksym_len;
+			}
 		}
 	}
-	while (ok && o < klen && kern[o] == ' ')
-		o++;
-	for (i = 0; ok && i + 1 < cap && o + i < klen && kern[o + i]; i++)
-		out[i] = (char)kern[o + i];
-	if (ok)
-		out[i] = 0;
-	free(sym);
-	free(nl);
-	free(img);
-	return ok;
+	if (rel && v) {
+		o = 0;
+		if (bd.dsize && v >= bd.dvaddr && v - bd.dvaddr < bd.dsize)
+			o = bd.doffset + (v - bd.dvaddr) + 1;
+		else if (!bd.dsize && v >= bd.tvaddr && v - bd.tvaddr < bd.tsize)
+			o = bd.toffset + (v - bd.tvaddr) + 1;
+		if (o--) {
+			while (o < klen && kernel[o] == ' ')
+				o++;
+			for (i = 0; i + 1 < cap && o + i < klen && kernel[o + i]; i++)
+				own[i] = (char)kernel[o + i];
+			own[i] = 0;
+		}
+	}
+	/* the raw bytes again, as gate 1 hashed them */
+	if ((f = fopen(under(root, kpath), "rb")) == 0 || fread(kernel, 1, klen, f) != klen ||
+	    getc(f) != EOF || ax_crc32(k->crctab, kernel, klen) != crc) {
+		if (f)
+			fclose(f);
+		return refuse(k, 1, "the kernel changed while it was read: run kbootset again");
+	}
+	fclose(f);
+	if (rc != KS_OK)
+		return rc;
+	if (kk->has_ksym && !kblk)
+		return refuse(k, 2, "the sidecar's ksym= names no KSYM version 2 block in the kernel");
+	return KS_OK;
 }
 
 /* the block exports name to a module of this tier (0 ddi, 1 core) */
@@ -569,7 +588,7 @@ static int
 gates(struct ks *k, const char *root, const struct kb_facts *f, const char *rootfs,
       struct kb_kernel *kk, ax_u8 **kernel, ax_u32 *klen)
 {
-	char kpath[32], spath[32], sha[65], m[400];
+	char kpath[32], spath[32], sha[65], m[400], own[48];
 	struct kb_rec rk, rs;
 	ax_u8 *side;
 	ax_u32 slen, need, ver;
@@ -612,11 +631,9 @@ gates(struct ks *k, const char *root, const struct kb_facts *f, const char *root
 		rc = refuse(k, 2, "a module kernel's sidecar gives arena=, ident= and loader-min=2 "
 			    "together, a static kernel's none of them");
 	if (rc == KS_OK)
-		rc = kblock_load(k, kk, *kernel, *klen);
+		rc = kernel_probe(k, root, kpath, kk, *kernel, *klen, own, sizeof(own));
 	if (rc == KS_OK && kk->build[0]) {	/* the sidecar's build= is the kernel's own (C3-3 3) */
-		char own[48];
-
-		if (kernel_build(root, kk, *kernel, *klen, own, sizeof(own)) && strcmp(own, kk->build)) {
+		if (own[0] && strcmp(own, kk->build)) {
 			sprintf(m, "the sidecar's build=%.47s is not the kernel's own build id %.47s (C3-3 "
 				"section 3)", kk->build, own);
 			rc = refuse(k, 2, m);
@@ -1438,8 +1455,9 @@ kb_check(struct ks *k, const char *root, void (*say)(const char *line))
 			if (mb->has_at || !mb->path)
 				continue;
 			if ((data = slurp(under(root, mb->path), &len)) == 0) {
-				sprintf(line, "generation %lu module %s: %.300s missing", (unsigned long)g->id,
-					mb->name, mb->path);
+				sprintf(line, "generation %lu module %s: %.300s %s", (unsigned long)g->id,
+					mb->name, mb->path, ks_nomem.bytes ? "not read: not enough memory" :
+					"missing");
 				bad++;
 			} else {
 				hex(data, len, sha);
@@ -1479,7 +1497,8 @@ kb_check(struct ks *k, const char *root, void (*say)(const char *line))
 		if (g->id == k->ctl.default_gen && m.line && m.kernel.sha256) {
 			sprintf(kpath, "/stand/%.3s/unix", m.line);
 			if ((data = slurp(under(root, kpath), &len)) == 0) {
-				sprintf(line, "%s: not installed", kpath);
+				sprintf(line, "%s: %s", kpath,
+					ks_nomem.bytes ? "not read: not enough memory" : "not installed");
 				say(line);
 			} else {
 				hex(data, len, sha);
@@ -2038,7 +2057,10 @@ kb_commit(struct ks *k, const char *root, ax_u32 *idp, int again)
 		sprintf(p, "nothing built for generation %lu: run kbootset build", (unsigned long)id);
 		return refuse(k, 0, p);
 	}
-	text = malloc(len + 1);
+	if ((text = ks_alloc(len + 1, "a record's text")) == 0) {
+		free(t);
+		return KS_EIO;
+	}
 	memcpy(text, t, len);
 	text[len] = 0;
 	free(t);
@@ -2058,7 +2080,10 @@ kb_commit(struct ks *k, const char *root, ax_u32 *idp, int again)
 		free(kernel);
 		return refuse(k, 0, "the build record is missing");
 	}
-	text = malloc(len + 1);
+	if ((text = ks_alloc(len + 1, "a record's text")) == 0) {
+		free(t);
+		return KS_EIO;
+	}
 	memcpy(text, t, len);
 	text[len] = 0;
 	free(t);

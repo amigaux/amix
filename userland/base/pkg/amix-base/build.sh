@@ -47,6 +47,15 @@ stage() {
 	chmod 0755 "$DEST/usr/sbin/shutdown"
 	mkdir -p "$DEST/sbin"
 	ln "$DEST/usr/sbin/shutdown" "$DEST/sbin/shutdown"
+	# the mount step in the stock MOUNTFSYS's place and shape (S01MOUNTFSYS
+	# the file, init.d/MOUNTFSYS and rc1.d/S01MOUNTFSYS linked to it), and
+	# the directory of its record
+	put 0744 rc/mountfsys /etc/rc2.d/S01MOUNTFSYS
+	for l in init.d/MOUNTFSYS rc1.d/S01MOUNTFSYS; do
+		mkdir -p "$DEST/etc/`dirname $l`"
+		ln "$DEST/etc/rc2.d/S01MOUNTFSYS" "$DEST/etc/$l"
+	done
+	mkdir -p "$DEST/etc/amix"
 	# the swap step in the stock swap script's place and shape (S90swap the
 	# file, init.d/swap and K05swap linked to it)
 	put 0444 rc/swap /etc/rc2.d/S90swap
@@ -110,6 +119,7 @@ stage() {
 	put 0644 rc/rc.subr.1m /opt/amix/man/1m/rc.subr
 	put 0644 rc/devnodes.1m /opt/amix/man/1m/devnodes
 	put 0644 rc/bootswap.1m /opt/amix/man/1m/bootswap
+	put 0644 rc/mountfsys.1m /opt/amix/man/1m/mountfsys
 	put 0644 net/dlpi-mac/dlpi-mac.1m /opt/amix/man/1m/dlpi-mac
 	put 0644 net/ifup.1m /opt/amix/man/1m/ifup
 	put 0644 net/ifdown.1m /opt/amix/man/1m/ifdown

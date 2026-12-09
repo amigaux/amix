@@ -1,4 +1,4 @@
-.TH BOOTSWAP 1M "6 December 2026" "amix-base"
+.TH BOOTSWAP 1M "9 December 2026" "amix-base"
 .SH NAME
 bootswap \- add the swap areas at boot
 .SH SYNOPSIS
@@ -32,14 +32,9 @@ lists no area on it, the step adds from block 0; when it lists one area
 from block 0, the step adds from the next 16-block boundary past it; any
 other layout is left alone.
 .B "swap \-l"
-counts its blocks in 2 KiB pages, so on a 68040 or 68060 kernel, whose
-pages are 4 KiB, it lists half of each area; there the step doubles the
-length it reads.
-It tells such a kernel by the CPU that heads the build id
-.B "uname \-a"
-shows
-.RB ( 68040\- ...,
-.BR 68060\- ...).
+counts its blocks in 2 KiB pages, so on a kernel whose pages are 4 KiB it
+lists half of each area; there the step doubles the length it reads.
+See PAGE SIZE, below, for how the step knows the kernel's pages.
 How far the added area reaches is set by
 .BR swap_add ,
 below: by default, to the end of the slice.
@@ -68,16 +63,34 @@ say so:
 .PP
 .nf
 .ft CW
-swap: /dev/dsk/c6d0s2: not added: not on the root disk, c8d0 (were cards
-renumbered? a slice meant for swap on another disk has otherdisk in its
-vfstab options)
+swap: /dev/dsk/c6d0s3: not added: not on the root disk, c8d0; if the cards
+were renumbered, write the slice's new name in /etc/vfstab (a slice meant
+for swap on another disk has otherdisk in its options)
 .ft R
 .fi
 .PP
+One such line is the root's own swap under its old name: when the kernel
+already swaps on the root disk (its boot area, the area
+.B "swap \-l"
+lists from block 0), on the slice number the line names, the step takes the
+line as that slice under its new name, adds its tail there as above, and
+says the name to write:
+.PP
+.nf
+.ft CW
+swap: /dev/dsk/c8d0s2: vfstab still names /dev/dsk/c6d0s2; this disk is now
+c8d0, the root disk, whose s2 the kernel swaps on; write the new name
+.ft R
+.fi
+.PP
+Nothing else is added under a name that moved, and
+.B /etc/vfstab
+is never written.
 Correct the name in
 .B /etc/vfstab
 .RB ( "kbootset cards"
-lists the cards as this boot numbers them).
+lists the cards as this boot numbers them);
+a line with the new name and the old one together add the slice once.
 A line marked
 .B otherdisk
 is used as it stands: check it after changing controllers.
@@ -103,10 +116,25 @@ pageable memory)
 .ft R
 .fi
 .PP
+An area the kernel refuses for any other reason is not tried again, and is
+one more line too, with what
+.B swap
+said; when the kernel refuses an area past its own as one it already has
+.RB ( EEXIST ),
+the line also names the page size the step used and where it came from:
+.PP
+.nf
+.ft CW
+swap: /dev/dsk/c6d0s2: 40 MiB at block 20480 not added: /usr/sbin/swap:
+File exists; it overlaps an area the kernel has (page size 2048, from
+uname)
+.ft R
+.fi
+.PP
 .B "swap \-l"
 shows the areas and
 .B "swap \-s"
-the totals; both count 2 KiB pages, so on a 68040 or 68060 kernel both
+the totals; both count 2 KiB pages, so on a kernel with 4 KiB pages both
 show half the real figures.
 .SH SETTINGS
 In
@@ -136,7 +164,27 @@ the refused one among the rest of the list and the kernel's own limit
 not under 8 MiB.
 Each size is tried at most once, a size that ends where another does is the
 same size, and an area gets 8 tries at most.
-Any other failure ends the step for that area.
+Any other failure ends the step for that area, and is said (above).
+.SH PAGE SIZE
+The step takes the kernel's page size from the kernel's own symbol
+.BR amix_pagesize ,
+its page size in bytes, read with
+.B adb
+together with the guard's marker (below)
+.RB ( "echo amix_pagesize/D | adb \-k /stand/unix /dev/kmem" ).
+A kernel without the symbol, which the released kernels are, has its page
+size told by the CPU that heads the build id
+.B "uname \-a"
+shows: 4 KiB on a 68040 or 68060
+.RB ( 68040\- ...,
+.BR 68060\- ...),
+2 KiB on a 68030.
+A kernel whose page size does not follow from the CPU has the symbol.
+The symbol is believed only with the marker, which shows the namelist is
+the booted kernel's, and only when it reads 2048, 4096 or 8192.
+.PP
+The page size sets where the area past the kernel's own starts (above), and
+the limit and the pageable memory figure below.
 .SH THE KERNEL'S LIMIT
 For every area
 .B "swap \-a"
@@ -161,17 +209,24 @@ from the booted kernel's namelist
 prints 53574721), and reads the figures below the same way at the first
 refusal.
 The kernel's own area, added at boot, is exempt.
-.TP
-.I "68040/68060 kernel"
+.PP
+Where the kernel's limit is known, the array may take at most an eighth of
+the pageable memory,
+.I maxmem
+pages of the kernel's size
+.RB ( "echo maxmem/D | adb \-k /stand/unix /dev/kmem" ):
 an area of
 .I M
 MiB is taken only when
 .I M
 is at most
-.IR maxmem /8,
-.I maxmem
-being the pageable memory in 4 KiB pages
-.RB ( "echo maxmem/D | adb \-k /stand/unix /dev/kmem" ):
+.IR maxmem /8
+with 4 KiB pages, and
+.IR maxmem /32
+with 2 KiB pages.
+.TP
+.I "68040/68060 kernel"
+the limit is known:
 about 445 MiB on a 16 MB machine, 948 on 32 MB, 1955 on 64 MB and 3968 on
 128 MB.
 The array and 1 MiB more must also fit in the kernel's arena, which can
@@ -180,15 +235,10 @@ refuse less: on a 128 MB machine with two areas already in, about 630 MiB.
 .I "68030 kernel"
 the array must fit in one free run of the kernel's map space and leave a
 free run of 1 MiB there.
-From 68030-261106-72 on, an area of
-.I M
-MiB is also taken only when
-.I M
-is at most
-.IR maxmem /32,
-.I maxmem
-being in 2 KiB pages here: about 222 MiB on a 16 MB machine, 469 on 32 MB
-and 964 on 64 MB.
+From 68030-261106-72 on (its symbol
+.BR swg_keep ),
+the limit is known too: with 2 KiB pages about 222 MiB on a 16 MB machine,
+469 on 32 MB and 964 on 64 MB; with 4 KiB pages about twice that.
 The map space refuses first on a larger machine.
 Measured on 68030-261106-72, one area at a time: 192 MiB taken on a 16 MB
 machine (256 refused), 384 MiB on a 64 MB one (512 refused), and on a
@@ -299,6 +349,7 @@ swap files, added when they exist.
 .B /var/adm/rc.log
 what was added and refused.
 .SH SEE ALSO
+.BR mountfsys (1M),
 .BR rc.conf (4),
 .BR rc.subr (1M),
 .BR swap (1M)

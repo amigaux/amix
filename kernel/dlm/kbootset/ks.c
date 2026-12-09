@@ -5,6 +5,7 @@
  *
  * Copyright (c) 2026 Jussi Alanärä.  MIT licence, see LICENSE.
  */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,21 +24,54 @@ fail(struct ks *k, int rc, int gate, const char *msg)
 	return rc;
 }
 
-/* write len bytes at off and read them back; KS_OK or KS_EIO */
+struct ks_nomem ks_nomem;
+
+void *
+ks_alloc(unsigned long n, const char *what)
+{
+	void *p = malloc(n ? n : 1);
+#ifndef KS_SYNC
+	/* host tests (kmem.sh): KS_ALLOC_FAIL=N fails each allocation of N
+	 * bytes or more as the box's brk does when swap is short */
+	const char *lim = getenv("KS_ALLOC_FAIL");
+
+	if (p && lim && n >= strtoul(lim, 0, 10)) {
+		free(p);
+		p = 0;
+		errno = EAGAIN;
+	}
+#endif
+
+	if (!p && !ks_nomem.bytes) {
+		ks_nomem.bytes = n ? n : 1;
+		ks_nomem.err = errno;
+		sprintf(ks_nomem.what, "%.100s", what);
+	}
+	return p;
+}
+
+/* write len bytes at off and read them back, compared 64 KiB at a time:
+ * no buffer of the member's size beside the member (a commit's memory);
+ * KS_OK or KS_EIO */
+static ax_u8 backbuf[65536];
+
 static int
 put(struct ks *k, ax_u32 off, const ax_u8 *buf, ax_u32 len)
 {
-	ax_u8 *back = malloc(len ? len : 1);
-	int rc = KS_EIO;
+	ax_u32 at, n;
 
-	if (back && k->dev.write(k->dev.ctx, off, buf, len) == 0 &&
-	    k->dev.read(k->dev.ctx, off, back, len) == 0 && memcmp(back, buf, len) == 0)
-		rc = KS_OK;
-	free(back);
-	if (rc != KS_OK)
-		sprintf(k->msg, "write or read-back failed at 0x%lx (%lu bytes)",
-			(unsigned long)off, (unsigned long)len);
-	return rc;
+	if (k->dev.write(k->dev.ctx, off, buf, len) != 0)
+		goto bad;
+	for (at = 0; at < len; at += n) {
+		n = len - at < sizeof(backbuf) ? len - at : (ax_u32)sizeof(backbuf);
+		if (k->dev.read(k->dev.ctx, off + at, backbuf, n) != 0 || memcmp(backbuf, buf + at, n))
+			goto bad;
+	}
+	return KS_OK;
+bad:
+	sprintf(k->msg, "write or read-back failed at 0x%lx (%lu bytes)",
+		(unsigned long)off, (unsigned long)len);
+	return KS_EIO;
 }
 
 static int
@@ -68,7 +102,8 @@ manifest(struct ks *k, const struct ax_gen *g, struct ax_manifest *m)
 	char *buf;
 	int errline;
 
-	if (g->man_len == 0 || g->man_len > MAXMAN || (buf = malloc(g->man_len + 1)) == 0)
+	if (g->man_len == 0 || g->man_len > MAXMAN ||
+	    (buf = ks_alloc(g->man_len + 1, "a generation's manifest")) == 0)
 		return 0;
 	if (get(k, g->man_off, (ax_u8 *)buf, g->man_len) != KS_OK ||
 	    ax_crc32(k->crctab, (ax_u8 *)buf, g->man_len) != g->man_crc ||
@@ -96,7 +131,8 @@ ks_manifest_text(struct ks *k, ax_u32 id)
 	const struct ax_gen *g = ks_find(k, id);
 	char *buf;
 
-	if (!g || g->man_len == 0 || g->man_len > MAXMAN || (buf = malloc(g->man_len + 1)) == 0)
+	if (!g || g->man_len == 0 || g->man_len > MAXMAN ||
+	    (buf = ks_alloc(g->man_len + 1, "a generation's manifest")) == 0)
 		return 0;
 	if (get(k, g->man_off, (ax_u8 *)buf, g->man_len) != KS_OK ||
 	    ax_crc32(k->crctab, (ax_u8 *)buf, g->man_len) != g->man_crc) {
@@ -300,9 +336,9 @@ member(struct ks *k, const struct ax_member *mb, ax_u32 *len, int withsha)
 	char hx[65];
 	int i;
 
-	if (!mb->has_at || (z = malloc(mb->stored ? mb->stored : 1)) == 0)
+	if (!mb->has_at || (z = ks_alloc(mb->stored, mb->name)) == 0)
 		return 0;
-	if ((p = mb->z == AXZ_DEFLATE ? malloc(mb->size ? mb->size : 1) : z) == 0 ||
+	if ((p = mb->z == AXZ_DEFLATE ? ks_alloc(mb->size, mb->name) : z) == 0 ||
 	    get(k, mb->at, z, mb->stored) != KS_OK ||
 	    (mb->z == AXZ_DEFLATE &&
 	     (ax_inflate(&st, p, mb->size, &got, z, mb->stored) != AXI_OK || got != mb->size)) ||
@@ -343,7 +379,7 @@ ks_member_head(struct ks *k, const struct ax_member *mb, ax_u32 n)
 {
 	ax_u8 *p;
 
-	if (!mb->has_at || mb->z == AXZ_DEFLATE || mb->size < n || (p = malloc(n ? n : 1)) == 0)
+	if (!mb->has_at || mb->z == AXZ_DEFLATE || mb->size < n || (p = ks_alloc(n, mb->name)) == 0)
 		return 0;
 	if (get(k, mb->at, p, n) != KS_OK) {
 		free(p);
@@ -364,8 +400,8 @@ check_member(struct ks *k, ax_u32 gen, const char *what, const struct ax_member 
 
 	if (!mb->has_at)
 		return 0;		/* boot/demand class: on the root filesystem */
-	if ((z = malloc(mb->stored ? mb->stored : 1)) == 0 ||
-	    (p = mb->z == AXZ_DEFLATE ? malloc(mb->size ? mb->size : 1) : z) == 0) {
+	if ((z = ks_alloc(mb->stored, mb->name)) == 0 ||
+	    (p = mb->z == AXZ_DEFLATE ? ks_alloc(mb->size, mb->name) : z) == 0) {
 		sprintf(line, "generation %lu %s %s: out of memory", (unsigned long)gen, what, mb->name);
 		goto out;
 	}
@@ -754,7 +790,7 @@ boot2_whole(struct ks *k, int i, int *rc)
 	*rc = KS_OK;
 	if (len == 0 || len > AX_BOOT2_MAX)
 		return 0;
-	if ((b = malloc(len)) == 0) {
+	if ((b = ks_alloc(len, "the installed loader")) == 0) {
 		*rc = fail(k, KS_ESTORE, 0, "no memory to read the installed loader");
 		return 0;
 	}
@@ -1127,7 +1163,7 @@ ks_loader_install(struct ks *k, const ax_u8 *boot2, ax_u32 len, ax_u32 version,
 	if (prc == KS_EIO && !((k->hdr.flags & AXF_LDRTRIAL) && swhole))
 		return prc;
 	if (pwhole && !swhole) {
-		if ((cur = malloc(clen)) == 0)
+		if ((cur = ks_alloc(clen, "the installed loader")) == 0)
 			return fail(k, KS_ESTORE, 0, "no memory to read the installed loader");
 		if ((rc = get(k, k->hdr.boot2[0].off, cur, clen)) != KS_OK) {
 			free(cur);
