@@ -1,3 +1,12 @@
+## 2026-12-09 — apkg 0.3.29: the loader plan and the pending note survive a power cut (1df7215a)
+
+The loader plan `apkg recover` reads after an interrupted loader boot, and the kernel-space pending note, are on the disk before they are renamed into place, like apkg's other files (fsync, rename, directory fsync). APKG-0.3.29.pkg md5 c7cee8c4; APKGENG 1.12.12 unchanged. Rows E2513d/e (k30, k46) and an engine-step cut, E2513f.
+
+## 2026-12-09 — apkg 0.3.28 and APKGENG 1.12.12 on next: the release line's power-cut fixes (merge of master 5552e39f)
+
+- APKGENG 1.12.12 from the release line, the same bytes (md5 bdfd6afb): what the engine writes is on the disk before it is committed. Next's heirloom tree now equals master's.
+- apkg 0.3.28 is 0.3.27 plus the release line's 0.3.18.1 and 0.3.18.2. apkg's own writes (the journal, records with their deps line, downloads, the catalog, conffiles) and their directories are synced. A pkgadd that crashes while laying APKGENG hands it to the stock pkgadd. The package database is copied around the engine step and restored after a cut. APKG-0.3.28.pkg md5 d046d46f.
+
 ## 2026-12-09 — APKGENG 1.12.12 and apkg 0.3.18.2: installs survive a power cut (pkgtools-rel 8de94fd4)
 
 - APKGENG 1.12.12: what the engine writes is on the disk before it is committed (laid files, the contents file, /var/sadm/pkg copies, class-action-script files): fsync, and for files over 96 KB the last block rewritten synchronously, because on 1.1 fsync leaves the indirect block unwritten; every directory it makes or adds to is fsynced, and a run that made symlinks ends with sync() and a 2 s wait; sync() after removing its work directory.
