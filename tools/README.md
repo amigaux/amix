@@ -16,6 +16,17 @@ says what the program needs on the box and how to get it there. `test-amix-cc`
 tests it with a stub in place of docker. With `AMIX_CC_LIVE=1`, it also
 compiles with the real image.
 
+## check-distfiles
+
+`check-distfiles` checks that every source pin has its copy on
+`amigaux/amix-distfiles`, the fallback a build takes when the original site is
+down. It walks the recipes' `package.sh`, a recipe's own `amix_fetch` calls and
+every `*.distfile`, and downloads each copy to compare it with the pin. A
+missing copy, or one with other bytes, fails; an original site that does not
+answer is a warning. `--since REV` checks only the pins changed since `REV`.
+`test-check-distfiles` tests it with a stub in place of curl. CI runs it weekly
+and on every change to a pin ([docs/ci.md](../docs/ci.md#the-distfiles-workflow)).
+
 ## privacy-check
 
 `privacy-check` is the gate before anything reaches the public repository: it

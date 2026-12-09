@@ -121,6 +121,11 @@ of record, `+` in this build).
 Test media (`MEDIA_TEST`, whose `out/media/MEDIA.txt` starts `# TEST MEDIA`)
 are never locked: `make lock` refuses them, with or without `LOCK`.
 
+A package file that a `release/amix-*-published.lock` names with other bytes
+is never locked: a published version never changes, so a rebuild that differs
+(another compiler, say) needs a new version first. `make lock` names each such
+file with both digests.
+
 ## A package update: 2026-11-29
 
 Packages added to the 1.1 repository, with no release number and no tag. The

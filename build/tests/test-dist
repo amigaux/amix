@@ -170,6 +170,8 @@ try:
     check("tools: no toolchain/image.ref: container-build, then extract-g14 --check on that image, "
           "then container-media, and it says it built them",
           rc == 0 and got == built and "building the images from source (no toolchain/image.ref)" in out, got + out)
+    check("tools: built from source, it also ends saying the images are ready",
+          "make tools: done; the build images are ready" in out, out)
     rc, out, got = tools(G14_RC="1")
     check("tools: a gcc14 digest the check refuses stops it before the media image",
           rc != 0 and "extract-g14.sh --check" in got and "container-media" not in got, got + out)
@@ -179,6 +181,11 @@ try:
     check("tools: with toolchain/image.ref, the published images are pulled and nothing is built",
           rc == 0 and got == "image-pull %s amix-toolchain:t amix-toolchain:media\n" % os.path.realpath(refs)
           and "are the published images" in out, got + out)
+    check("tools: it ends saying the images are ready, and names the commands that use them",
+          out.rstrip().endswith("tools/amix-cc hello.c -o hello            a C program of your own")
+          and "make tools: done; the build images are ready" in out
+          and "make dist SYSTEM=%s RELEASE_PUBLIC=1" % sysdir in out
+          and "make recipes/<name> SYSTEM=%s" % sysdir in out, out)
     rc, out, got = tools(PULL_RC="1")
     check("tools: a pull that fails builds them from source, and says so",
           rc == 0 and got.startswith("image-pull ") and got.endswith(built)

@@ -98,7 +98,8 @@ cp "$cc" "$t/amix-cc"
 [ "$("$t/amix-cc" --image)" = "$ref" ] && ok "alone, it runs the built-in digest" || bad "alone: $("$t/amix-cc" --image)"
 
 # another image in image.ref (a re-pin, or a merge from the other line): the
-# test names --fix, and --fix makes it pass; in a copy of the files involved
+# test names --fix, and --fix makes it pass; in a copy of the files involved,
+# never live (its image is made up)
 if [ -z "${AMIX_CC_NESTED:-}" ]; then
 	n=$t/nested
 	mkdir -p "$n/tools" "$n/toolchain" "$n/docs" "$n/build/pkg/common"
@@ -107,11 +108,11 @@ if [ -z "${AMIX_CC_NESTED:-}" ]; then
 	cp "$top/build/pkg/common/gcc14-env.sh" "$n/build/pkg/common/"
 	other=example.org/amix-toolchain@sha256:$(printf '%064d' 1)
 	sed "s|^dist .*|dist $other|" "$top/toolchain/image.ref" > "$n/toolchain/image.ref"
-	AMIX_CC_NESTED=1 sh "$n/tools/test-amix-cc" > "$t/nested.out" 2>&1
+	AMIX_CC_NESTED=1 AMIX_CC_LIVE= sh "$n/tools/test-amix-cc" > "$t/nested.out" 2>&1
 	rc=$?
 	[ $rc = 1 ] && [ "$(grep -c 'tools/test-amix-cc --fix' "$t/nested.out")" = 2 ] &&
 		ok "another image in image.ref: the test fails, naming --fix" || bad "another image: rc $rc"
-	sh "$n/tools/test-amix-cc" --fix > /dev/null 2>&1 && AMIX_CC_NESTED=1 sh "$n/tools/test-amix-cc" > "$t/nested.out" 2>&1 &&
+	sh "$n/tools/test-amix-cc" --fix > /dev/null 2>&1 && AMIX_CC_NESTED=1 AMIX_CC_LIVE= sh "$n/tools/test-amix-cc" > "$t/nested.out" 2>&1 &&
 		[ "$("$n/tools/amix-cc" --image)" = "$other" ] && grep -q "^  $other \\\\$" "$n/docs/BUILDING.md" &&
 		ok "--fix writes it into amix-cc and docs/BUILDING.md, and the test passes" || { bad "--fix"; cat "$t/nested.out"; }
 fi

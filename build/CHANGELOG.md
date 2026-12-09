@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — published package files keep their bytes; check-distfiles; make tools says what comes next (10f23d39, 1d9a87cd, aa36661d, 8663bd8a)
+
+make lock refuses a package file that a published lock names when its bytes differ: a rebuild that differs takes a new version. tools/check-distfiles checks every source pin's copy on amix-distfiles, weekly (the distfiles workflow) and in CI for changed pins; six copies that were missing are uploaded. make tools ends by saying the build images are ready and names the commands that use them. test-amix-cc's nested --fix test no longer runs live.
+
 ## 2026-12-09 — make dist stops at once; the dist proof keeps its files (790b1145, 5466512c, f14fe6ed, 44da4467)
 
 make dist stops before its first step, naming the command, when it has neither the content check's two lists nor RELEASE_PUBLIC=1, or no amix-system checkout; it used to build for an hour and then gap at release and media. The dist proof copies its logs, locks and catalogs into kept/ and the artifact uploads only that and the step logs by name (the globs had hit root-only directories in the media staging tree). The push trigger no longer includes docs/BUILDING.md and includes the release content check's files in tools/. test-amix-cc --fix writes image.ref's digest into amix-cc and docs/BUILDING.md. docs/ci.md says the runner's image is its own build.

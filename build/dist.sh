@@ -192,6 +192,15 @@ dist_loop() {
 	echo "make dist: done; out/"
 }
 
+# what make tools says last, when the images are there: the commands that use them
+tools_next() {
+	_tn=${SYSTEM:-../amix-system}
+	echo "make tools: done; the build images are ready. Next, from the top of this checkout:"
+	echo "  make dist SYSTEM=$_tn RELEASE_PUBLIC=1    the whole release (docs/BUILDING.md)"
+	echo "  make recipes/<name> SYSTEM=$_tn           one package, e.g. make recipes/grep"
+	echo "  tools/amix-cc hello.c -o hello            a C program of your own"
+}
+
 # --- outside the container: preconditions, then run there --------------------
 if [ "${1:-}" = tools ]; then
 	img=${AMIX_IMAGE:-amix-toolchain:dist} mimg=${AMIX_MEDIA_IMAGE:-amix-toolchain:media}
@@ -204,6 +213,7 @@ if [ "${1:-}" = tools ]; then
 		echo "make tools: building the images from source (no toolchain/image.ref)"
 	elif "$top/toolchain/image-pull" "$refs" "$img" "$mimg"; then
 		echo "make tools: $img and $mimg are the published images (toolchain/image.ref)"
+		tools_next
 		exit 0
 	else
 		echo "make tools: [WARN] the published images were not taken (above); building them from source" >&2
@@ -223,6 +233,7 @@ if [ "${1:-}" = tools ]; then
 		}
 	fi
 	echo "make tools: $img and $mimg built from source"
+	tools_next
 	exit 0
 fi
 # make dist without the content check's two lists and without RELEASE_PUBLIC=1

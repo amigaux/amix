@@ -1,5 +1,6 @@
 # CI for amix: the privacy check over what a push or pull request adds, the
-# privacy check's self-test, the host tests that need no Amiga and no cross
+# source copies of the pins it changes (tools/check-distfiles), the privacy
+# check's self-test, the host tests that need no Amiga and no cross
 # compiler, and the dlm kit and modules built in the build container with
 # the pinned toolchains. Not required for merges. See docs/ci.md.
 name: ci
@@ -35,6 +36,24 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: tools/ci-privacy-check
 
+  distfiles:
+    name: source copies of changed pins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: the copies of the source pins this push or pull request changes
+        env:
+          EVENT: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then base=$PR_BASE; else base=$PUSH_BEFORE; fi
+          tools/check-distfiles --since "$base"
+
   tests:
     name: host tests
     runs-on: ubuntu-24.04
@@ -54,6 +73,8 @@ jobs:
         run: tools/test-release-check
       - name: amix-cc self-test
         run: tools/test-amix-cc
+      - name: check-distfiles self-test
+        run: tools/test-check-distfiles
       - name: kernel/dlm host tests
         run: make -C kernel/dlm test
       - name: kernel/modules monsw host test

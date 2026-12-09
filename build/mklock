@@ -15,6 +15,9 @@ that differs from the lock of record is refused. A build with no output, or a
 step's output directory that holds nothing, is refused either way: a lock of
 it would pass with nothing looked at. So is a build of test media (an
 OUT/media/MEDIA.txt whose first line starts "# TEST MEDIA").
+So is a package file a
+release/amix-*-published.lock names with other bytes: a published version
+never changes, a rebuild that differs takes a new version.
 
 Exit status: 0 written or equal, 1 refused, 2 usage.
 """
@@ -118,6 +121,36 @@ def check_carried(top, out, rel):
             sys.stderr.write("[FAIL] mklock: %s\n" % p)
         raise LockError("release/carried-%s: %d problems, each named above"
                         % (rel, len(problems)))
+
+
+def check_published(top, built):
+    """Every package file BUILT ([(space, file, sha256)]) that a
+    release/amix-*-published.lock names has the bytes it was published with."""
+    rels = os.path.join(top, "release")
+    table = {}
+    if os.path.isdir(rels):
+        for f in sorted(os.listdir(rels)):
+            if not re.match(r"^amix-.*-published\.lock$", f):
+                continue
+            with open(os.path.join(rels, f), errors="replace") as fp:
+                for line in fp:
+                    w = line.split()
+                    if len(w) >= 5 and w[0] == "pkg" and w[1].startswith("release/"):
+                        table.setdefault(w[2], {}).setdefault(w[4], f)
+    # every problem, so that one run names them all
+    problems = []
+    for space, name, digest in sorted(set(built)):
+        shas = table.get(name)
+        if shas and digest not in shas:
+            pub, at = sorted(shas.items(), key=lambda x: x[1])[0]
+            problems.append("%s: published as %s (release/%s), %s has %s: a published version "
+                            "never changes, give it a new version" % (name, pub[:12], at, space, digest[:12]))
+    if len(problems) == 1:
+        raise LockError(problems[0])
+    if problems:
+        for p in problems:
+            sys.stderr.write("[FAIL] mklock: %s\n" % p)
+        raise LockError("published versions: %d problems, each named above" % len(problems))
 
 
 def lock(top, out):
@@ -227,12 +260,14 @@ def lock(top, out):
     built = len(sections[-1]) if os.path.isdir(mods) else 0
     if os.path.isdir(kernels) or os.path.isfile(digests):
         built += 1
+    pkgfiles = []
     for space, d, pkgs in spaces:
         lines = []
         if os.path.isdir(pkgs):
-            lines += ["pkg %s %s %d %s" % (space, rel, os.path.getsize(os.path.join(pkgs, rel)),
-                                           sha256(os.path.join(pkgs, rel)))
-                      for rel in files(pkgs) if rel.endswith(".pkg")]
+            got = [(rel, sha256(os.path.join(pkgs, rel))) for rel in files(pkgs) if rel.endswith(".pkg")]
+            pkgfiles += [(space, rel, digest) for rel, digest in got]
+            lines += ["pkg %s %s %d %s" % (space, rel, os.path.getsize(os.path.join(pkgs, rel)), digest)
+                      for rel, digest in got]
         beside = os.path.join(d, "beside")
         if os.path.isdir(beside):
             lines += ["beside %s %s %d %s" % (space, rel, os.path.getsize(os.path.join(beside, rel)),
@@ -254,6 +289,7 @@ def lock(top, out):
             raise LockError("%s holds no package and no catalog" % d)
         built += len(lines)
         sections.append(sorted(lines))
+    check_published(top, pkgfiles)
     media = os.path.join(out, "media")
     # test media (media/build.sh's MEDIA_TEST) are never a release's
     try:

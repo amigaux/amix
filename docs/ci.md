@@ -9,8 +9,11 @@ finding to fix, not a gate.
 | Job | Step | Command |
 |-----|------|---------|
 | privacy | the privacy check over the new commits | `tools/ci-privacy-check` (`tools/privacy-check --range BASE..HEAD`) |
+| distfiles | the copies on amix-distfiles of the source pins the push or pull request changes | `tools/check-distfiles --since BASE` |
 | tests | the privacy check's self-test | `tools/test-privacy-check` |
 | tests | the release content check's self-test (directories, datastreams, ISOs, floppy and disk images, known-bad modules, and two ufs disk images fetched as distfiles) | `tools/test-release-check` |
+| tests | amix-cc's self-test (a stub in place of docker) | `tools/test-amix-cc` |
+| tests | check-distfiles' self-test (a stub in place of curl) | `tools/test-check-distfiles` |
 | tests | kernel/dlm host tests | `make -C kernel/dlm test` |
 | tests | kernel/modules monsw host test | `make -C kernel/modules/monsw/module test` |
 | tests | kernel/modules ramdisk host test | `make -C kernel/modules/ramdisk/module test` |
@@ -194,3 +197,19 @@ and still differ in what the snapshot service served when each was built.
 The container runs as the runner's uid, which has no name in the image:
 `build/dist.sh` mounts the image's passwd and group with the caller added,
 since the host pkgtools' smoke tests ask `id`.
+
+## The distfiles workflow
+
+A build takes each source from its original site, and when that fails from
+our copy, a release asset of `amigaux/amix-distfiles`; the sha256 pin decides
+either way. A copy that is missing is only noticed the day the original site
+is down, so `.github/workflows/distfiles.yml` checks every copy: weekly, on
+Mondays at 04:53 UTC, and by hand. It needs no build and takes a few minutes.
+`tools/check-distfiles` downloads each copy and compares it with its pin: a
+copy that is missing or has other bytes fails the run. It also asks each
+original for its first byte, and lists the ones that do not answer as
+warnings: those are the sources whose copy is carrying builds that week. The
+summary shows the failures and the warnings. The `distfiles` job of `ci.yml`
+runs the same check on the pins a push or pull request changes, so a new pin
+whose copy is not uploaded shows at once. Uploading a copy is a publish, done
+by a maintainer.

@@ -37,6 +37,12 @@ d = tempfile.mkdtemp(dir=".")
 with open(os.path.join(d, "f"), "w") as f:
     f.write("hello\n")
 check("file I/O and listdir", os.listdir(d) == ["f"] and open(os.path.join(d, "f")).read() == "hello\n")
+import re
+# a search for a prefix of two or more literal characters in text whose widest
+# character is U+0100..U+FFFF (3.11.18-6 found nothing: the compiler's sre_ucs2_search)
+eur = "\u20ac"
+check("re prefix search in UCS2 text", re.search("ab", eur + "ab") is not None and
+      re.findall("ab", eur + "abab") == ["ab", "ab"] and re.sub("ab", "X", "ab" + eur) == "X" + eur)
 import sysconfig
 # sys.platform names the sysconfig data; get_platform() is built from uname at run time
 # ("unix_system_v-4.0-Amiga_(Unlimited)") and is only printed
