@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — the dist workflow runs weekly and on build pushes (ed138108)
+
+.github/workflows/dist.yml (make dist twice from two clean clones on a GitHub runner, locks compared) ran by hand only, last on 2026-11-07. It now also runs every Monday and on every push to master that touches the build (build, userland, kernel, toolchain, system, release, media, the workflow itself, docs/BUILDING.md; not a push of CHANGELOG.md files alone). It is not a required check: a red run starts an investigation. Scheduled and pushed runs take no lock of record and compare the two runs with each other. The proof step may take 300 minutes. docs/ci.md says when it runs and how a red run is classed.
+
 ## 2026-12-09 — make dist fetches a pinned amix commit a clone lacks (ffe9fe76, 1359dbab)
 
 make dist fetches a pinned amix commit a clone lacks (one branch, a fork) by its hash, from origin or the public amix, into out/cache/amix-repo, and stops naming the git fetch when it cannot. check-packages notes pins on another line and fails one in no branch of origin. BUILDING.md says so. Before, a clone of master alone stopped in kspace at zz9knet ("amix-dlm has no commit 8ec3a8d6").

@@ -1,10 +1,26 @@
 # The proof of make dist: two make dist runs of one commit, from
 # two clean clones at two different paths and on two filesystems, in the pinned
 # build container, and their locks compared; with a lock of record, each run is
-# also checked against it. Run by hand for now. See docs/ci.md.
+# also checked against it. Weekly and on a push to master that touches the
+# build, and by hand before a release; not required for a push. See docs/ci.md.
 name: dist
 
 on:
+  schedule:
+    - cron: '23 4 * * 1'   # Mondays 04:23 UTC, on master (the default branch)
+  push:
+    branches: [master]
+    paths:
+      - 'build/**'
+      - 'userland/**'
+      - 'kernel/**'
+      - 'toolchain/**'
+      - 'system/**'
+      - 'release/**'
+      - 'media/**'
+      - '.github/workflows/dist.yml'
+      - 'docs/BUILDING.md'
+      - '!**/CHANGELOG.md'
   workflow_dispatch:
     inputs:
       lock:
@@ -109,15 +125,19 @@ jobs:
           sudo install -d -o "$(id -u)" -g "$(id -g)" "$RUNNER_TEMP/elsewhere/proof"
           df -hT "$RUNNER_TEMP/elsewhere"
       - name: make dist twice, the locks compared
-        timeout-minutes: 180
+        timeout-minutes: 300
         env:
           AMIX_IMAGE: amix-toolchain:ci
           SYSTEM: ${{ runner.temp }}/amix-system
           # the stock packages come from release assets; the private lists stay private
           RELEASE_PUBLIC: 1
           ELSEWHERE: ${{ runner.temp }}/elsewhere/proof
+          # a dispatch's input only: a lock of record names the commit it was
+          # built at and lands in a later one, so no pushed or scheduled HEAD
+          # has its own, and those runs compare their two locks alone
           LOCK_OF_RECORD: ${{ inputs.lock }}
         run: |
+          echo "event $GITHUB_EVENT_NAME, lock of record: ${LOCK_OF_RECORD:-none, the two runs compared with each other}" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ -n "$LOCK_OF_RECORD" ]; then
             [ -f "$LOCK_OF_RECORD" ] || { echo "no lock of record $LOCK_OF_RECORD" >&2; exit 1; }
             export LOCK=$PWD/$LOCK_OF_RECORD
