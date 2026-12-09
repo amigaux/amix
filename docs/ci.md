@@ -132,10 +132,13 @@ only:
   `tools/bare-host-test`). A push that changes only `CHANGELOG.md` files, or only
   other files (`docs/`, the rest of `tools/`, the READMEs at the top), does not
   start it. Other documents inside them do: the kit carries `kernel/dlm`'s, and a
-  commit in a package's directory moves that package's time stamps. Pushes
-  during a run wait for it, and only the newest waiting one runs;
+  commit in a package's directory moves that package's time stamps. A push
+  cancels a proof an earlier push started on the same branch, so only the
+  newest runs;
 - by hand (workflow_dispatch) before every release, and whenever a maintainer
   wants one.
+
+The weekly run and a run by hand are never cancelled by a push.
 
 Like `ci.yml` it is not required for a push: a red run starts an
 investigation, it does not block anything. It fetches amix-system at its pin, takes the build
@@ -206,11 +209,22 @@ dispatch's `cold_image` input builds the image from scratch even when the cache
 has it, leaves the cache as it is, keeps `image/cached-vs-cold.diff`, and runs
 make dist in the new image.
 
-The image is the runner's own: built here from `toolchain/Containerfile` and
-the pins, or loaded from the cache of such a build. It is never the published
-image `toolchain/image.ref` names, which is what `make tools` gives a builder.
-So a green run says nothing about that image: the two may have the same pins
-and still differ in what the snapshot service served when each was built.
+The image is the published one `toolchain/image.ref` names, by digest, the
+one `make tools` gives every builder, when it is this checkout's pins: so a
+green run says this commit builds the same bytes twice in the published
+image. A push that re-pins a toolchain or the system files before the new
+images are published, or a dispatch with `cold_image`, builds the image here
+from `toolchain/Containerfile` and the pins (or loads the cache of such a
+build) instead. The summary's first lines say which image the run used: the
+published one with its digest, or built here and why.
+
+Beside the proof, the `image-from-source` job builds both images from the pins
+on a runner with no layer cache and compares their toolchain files with the
+published images' (`make tools` with `TOOLS_FROM_SOURCE=1`): a green job says
+the recipe still builds what is published. The image's apt reads the Ubuntu
+snapshot service, which answers 5xx at times, for hours; a build stopped by
+that alone ends with a "snapshot service down" warning in the summary, not
+red, and says nothing either way. Any other failure is red.
 
 The container runs as the runner's uid, which has no name in the image:
 `build/dist.sh` mounts the image's passwd and group with the caller added,

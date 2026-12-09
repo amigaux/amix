@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — dist.yml: the proof runs in the published build image (424f93de)
+
+The dist proof runs make dist in the published build image when it is the checkout's pins, the image every builder gets, and says in the summary's first lines which image it used. A new image-from-source job builds both images from the pins and compares them with the published ones; a snapshot-service outage there is a warning, any other failure red. A push cancels an earlier push's proof; the weekly and by-hand runs are never cancelled.
+
 ## 2026-12-09 — ci.yml's kit job takes the published build image; test fixes (bd4d889f, e4aa1064)
 
 ci.yml's kit job takes the published build image when it is the checkout's pins, the path every builder takes, and builds the image only for a re-pin; it had built from source after a cache miss and failed while snapshot.ubuntu.com answered 5xx. test-check-distfiles needs no git identity or config of the machine (it failed on CI runners). test-dist's stand-in make dist has the progress lines.

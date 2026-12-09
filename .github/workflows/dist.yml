@@ -41,9 +41,11 @@ on:
 permissions:
   contents: read
 
+# A push cancels the proof an earlier push started on the same branch; the
+# weekly run and a run by hand are never cancelled, and wait for nothing.
 concurrency:
-  group: dist-${{ github.ref }}
-  cancel-in-progress: false
+  group: dist-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   proof:
@@ -54,16 +56,38 @@ jobs:
       run:
         shell: bash   # -eo pipefail
     steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0   # a package's epoch is its directory's last commit
+          persist-credentials: false
+      # The image toolchain/image.ref names, by digest, the one make tools
+      # gives every builder, when it is this checkout's pins; else (a re-pin
+      # before its images are published, or cold_image) built here. The
+      # image-from-source job builds it from the pins on every run. The
+      # summary's first lines say which, and why.
+      - name: take the published image
+        id: published
+        env:
+          COLD: ${{ inputs.cold_image && '1' || '' }}
+        run: |
+          say() { printf '%s\n' '### the image' "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          if [ -n "$COLD" ]; then
+            say "built here, from the pins: the dispatch asked for cold_image"
+          elif ! ref=$(toolchain/image-pull --use dist toolchain/image.ref); then
+            say "built here, from the pins: the published image toolchain/image.ref names could not be taken (the log above)"
+          elif ! toolchain/check-image "$ref" || ! toolchain/extract-g14.sh --check "$ref"; then
+            say "built here, from the pins: the published image $ref is not this checkout's pins (a re-pin not yet published)"
+          else
+            docker tag "$ref" amix-toolchain:ci
+            echo "taken=true" >> "$GITHUB_OUTPUT"
+            say "the published image, by digest: $ref (toolchain/image.ref)"
+          fi
       - name: the runner
         run: |
           { echo '### the runner'; echo '```'
             sed -n 's/^model name[^:]*: //p' /proc/cpuinfo | head -1
             echo "$(nproc) CPUs, kernel $(uname -r)"; free -m; df -hT / /mnt "$RUNNER_TEMP" /dev/shm || true
             echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: 0   # a package's epoch is its directory's last commit
-          persist-credentials: false
       - name: the host tools docs/BUILDING.md names (the runner has more; the bare-host job has only those)
         run: tools/host-setup --check | tee -a "$GITHUB_STEP_SUMMARY"
       - name: amix-system at its pin, checked
@@ -71,22 +95,23 @@ jobs:
       # The same image and cache key as ci.yml's kit job: one image for both.
       - name: restore the toolchain image
         id: image
+        if: steps.published.outputs.taken != 'true'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ runner.temp }}/toolchain-image
           key: amix-toolchain-${{ hashFiles('toolchain/Containerfile', 'toolchain/*.pin', 'toolchain/base-*.distfile', 'toolchain/container-build.sh', 'toolchain/sysroot-links', 'system/amix-system.pin', 'system/MANIFEST.sha256', 'system/SYMLINKS', 'system/check-amix-system') }}
       - name: restore the toolchain image, second try
         id: image2
-        if: steps.image.outputs.cache-hit != 'true'
+        if: steps.published.outputs.taken != 'true' && steps.image.outputs.cache-hit != 'true'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ runner.temp }}/toolchain-image
           key: ${{ steps.image.outputs.cache-primary-key }}
       - name: load the toolchain image
-        if: steps.image.outputs.cache-hit == 'true' || steps.image2.outputs.cache-hit == 'true'
+        if: steps.published.outputs.taken != 'true' && (steps.image.outputs.cache-hit == 'true' || steps.image2.outputs.cache-hit == 'true')
         run: zstd -dc "$RUNNER_TEMP/toolchain-image/image.tar.zst" | docker load
       - name: build the toolchain image
-        if: inputs.cold_image || (steps.image.outputs.cache-hit != 'true' && steps.image2.outputs.cache-hit != 'true')
+        if: inputs.cold_image || (steps.published.outputs.taken != 'true' && steps.image.outputs.cache-hit != 'true' && steps.image2.outputs.cache-hit != 'true')
         timeout-minutes: 210
         env:
           HIT: ${{ steps.image.outputs.cache-hit == 'true' || steps.image2.outputs.cache-hit == 'true' }}
@@ -102,7 +127,7 @@ jobs:
             ls -l "$RUNNER_TEMP/toolchain-image"
           fi
       - name: save the toolchain image
-        if: steps.image.outputs.cache-hit != 'true' && steps.image2.outputs.cache-hit != 'true'
+        if: steps.published.outputs.taken != 'true' && steps.image.outputs.cache-hit != 'true' && steps.image2.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ${{ runner.temp }}/toolchain-image
@@ -177,6 +202,44 @@ jobs:
             ${{ runner.temp }}/proof/a/step-*.log
             ${{ runner.temp }}/elsewhere/proof/a/much/longer/path/b/step-*.log
             ${{ runner.temp }}/image/*
+
+
+  # Both build images from the pins, on a runner with no layer cache, and
+  # their toolchain files compared with the published ones (make tools
+  # TOOLS_FROM_SOURCE=1): the recipe still builds what is published. The
+  # Ubuntu snapshot service the image's apt reads answers 5xx at times; a
+  # build stopped by that alone ends with a warning, not red.
+  image-from-source:
+    name: the build images from source, against the published ones
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: amix-system at its pin, checked
+        run: system/fetch-amix-system "$RUNNER_TEMP/amix-system"
+      - name: build both images, compare them with toolchain/image.ref's
+        run: |
+          if ! toolchain/image-pull --use dist toolchain/image.ref > /dev/null ||
+             ! toolchain/check-image "$(awk '$1 == "dist" { print $2 }' toolchain/image.ref)"; then
+            echo "### the published images are not this checkout's pins: the proof job builds them this run" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          rc=0 start=$(date +%s)
+          TOOLS_FROM_SOURCE=1 AMIX_IMAGE=amix-toolchain:src AMIX_MEDIA_IMAGE=amix-toolchain:src-media \
+            make tools SYSTEM="$RUNNER_TEMP/amix-system" > "$RUNNER_TEMP/tools.log" 2>&1 || rc=$?
+          tail -60 "$RUNNER_TEMP/tools.log"
+          if [ "$rc" = 0 ]; then
+            echo "### built from source in $(( $(date +%s) - start )) s; its toolchain files are the published images'" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if grep -Eq 'Failed to fetch https://snapshot\.ubuntu\.com/.* 5[0-9][0-9]' "$RUNNER_TEMP/tools.log"; then
+            echo "::warning title=snapshot service down::snapshot.ubuntu.com answered 5xx through apt's retries, so the image could not be built here; not this commit's fault, run again later"
+            echo "### not built: snapshot.ubuntu.com down (5xx through apt's retries)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          exit "$rc"
 
   # Each distribution's bare image with only host-setup's list installed: a
   # clone, make tools, tools/amix-cc and make recipes/grep, as a user in the
