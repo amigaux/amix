@@ -37,7 +37,7 @@ The script also works copied on its own. Without a checkout it is this one
 
 ```sh
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/work -w /work \
-  ghcr.io/amigaux/amix-toolchain@sha256:67826aff9aa3ed022946b456257aa6905cdb4cda1439d4690c3d83d58adbee1b \
+  ghcr.io/amigaux/amix-toolchain@sha256:8ca7424454144d7fe261944eb34b69bcfcf71f9f1e52986de092b2bbc03d4f44 \
   m68k-elf-gcc -Dunix -D__unix -D__unix__ -D__svr4__ -DAMIX -D__AMIX -D__AMIX__ -Dm68k -D__m68k \
   -m68020-60 -mno-strict-align -O2 -Wall -o hello hello.c
 ```

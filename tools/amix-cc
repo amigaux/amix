@@ -25,7 +25,7 @@
 #   AMIX_CC_IMAGE another image reference to run
 set -eu
 
-AMIX_CC_DEFAULT=ghcr.io/amigaux/amix-toolchain@sha256:67826aff9aa3ed022946b456257aa6905cdb4cda1439d4690c3d83d58adbee1b
+AMIX_CC_DEFAULT=ghcr.io/amigaux/amix-toolchain@sha256:8ca7424454144d7fe261944eb34b69bcfcf71f9f1e52986de092b2bbc03d4f44
 PREDEFS="-Dunix -D__unix -D__unix__ -D__svr4__ -DAMIX -D__AMIX -D__AMIX__ -Dm68k -D__m68k"
 FLAGS="-m68020-60 -mno-strict-align -O2 -Wall"
 
