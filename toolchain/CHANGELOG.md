@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — next: gcc14 pinned to 953e0fd; image.ref names its build images (31f5264a, 23469e00)
+
+On this line gcc14-cross-amix is pinned to next 953e0fd, which carries the same gcc-0004 fix as release-1.1 8f9dcdc on top of the shared C++ runtime. image.ref: dist @sha256:8ca74244…, media @sha256:f9a192ff… (gcc-cross-amix 33ebadc, gcc14-cross-amix 953e0fd, amix-system 988b0f8); they compare equal to the images built here. python3 3.11.18-7 and amixbch14 1.3-12 build to the release line's bytes.
+
 ## 2026-12-09 — gcc14 pinned to release-1.1 8f9dcdc; image.ref names its build images (aed69506, 0018d658)
 
 gcc14-cross-amix 8f9dcdc carries gcc-0004: combine no longer narrows a memory compare through a post-increment address. The whole 1.1 rebuilt with it differs only in python3's sre_ucs2_search and in amixbch14's build record; kernel space is identical, 41 of 41 packages. image.ref: dist @sha256:0d6d7709…, media @sha256:8a55a400… (gcc-cross-amix 33ebadc, gcc14-cross-amix 8f9dcdc, amix-system 988b0f8); tools/amix-cc and docs/BUILDING.md follow.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — pkgmeta epochs names versions no published run built with the pinned gcc14 (7b18f137)
+
+pkgmeta epochs notes, without failing, the published gcc14 versions that no published run built with the pinned gcc14-cross-amix; release/README.md says so beside the published-lock rule.
+
 ## 2026-12-09 — published package files keep their bytes; check-distfiles; make tools says what comes next (10f23d39, 1d9a87cd, aa36661d, 8663bd8a)
 
 make lock refuses a package file that a published lock names when its bytes differ: a rebuild that differs takes a new version. tools/check-distfiles checks every source pin's copy on amix-distfiles, weekly (the distfiles workflow) and in CI for changed pins; six copies that were missing are uploaded. make tools ends by saying the build images are ready and names the commands that use them. test-amix-cc's nested --fix test no longer runs live.
