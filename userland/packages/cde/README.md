@@ -169,6 +169,7 @@ The manual pages, help volumes and catalogues of the parts not built are left ou
 | `54-ksh93-getcwd-root-home` | libast's own `getcwd` (Amix has no such system call) no longer puts root's HOME, `/`, in front of the path it walked: `$PWD` and script paths began `//` |
 | `55-dtksh-number-buffers` | dtksh's number buffers hold any `long`: `catopen` printed a catalogue's heap address, ten digits, into 10 bytes, and dtksh jumped to a broken return address (dtlp died at start) |
 | `56-dtlp-unset-options` | dtlp runs under `set -u` with its environment options (`LPDEST`, `DTPRINTSILENT` and the rest) unset, as the print actions leave them: it tested them with `${#VAR}`, which ksh93 refuses on an unset variable; `SINGLE_QUOTE`, which quotes the banner title in the `lp` line dtlp evaluates, is set; and its dialog puts the cursor after the printer name (`${#printer}`, not the unset `${#PRINTER}`) |
+| `57-ksh93-conf-getconf-answers` | dtksh's ksh93: libast's `conf.sh` asks the `getconf` a cross build names in `CONF_getconf_ask` (`host/probes/getconf`, README: dtksh), not the build machine's, whose answers include its own kernel and resource limits; the library still names the `getconf` path found (`/usr/bin/getconf`) |
 
 Each patch has a header that says what and why.
 
@@ -195,9 +196,26 @@ run them, so their answers are kept here, from runs on Amix:
   feature headers among them), the `-l` libraries it links, and its run's arguments. A changed
   probe, header, flag or toolchain header is a new key with no answer: the build stops and names
   it. Nothing is reused that was not asked in the same words.
+- When it stops, each run with no answer is listed with its key and arguments (a JSON list), the
+  probe's name, its source as written and the preprocessed text its key was made from
+  (`ksh93-probes/src/KEY` and `KEY.i` in the build directory), and the recorded probe nearest it.
+  One with the same source as written means a header it includes or its flags differ: compare
+  `KEY.i` with the same probe's text from a green build.
 - `dtksh/answers` is text, for review: a comment that names the toolchain it was recorded with,
   then each probe, its source as iffe wrote it and where the build asked it, and each run of it:
   arguments, exit status, standard output and error (lines after `| `; other bytes as `\xNN`).
+- libast's table of limits (`comp/conf.sh`) takes each limit Amix's headers do not define from
+  `getconf` on the build machine, into `conflim.h` and `conftab.c`, and so into what dtksh's
+  `getconf` builtin reports and into a probe's key. Some of those answers are the build machine's
+  own resource limits: `SIGQUEUE_MAX` is its pending-signal limit, which moves with its memory and
+  its kernel, and `ARG_MAX` a quarter of its stack limit. So the build asks `host/probes/getconf`
+  (patch 57), which answers each question as **`dtksh/getconf`** recorded it, from the build
+  container's `getconf` with the values the published packages were built with (`SIGQUEUE_MAX`
+  503862, `ARG_MAX` 2097152). They are Linux's values, not Amix's, kept as published. A question
+  with no answer stops the build and is named. With `GETCONF_MODE=record`, `host/probes/ksh93.sh`
+  asks the image's `getconf` for each missing answer and adds it to `GETCONF_ANSWERS`; an answer
+  that is a limit of the machine (resources, memory, processors) is to be set to a fixed value
+  before it is committed.
 - **To record**, on a build directory whose `ksh93-src` is the patched ksh93 source as `build.sh`
   keeps it (`out/build/userland/cde`), with a box on the network: in the toolchain image, with
   `AMIX_HOST` and `AMIX_PASS` (root's) set and `build/pkg/common/gcc14-env.sh` read, `sh host/probes/ksh93-record.sh record <build dir> dtksh/answers` builds ksh93 again in a

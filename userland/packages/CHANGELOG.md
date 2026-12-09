@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — cde: the dtksh build no longer depends on the build machine (8a315e15, d2293184)
+
+cde's ksh93 (dtksh) build stopped with "probe runs have no answer" on a machine whose pending-signal limit differs from the recording machine's: libast's conf step wrote the host's RLIMIT_SIGPENDING into conflim.h as SIGQUEUE_MAX, which is part of a probe's key. The step now takes getconf's answers from a recorded table (patch 57, dtksh/getconf), so the key is the same everywhere. Built at limits 25884, 503863 and 4096: cde-2.5.3-4.s is byte-identical to the published package (sha256 c711007f…) in all three; no version change. A probe run that really has no answer now names the probe, its source, the keyed text and the log.
+
 ## 2026-12-08 — dropbear 2026.94-11: dbclient with stdin from /dev/null (510ca240, 5ac1cf3f, 9e808f46, 65f367f9, 921da624, a8f885cb)
 
 dbclient runs its command with stdin /dev/null or /dev/zero (and -B) instead of ending with "Error in select": select and poll fail on those devices on Amix, so an empty pipe takes their place (patch 12, client only; 65f367f9 drops the output relay of 510ca240, which was not needed). The README and dropbear(8) say a login shell must be listed in /etc/shells. Row on k30: the three failing forms on 2026.94-7 pass on -11, scp with stdin /dev/null included.

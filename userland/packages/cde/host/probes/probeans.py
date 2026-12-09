@@ -15,6 +15,8 @@
 # each run of it is its arguments and its answer.  In text after "| ", a backslash
 # is written "\\" and a byte that is not printable ASCII or a tab "\xNN"; output
 # that does not end in a newline ends with the line "\ no newline".
+# probeans.py diff A B: the runs whose answers differ; missing ANSWERS STORE:
+# each run with no answer, the probe's files and the recorded probe nearest it.
 # MIT licence, see LICENSE in userland/packages.
 import json, re
 
@@ -150,10 +152,54 @@ def diff(a, b):
     return o
 
 
+def missing(a, store):
+    """what the build knows of each run in STORE/missing that has no answer"""
+    import difflib
+    o = []
+    with open(store + '/missing') as f:
+        runs = sorted(set(f.read().split('\n')) - {''})
+    for ln in runs:
+        key = ln.split(' ', 1)[0]
+        sp = '%s/src/%s' % (store, key)
+        try:
+            with open(sp + '.name') as f:
+                name = f.read().strip()
+            with open(sp, 'rb') as f:
+                src = f.read()
+        except OSError:
+            name, src = '?', None
+        o += [ln, '  the probe %s; its source as written: %s' % (name, sp),
+              '  the text its key is made from (preprocessed, with its flags): %s.i' % sp]
+        same = [k for k in a.order if a.probes[k]['src'] == src] if src is not None else []
+        like = [k for k in a.order if a.probes[k]['name'] == name]
+        if key in a.probes:
+            o.append('  the probe is recorded, with other arguments: %s'
+                     % ', '.join(json.dumps(list(r)) for r in a.probes[key]['runs']))
+        elif same:
+            o += ['  recorded as %s, with the same source as written: what differs is in a header' % same[0],
+                  '  it includes (one the build generated on this machine, or the toolchain\'s) or in its flags.',
+                  '  A value the build machine gave is the usual cause: libast\'s conflim.h takes its limits',
+                  '  from host/probes/getconf (README.md, dtksh); compare %s.i with a green build\'s' % key[:16]]
+        elif like:
+            # the like-named probe whose source is nearest: many share a name
+            near = max(like, key=lambda k: difflib.SequenceMatcher(None, a.probes[k]['src'], src).ratio())
+            b = a.probes[near]['src']
+            o.append('  recorded with another source as written (%s, the nearest); the difference:' % near)
+            d = list(difflib.unified_diff(b.decode('latin-1').split('\n'), src.decode('latin-1').split('\n'),
+                                          'recorded', 'this build', n=1, lineterm=''))
+            o += ['    ' + x for x in d[:40]] + (['    ... %d more lines' % (len(d) - 40)] if len(d) > 40 else [])
+        else:
+            o.append('  no probe of this name is recorded')
+    return o
+
+
 if __name__ == '__main__':
     import sys
     if len(sys.argv) == 4 and sys.argv[1] == 'diff':
         d = diff(load(sys.argv[2]), load(sys.argv[3]))
         print('\n'.join(d) if d else 'probeans: the same answers')
         sys.exit(1 if d else 0)
-    sys.exit('usage: probeans.py diff ANSWERS ANSWERS')
+    if len(sys.argv) == 4 and sys.argv[1] == 'missing':
+        print('\n'.join(missing(load(sys.argv[2]), sys.argv[3])))
+        sys.exit(0)
+    sys.exit('usage: probeans.py diff ANSWERS ANSWERS | missing ANSWERS STORE')

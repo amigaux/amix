@@ -1,0 +1,34 @@
+ksh93: libast's tables take the target's limits, not the build machine's.
+
+conf.sh asks the build machine's getconf for each limit the target's
+headers do not define, and writes the answer into conflim.h and
+conftab.c. Some answers are the build machine's kernel and resource
+limits (SIGQUEUE_MAX is its pending-signal limit), so the bytes moved
+with the machine. A cross build names the getconf to ask in
+CONF_getconf_ask; the library still names the getconf found.
+
+--- a/programs/dtksh/ksh93/src/lib/libast/comp/conf.sh
++++ b/programs/dtksh/ksh93/src/lib/libast/comp/conf.sh
+@@ -361,6 +361,13 @@
+ 	fi
+ done
+ IFS=$ifs; set +f
++# a cross build names in CONF_getconf_ask the getconf to ask: the build
++# machine's answers with its own limits; the library still names the path
++# found here
++CONF_getconf_path=$CONF_getconf
++case $CONF_getconf:$CONF_getconf_ask in
++?*:?*)	CONF_getconf=$CONF_getconf_ask ;;
++esac
+ export CONF_getconf CONF_getconf_a
+ 
+ case $verbose in
+@@ -1497,7 +1504,7 @@
+ echo "#define CONF_call	${index}"
+ case $CONF_getconf in
+ ?*)	echo
+-	echo "#define _pth_getconf	\"$CONF_getconf\""
++	echo "#define _pth_getconf	\"$CONF_getconf_path\""
+ 	case $CONF_getconf_a in
+ 	?*)	echo "#define _pth_getconf_a	\"$CONF_getconf_a\"" ;;
+ 	esac

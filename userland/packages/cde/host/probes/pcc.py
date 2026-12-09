@@ -94,14 +94,13 @@ for o in objs:
         # times its members were made
         h.update(b'lib\0' + os.path.basename(o).encode() + b'\0')
 key = h.hexdigest()
-# PCC_KEEP_I=DIR: the preprocessed text the key was made from, as DIR/KEY.i
-if os.environ.get('PCC_KEEP_I'):
-    with open('%s/%s.i' % (os.environ['PCC_KEEP_I'], key), 'wb') as f:
-        f.write(b'\n'.join(pre))
 
 # for the answers file: the probe as a person reads it (its first source as
-# written) and where the build asked it
+# written) and where the build asked it; for a key with no answer, the
+# preprocessed text it was made from (KEY.i)
 os.makedirs(store + '/src', exist_ok=True)
+with open('%s/src/%s.i' % (store, key), 'wb') as f:
+    f.write(b'\n'.join(pre))
 src = b''
 first = srcs + [o[:-2] + '.c' for o in objs if o.endswith('.o') and os.path.exists(o[:-2] + '.c')]
 if first:

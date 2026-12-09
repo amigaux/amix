@@ -1,0 +1,48 @@
+#!/bin/sh
+# getconf -- the getconf libast's conf.sh asks in the cross build of dtksh's
+# ksh93 (README.md, dtksh; patch 57).  The build machine's getconf answers
+# some questions with its own kernel and resource limits (SIGQUEUE_MAX is its
+# pending-signal limit, which moves with its memory and kernel), and conf.sh
+# writes the answers into libast's tables and so into the probes' keys.  This
+# one answers each question as dtksh/getconf (GETCONF_ANSWERS) recorded it:
+#   a NAME           a name `getconf -a` lists (its value is not used)
+#   0 NAME [VALUE]   `getconf NAME` printed VALUE and succeeded
+#   1 NAME           `getconf NAME` failed
+# A question with no answer fails, listed in PCC_STORE/getconf-missing.
+# GETCONF_MODE=record: such a question goes to the build machine's getconf
+# (REAL: conf.sh's, /usr/bin/getconf) and its answer is added.
+# MIT licence, see LICENSE in userland/packages.
+A=${GETCONF_ANSWERS:?} REAL=${GETCONF_REAL:-/usr/bin/getconf}
+case $# in
+1) ;;
+*) echo "getconf: one question at a time: $*" >&2; exit 2;;
+esac
+case $1 in
+--*) exit 1;;
+-a)
+	if grep -q '^a ' "$A" 2>/dev/null; then
+		sed -n 's/^a //p' "$A"; exit 0
+	fi
+	[ "${GETCONF_MODE:-replay}" = record ] || {
+		echo "getconf -a" >> "${PCC_STORE:?}/getconf-missing"; exit 1; }
+	"$REAL" -a > "$A.a" || exit 1
+	sed 's/[ 	=:].*//' "$A.a" | LC_ALL=C sort -u | sed 's/^/a /' >> "$A"
+	rm -f -- "${A:?}.a"
+	sed -n 's/^a //p' "$A"; exit 0;;
+*[!A-Za-z0-9_]*|'') echo "getconf: not a name: $1" >&2; exit 2;;
+esac
+l=$(grep -E "^[01] $1( |\$)" "$A" 2>/dev/null | head -1)
+case $l in
+'')
+	[ "${GETCONF_MODE:-replay}" = record ] || {
+		echo "getconf $1" >> "${PCC_STORE:?}/getconf-missing"; exit 1; }
+	if v=$("$REAL" "$1" 2>/dev/null); then
+		case $v in *'
+'*) echo "getconf: $1: an answer of more than one line" >&2; exit 2;; esac
+		echo "0 $1${v:+ $v}" >> "$A"; printf '%s\n' "$v"; exit 0
+	fi
+	echo "1 $1" >> "$A"; exit 1;;
+"1 $1") exit 1;;
+"0 $1") echo; exit 0;;
+*) printf '%s\n' "${l#0 $1 }"; exit 0;;
+esac
