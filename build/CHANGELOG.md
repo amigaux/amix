@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — check-packages: published versions are carried, and their epoch may not move (678fbeea, d3cb9151)
+
+Every published version the recipes no longer build has its carried-1.1 line (build/pkg/check-carried, in make test), and a published version's epoch may not move (pkgmeta epochs). The same checks as on the development line.
+
 ## 2026-12-09 — carried-1.1 keeps the four versions the update replaces; dist proofs queue (ec3affff, f7d26455)
 
 release/carried-1.1 names kbootset-1.1.0.261206-49, amxbase-1.0-44, python3-3.11.18-6 and amixbch14-1.3-11, each with the commit of the first published lock whose run built it, so the lock keeps them when the 12-09 update replaces them. dist.yml: a push during a proof waits, and only the newest waiting push runs after it; no proof is cancelled.

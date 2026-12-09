@@ -218,16 +218,20 @@ and the linker find it relative to where they are, and a copy outside the
 container builds the same bytes. `extract-g14.sh` makes that copy:
 
 ```sh
-toolchain/extract-g14.sh amix-toolchain:<tag>            # into out/toolchain/
+toolchain/extract-g14.sh "$(toolchain/image-pull --use dist toolchain/image.ref)"   # into out/toolchain/
 toolchain/extract-g14.sh --check amix-toolchain:<tag>    # only check the image
 ```
 
 It refuses an image whose gcc14 file list does not have the pinned digest,
 checks every copied file against that list, and keeps the list as
 `TOOLCHAIN.sha256` in the copy. The default place is
-`out/toolchain/gcc14-cross-amix` in the main working tree (ignored), one copy
-for every worktree of the checkout; `G14` is its `build/`, and that is
-build/pkg's default (`build/pkg/layout.sh`). The packaging harness pins four
+`out/toolchain/gcc14-<D>` in the main working tree (ignored), `<D>` the first
+16 hex digits of the checkout's `toolchain/gcc14-cross-amix.tree`: one copy
+per pinned build, shared by the worktrees that pin it, so a worktree on a
+line with another pin has its own and never takes another's or an older one.
+`G14` is its `build/`, and that is build/pkg's default
+(`build/pkg/layout.sh`); without the copy, a gcc14 build stops and names the
+command above. Copies of pins no longer used can be deleted by hand. The packaging harness pins four
 of its files (`build/pkg/common/gcc14-pin.sh`) and refuses any other
 compiler.
 

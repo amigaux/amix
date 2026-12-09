@@ -259,7 +259,9 @@ are in this checkout:
   build container (`toolchain/README.md`). Unset, `GCA` is the
   `gcc-cross-amix` checkout beside the main working tree, and `G14` the
   container's gcc14 as `toolchain/extract-g14.sh` copies it, in the main
-  working tree's `out/toolchain/gcc14-cross-amix`. The harness's gcc14 pin
+  working tree's `out/toolchain/gcc14-<D>`, `<D>` the first 16 hex digits of
+  this checkout's `toolchain/gcc14-cross-amix.tree` (one copy per pinned
+  build: a worktree on a line with another pin never takes it). The harness's gcc14 pin
   must be the commit in `toolchain/gcc14-cross-amix.pin`, and a
   `gcc-cross-amix` checkout the commit in `toolchain/gcc-cross-amix.pin` (the
   container's copy is made from the pin and has no history);

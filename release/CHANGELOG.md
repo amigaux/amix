@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — the lock of the 2026-12-09 package update (5a29a4f5)
+
+amix-1.1-2026-12-09-published.lock (cf7ffd1d), written at baadb68f on the build at df4279fd, catalog e4beb4f0: kbootset 1.1.0.261209-50, amix-base 1.0-49, python3 3.11.18-7, amix-benchmark-gcc14 1.3-12 and dropbear 2026.94-11 new; 195 files kept byte for byte.
+
 ## 2026-12-08 — lock and notes of the 2026-12-08 package update (3f522fbc, d44ab84d, 28a0ce85)
 
 Lock of the 2026-12-08 1.1 package update: dropbear 2026.94-9, with which users other than root can log in over ssh; served catalog md5 cbd81d45, on the third 2026-12-07 tree 51ac79ce. carried-1.1 keeps dropbear 2026.94-8. release/README.md describes the update.

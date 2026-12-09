@@ -31,9 +31,9 @@
 # container (toolchain/README.md). Unset, GCA is the gcc-cross-amix checkout
 # beside the main working tree of this checkout, and G14 the container's
 # gcc14 that toolchain/extract-g14.sh copies into that main working tree's
-# out/toolchain/gcc14-cross-amix. That one tree is shared by every worktree
-# and holds one line's pin; a line whose pin differs is refused there and
-# builds in the container, or sets G14 to its own extracted tree.
+# out/toolchain/gcc14-<the first 16 hex digits of this checkout's
+# toolchain/gcc14-cross-amix.tree>: the copy of this checkout's pinned build,
+# never one of another pin (a worktree on another line, an older copy).
 
 case "${0##*/}" in
 layout.sh)
@@ -56,7 +56,8 @@ _l_git=$(git -C "$AMIX_TOP" rev-parse --path-format=absolute --git-common-dir 2>
 	_l_sib=$(dirname "$(dirname "$_l_git")") || _l_sib=
 if [ -n "$_l_sib" ]; then
 	GCA="${GCA:-$_l_sib/gcc-cross-amix/build}"
-	G14="${G14:-$(dirname "$_l_git")/out/toolchain/gcc14-cross-amix/build}"
+	_l_tree=$(sed -n 's/^\([0-9a-f]\{16\}\)[0-9a-f]\{48\}$/\1/p' "$AMIX_TOP/toolchain/gcc14-cross-amix.tree" 2>/dev/null) || _l_tree=
+	G14="${G14:-$(dirname "$_l_git")/out/toolchain/gcc14-${_l_tree:-none}/build}"
 	export AMIX_SYSTEM="${AMIX_SYSTEM:-$_l_sib/amix-system}"
 fi
 if [ -n "${GCA:-}" ]; then
@@ -78,4 +79,4 @@ export AMIX_PM_SCAN060="${AMIX_PM_SCAN060:-$AMIX_PKGMGR/tools/repo/scan060.py}"
 
 export AMIX_DLM="${AMIX_DLM:-$AMIX_TOP}"
 export AMIX_MODULES="${AMIX_MODULES:-$AMIX_TOP}"
-unset _l_git _l_sib _l_url
+unset _l_git _l_sib _l_url _l_tree

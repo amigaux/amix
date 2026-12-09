@@ -147,9 +147,12 @@ def main():
             shutil.copy2(os.path.join(PKG, f), dst)
         shutil.copytree(os.path.join(PKG, "styles"), os.path.join(dst, "styles"))
         os.makedirs(os.path.join(amix, "toolchain"))
-        for f in ("gcc-cross-amix.pin", "gcc14-cross-amix.pin"):
+        for f in ("gcc-cross-amix.pin", "gcc14-cross-amix.pin",
+                  "gcc14-cross-amix.tree"):
             shutil.copy2(os.path.join(TOP, "toolchain", f),
                          os.path.join(amix, "toolchain", f))
+        g14_tree = [l for l in read(os.path.join(TOP, "toolchain", "gcc14-cross-amix.tree")).splitlines()
+                    if len(l) == 64 and not l.startswith("#")][0]
         g14_pin = read(os.path.join(TOP, "toolchain",
                                     "gcc14-cross-amix.pin")).split()[1]
         gca_pin = read(os.path.join(TOP, "toolchain",
@@ -576,7 +579,7 @@ stage() {
         env = seen() if rc == 0 else {}
         sib = os.path.realpath(tmp)
         g14x = os.path.join(os.path.realpath(amix), "out", "toolchain",
-                            "gcc14-cross-amix")
+                            "gcc14-" + g14_tree[:16])
         for k, want in (
                 ("AMIX_REPO_ROOT", amix), ("AMIX_PKG_COMMON", common),
                 ("AMIX_BUILD_ROOT", out_pkg), ("AMIX_GCC14_BUILD_ROOT", out_pkg),

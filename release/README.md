@@ -277,6 +277,29 @@ packages are kept byte for byte. The lock is written at amix 3f522fbc, whose
   the third 2026-12-07 update. Its `previous` line is the digest of that
   tree's catalog, and it has no lines for the media.
 
+## A package update: 2026-12-09
+
+Packages added to the 1.1 repository, with no release number and no tag. The
+update is built the same way, at amix df4279fd, on the published tree as served
+after the 2026-12-08 update (catalog md5
+`cbd81d454650343b22508c821add4e66`). It adds kbootset 1.1.0.261209-50 (a
+swap shortage is said as such, with what to do, and a build or commit needs
+much less memory), amix-base 1.0-49 (a vfstab line whose controller card has
+changed is held instead of mounted wherever its old name now points, and the
+root disk's swap is kept under its new name), python3 3.11.18-7 (regular
+expressions that begin with two or more literal characters find text holding
+characters from U+0100 to U+FFFF again), amix-benchmark-gcc14 1.3-12 (one set
+of bytes per revision) and dropbear 2026.94-11 (dbclient with stdin from
+/dev/null). 5 new files. The versions they replace move to the older block,
+and the 195 published packages are kept byte for byte. The lock is written at
+amix baadb68f, whose `carried-1.1` names the replaced versions. Its lock:
+
+- `amix-1.1-2026-12-09-published.lock` (sha256 `cf7ffd1d241e1db807d3251129bdaa90a4ef7076655a815f36be5da4355d912f`):
+  the record of what `http://pkg.amigaux.org/1.1` holds with this update
+  (catalog md5 `e4beb4f03e5f1c1517b0dd4a27188efc`), the build on the tree of
+  the 2026-12-08 update. Its `previous` line is the digest of that tree's
+  catalog, and it has no lines for the media.
+
 ## The format
 
 Text, one item per line, fields separated by single spaces. The first line

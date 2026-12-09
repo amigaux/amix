@@ -6,9 +6,11 @@
 # Usage: toolchain/extract-g14.sh IMAGE [DIR]
 #        toolchain/extract-g14.sh --check IMAGE
 #   IMAGE      the build container (toolchain/container-build.sh)
-#   DIR        where the copy goes (default: out/toolchain/gcc14-cross-amix in
-#              the main working tree of this checkout, which build/pkg's
-#              layout.sh takes as G14's checkout)
+#   DIR        where the copy goes (default: out/toolchain/gcc14-<the first 16
+#              hex digits of toolchain/gcc14-cross-amix.tree> in the main
+#              working tree of this checkout, which build/pkg's layout.sh takes
+#              as G14's checkout: one copy per pinned build, so worktrees on
+#              lines with other pins each find their own and never another's)
 #   --check    only check that IMAGE's gcc14 is the pinned build
 # Environment:
 #   CONTAINER  docker (default) or podman
@@ -51,7 +53,7 @@ if [ -n "${2:-}" ]; then
 	dir=$2
 else
 	git=$(git -C "$top" rev-parse --path-format=absolute --git-common-dir)
-	dir=$(dirname "$git")/out/toolchain/gcc14-cross-amix
+	dir=$(dirname "$git")/out/toolchain/gcc14-$(printf '%s' "$pin" | cut -c1-16)
 fi
 mkdir -p "$(dirname "$dir")"
 new=$dir.new.$$
