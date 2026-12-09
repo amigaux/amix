@@ -271,6 +271,28 @@ try:
           and "[FAIL] mklock: gone-1.pkg: release/carried-1.1 names it, and the tree does not have it" in e
           and e.rstrip().endswith("[FAIL] mklock: release/carried-1.1: 3 problems, each named above"), e)
     write(carried, "kold-1.pkg %s c\nold-1-1.pkg %s c\n" % (sha("kold"), sha("old")))
+    # a published version never changes: release/amix-*-published.lock's bytes
+    publ = os.path.join(top, "release/amix-1.1-published.lock")
+    write(publ, "#amix-lock 1\npkg release/1.1 zlib-1.2.13-8.pkg 4 %s\npkg release/1.1 gone-0.1-1.pkg 1 %s\n"
+          % (sha("zlib"), sha("g")))
+    rc, o, e = run(top, out)
+    check("a package a published lock names, with its published bytes: locked", rc == 0, e)
+    write(publ, "#amix-lock 1\npkg release/1.1 zlib-1.2.13-8.pkg 4 %s\n" % sha("old zlib"))
+    rc, o, e = run(top, out)
+    check("a published file name with other bytes: refused, named with both digests and where",
+          rc == 1 and ("zlib-1.2.13-8.pkg: published as %s (release/amix-1.1-published.lock), "
+                       "release/1.1 has %s" % (sha("old zlib")[:12], sha("zlib")[:12])) in e
+          and "give it a new version" in e, e)
+    rc, o, e = run(top, out, "--check", rec)
+    check("--check: refused the same way", rc == 1 and "zlib-1.2.13-8.pkg: published as" in e, e)
+    write(publ, "#amix-lock 1\npkg release/1.1 zlib-1.2.13-8.pkg 4 %s\npkg release/1.1 amxbase-1.0-8.pkg 4 %s\n"
+          % (sha("old zlib"), sha("old base")))
+    rc, o, e = run(top, out)
+    check("every published file with other bytes named in one run, then a count",
+          rc == 1 and "[FAIL] mklock: amxbase-1.0-8.pkg: published as" in e
+          and "[FAIL] mklock: zlib-1.2.13-8.pkg: published as" in e
+          and e.rstrip().endswith("published versions: 3 problems, each named above"), e)
+    os.remove(publ)
     write(rec, "not a lock\n")
     rc, o, e = run(top, out, "--check", rec)
     check("--check: a file that is not a lock is refused", rc == 1 and "is not an #amix-lock 1 file" in e, e)

@@ -847,6 +847,23 @@ try:
     rc, out, err = epochs()
     check("epochs: with a SOURCE_EPOCH pin it passes",
           rc == 0 and "1 pinned by SOURCE_EPOCH, 1 at the commit" in out, err or out)
+    # the note: a published gcc14 version no published run built with the pinned gcc14
+    lockp = os.path.join(erel, "amix-1.1-published.lock")
+    keep = read(lockp)
+    write(os.path.join(ep, "toolchain", "gcc14-cross-amix.pin"),
+          "https://github.com/amigaux/gcc14-cross-amix.git " + "b" * 40 + "\n")
+    write(lockp, keep + "pin toolchain/gcc14-cross-amix.pin https://github.com/amigaux/gcc14-cross-amix.git "
+          + "a" * 40 + "\npkg userland pubd-1.0-2.pkg 10 " + "0" * 64 + "\n")
+    rc, out, err = epochs()
+    check("epochs: a published gcc14 version its runs built with another gcc14: a note, named, exit 0",
+          rc == 0 and "note: 1 published gcc14 version(s) no published run built with "
+          "gcc14-cross-amix bbbbbbb" in out and out.rstrip().endswith("pubd-1.0-2.pkg"), err or out)
+    write(lockp, keep + "pin toolchain/gcc14-cross-amix.pin https://github.com/amigaux/gcc14-cross-amix.git "
+          + "b" * 40 + "\npkg userland pubd-1.0-2.pkg 10 " + "0" * 64 + "\n")
+    rc, out, err = epochs()
+    check("epochs: built with the gcc14 pinned here: no note", rc == 0 and "note:" not in out, err or out)
+    write(lockp, keep)
+    os.remove(os.path.join(ep, "toolchain", "gcc14-cross-amix.pin"))
     write(os.path.join(eroot, "carry", "README.md"), "docs\n")
     commit("docs: carry")
     refused("epochs: a version carried-1.1 lists is published too",

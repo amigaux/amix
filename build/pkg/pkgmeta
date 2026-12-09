@@ -62,7 +62,12 @@ Commands:
                             changed its VERSION or PKGREV line: any later
                             commit moved the epoch, so a rebuild is no longer
                             the published bytes. Needs the git history of the
-                            ROOTs: a shallow clone or no checkout is refused
+                            ROOTs: a shallow clone or no checkout is refused.
+                            A note (never a failure) names the published
+                            TOOLCHAIN=gcc14 versions no published lock's run
+                            built with the gcc14-cross-amix that DIR/../
+                            toolchain pins: a rebuild may differ, and mklock
+                            refuses other bytes under a published name
 
 pkginfo, catalog, fragments and build-order take --variant static|shared
 (default shared): shared is the variant of a recipe with a prototype.shared,
@@ -1485,6 +1490,45 @@ def history_problem(root):
     return None
 
 
+def g14_pin(path):
+    """The gcc14-cross-amix commit a lock's pin line (or a .pin file) names."""
+    try:
+        with open(path, errors="replace") as fp:
+            for line in fp:
+                w = line.split()
+                if len(w) == 2 and w[0].endswith("/gcc14-cross-amix.git"):
+                    return w[1]
+                if len(w) == 4 and w[:2] == ["pin", "toolchain/gcc14-cross-amix.pin"]:
+                    return w[3]
+    except FileNotFoundError:
+        pass
+    return ""
+
+
+def other_compiler(loaded, release, published):
+    """(pin, [file]): the published TOOLCHAIN=gcc14 versions no published
+    lock's run built with the gcc14-cross-amix toolchain/ pins now."""
+    pin = g14_pin(os.path.join(os.path.dirname(os.path.abspath(release)),
+                               "toolchain", "gcc14-cross-amix.pin"))
+    if not pin:
+        return "", []
+    by = {}
+    for lock, _, _, made in published_locks(release):
+        commit = g14_pin(os.path.join(release, lock))
+        for f in made:
+            by.setdefault(f, set()).add(commit)
+    out = []
+    for r, m in loaded:
+        if m["TOOLCHAIN"] != "gcc14":
+            continue
+        for variant in VARIANTS if has_shared(r) else ("static",):
+            v = variant_view(r, m, variant)
+            f = "%s-%s.pkg" % (v["PKG"], pkgversion(v))
+            if f in published and f in by and pin not in by[f]:
+                out.append(f)
+    return pin, sorted(set(out))
+
+
 def epoch_problems(loaded, published):
     """(problems, pinned, held): a published version whose epoch moved, and
     the published versions pinned by SOURCE_EPOCH or still at the commit that
@@ -1674,6 +1718,11 @@ def main(argv):
               % (len(pinned) + len(held), len(loaded), len(pinned), len(held),
                  (" (their epoch moves with any later commit to the directory: "
                   "%s)" % " ".join(held)) if held else ""))
+        pin, other = other_compiler(loaded, a.release, published)
+        if other:
+            print("pkgmeta: note: %d published gcc14 version(s) no published run built with "
+                  "gcc14-cross-amix %s, the pin here; a rebuild that differs needs a new "
+                  "version (mklock refuses it): %s" % (len(other), pin[:7], " ".join(other)))
     elif a.cmd == "stock-pages":
         with open(a.whatis, "rb") as fp:
             sys.stdout.write(stock_pages_list(fp.read()))

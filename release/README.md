@@ -120,6 +120,12 @@ lock differs from `<file>`, and prints each line that differs (`-` in the lock
 of record, `+` in this build).
 Test media (`MEDIA_TEST`, whose `out/media/MEDIA.txt` starts `# TEST MEDIA`)
 are never locked: `make lock` refuses them, with or without `LOCK`.
+Nor is a package file that a `release/amix-*-published.lock` names with other
+bytes: a published version never changes, so a rebuild that differs (another
+compiler, say) needs a new version first. `make lock` names each such file
+with both digests. `pkgmeta epochs` (check-packages) notes, without failing,
+the published gcc14 versions that no published run built with the pinned
+gcc14-cross-amix.
 
 ## A package update: 2026-11-29
 
