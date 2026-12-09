@@ -164,7 +164,9 @@ PKGTRANS="$HOSTBIN/pkgtrans"
 # /usr/sbin/pkgadd; before an engine other than the stock one lays APKGENG,
 # a copy of the contents file and of the APKGENG records is kept on the
 # disk with a marker, and after a cut upgrade and recover put it back.
-VER_APKG="0.3.28"
+# 0.3.29 (2026-12-09): the loader plan recover reads and the kernel-space
+# pending note are on the disk before their rename, as its other files.
+VER_APKG="0.3.29"
 # VER_ENG: 1.12.1 (2026-10-05) -- the first engine mint whose binaries carry
 # no 68060-unimplemented integer instruction (heirloom/amix-cc expands the
 # 64-bit multiply; scan060 gates it below).  1.12.0 names TWO different
@@ -232,7 +234,7 @@ VER_ENG="1.12.12"
 # file's last commit (which every arm here shares).  EPOCH_ENG:
 # 2026-12-08 00:00:00 UTC, the day 1.12.12 was set (1.12.11's the same, 1.12.10's was 1793923200, 1.12.9's 1793836800,
 # 1.12.7's and 1.12.8's 1793750400, 1.12.6's 1793577600, 1.12.5's 1793318400); EPOCH_APKG: 2026-12-09
-# 00:00:00 UTC, the day 0.3.27 and 0.3.28 were set (0.3.24 to 0.3.26's was 1796688000, 0.3.20 to 0.3.23's was 1796515200, 0.3.19's was 1796083200, 0.3.18's was 1795996800, 0.3.17's 1795910400, 0.3.16's 1795737600, 0.3.15's 1795651200, 0.3.14's 1795478400, 0.3.12 and 0.3.13's 1794700800, 0.3.7 to 0.3.11's 1793750400, 0.3.6's 1793577600, 0.3.5's
+# 00:00:00 UTC, the day 0.3.27 to 0.3.29 were set (0.3.24 to 0.3.26's was 1796688000, 0.3.20 to 0.3.23's was 1796515200, 0.3.19's was 1796083200, 0.3.18's was 1795996800, 0.3.17's 1795910400, 0.3.16's 1795737600, 0.3.15's 1795651200, 0.3.14's 1795478400, 0.3.12 and 0.3.13's 1794700800, 0.3.7 to 0.3.11's 1793750400, 0.3.6's 1793577600, 0.3.5's
 # 1793491200, 0.3.4's
 # 1793318400).  The other arms roll without one, as before.
 EPOCH_APKG=1796774400
@@ -717,7 +719,7 @@ EOF
   # every other payload byte is 0.3.17's.
   # Version 0.3.19 (2026-12-01).  The apkg binary and apkg.1 change;
   # every other payload byte is 0.3.18's.
-  # Version 0.3.20 to 0.3.28 (2026-12-06 to 2026-12-09).  The apkg binary
+  # Version 0.3.20 to 0.3.29 (2026-12-06 to 2026-12-09).  The apkg binary
   # and apkg.1 change; every other payload byte is 0.3.19's.
   { printf 'APKG: the apkg client, contents-fsck and amix-sadm-migrate, MIT.\n'
     printf 'Source: https://github.com/amigaux/amix, in userland/pkgtools.\n\n'

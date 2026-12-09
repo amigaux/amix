@@ -1054,12 +1054,14 @@ int loader_planned(void)
     return ldr.want;
 }
 
-/* keep the plan in <target>/var/apkg/loader.plan, or remove it */
+/* keep the plan in <target>/var/apkg/loader.plan, or remove it; recover
+ * reads it after a cut, so it is on the disk before its rename */
 static void ldr_save(const struct conf *cf)
 {
     char *path;
     char *tmp;
     FILE *fp;
+    int bad;
 
     path = ldr_path(cf, LDRPLAN);
     if (ldr.want == 0) {
@@ -1069,10 +1071,14 @@ static void ldr_save(const struct conf *cf)
     }
     tmp = cat2(path, ".n");
     fp = fopen(tmp, "w");
-    if (fp == NULL || (fprintf(fp, "apkg-loader 1\nwant %d\nneed %d\n"
-                               "ver %d\nkernel %s\n", ldr.want, ldr.need,
-                               ldr.ver, ldr.who), fclose(fp)) != 0 ||
-        rename(tmp, path) != 0) {
+    bad = fp == NULL;
+    if (!bad) {
+        fprintf(fp, "apkg-loader 1\nwant %d\nneed %d\nver %d\nkernel %s\n",
+                ldr.want, ldr.need, ldr.ver, ldr.who);
+        bad = sync_stream(fp, tmp) != 0;
+        bad = fclose(fp) != 0 || bad;
+    }
+    if (bad || rename_synced(tmp, path) != 0) {
         warnx2("cannot write %s", path);
         (void)unlink(tmp);
     }
@@ -1582,7 +1588,8 @@ void kspace_pending_write(const struct conf *cf, const struct txn *t,
     }
     if (old != NULL)
         free(old);
-    if (fclose(fp) != 0 || rename(tmp, path) != 0) {
+    i = sync_stream(fp, tmp);       /* the note outlives a cut: on the disk */
+    if (fclose(fp) != 0 || i != 0 || rename_synced(tmp, path) != 0) {
         warnx2("cannot write %s", path);
         (void)unlink(tmp);
     }

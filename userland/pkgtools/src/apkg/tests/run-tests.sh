@@ -48,6 +48,35 @@ run() {
     fi
 }
 
+# st NAME CMD...: CMD under strace (fsync, rename) into $WORK/NAME.st when
+# the host has strace, else CMD alone; synced NAME FILE: in that trace FILE.n
+# is fsynced, then renamed to FILE, then FILE's directory fsynced (0.3.29)
+st() {
+    n=$1; shift
+    rm -f "$WORK/$n.st"
+    if command -v strace >/dev/null 2>&1; then
+        strace -f -y -qq -o "$WORK/$n.st" -e trace=fsync,rename "$@"
+    else
+        "$@"
+    fi
+}
+synced() {
+    python3 -I - "$WORK/$1.st" "$2" <<'EOS'
+import re, sys, os
+lines = open(sys.argv[1]).read().splitlines()
+f = sys.argv[2]; d = os.path.dirname(f)
+def at(pat, start):
+    for i in range(start, len(lines)):
+        if re.search(pat, lines[i]):
+            return i
+    return -1
+a = at(r'fsync\(\d+<' + re.escape(f + '.n') + r'>\) = 0', 0)
+b = at(r'rename\("' + re.escape(f + '.n') + r'", "' + re.escape(f) + r'"\) = 0', a + 1) if a >= 0 else -1
+c = at(r'fsync\(\d+<' + re.escape(d) + r'>\) = 0', b + 1) if b >= 0 else -1
+sys.exit(0 if c >= 0 else 1)
+EOS
+}
+
 # ---------------------------------------------------------------- setup
 
 command -v python3 >/dev/null || { echo "python3 required"; exit 1; }
@@ -3031,10 +3060,16 @@ rm -f "$WORK/kc.mode"
 
 # --- the pending note: refused after the install (gate 5 at commit, say) ---
 kreset; echo commit=4 > "$WORK/kb.mode"
-run 7 "the trigger's commit refused after the install: exit 7" "$APKG" -c "$KCONF" -f install z3660scsi-k46
+run 7 "the trigger's commit refused after the install: exit 7" st pend "$APKG" -c "$KCONF" -f install z3660scsi-k46
 [ -f "$PEND" ] && grep -q "^gate gate 1 refused: /stand/k46/unix differs from its record$" "$PEND" && \
 grep -q "^pkg z3660scsi-k46 1.0$" "$PEND" \
     && ok "... the pending note records kbootset's line and the set" || bad "pending note" "$(cat "$PEND" 2>&1)"
+if [ -f "$WORK/pend.st" ]; then
+    synced pend "$PEND" && ok "... the note is fsynced, renamed into place, its directory fsynced" \
+        || bad "pending note not synced" "$(grep 'pending' "$WORK/pend.st")"
+else
+    echo "SKIP: the pending note's fsync (no strace)"
+fi
 echo "$OUT" | grep -q "kernel space: a package is installed that no boot generation holds" && \
 echo "$OUT" | grep -q "the set: z3660scsi-k46 1.0" && \
 echo "$OUT" | grep -q "kbootset refused it: gate 1 refused: /stand/k46/unix differs from its record" && \
@@ -4987,10 +5022,16 @@ grep -qx build "$LDLOG" && grep -qx commit "$LDLOG" && grep -qx "version 1.5" "$
     && ok "... it says the loader was not written and why; build and commit ran" || bad "gain fail" "$OUT $(cat "$LDLOG")"
 
 yreset Need; echo 5 > "$LD/need"; touch "$LD/fail"
-run 6 "!loader-min=5 and a store that refuses the write: no build (exit 6)" xa -c "$XS/confNeed" upgrade kset-k
+run 6 "!loader-min=5 and a store that refuses the write: no build (exit 6)" st ldr env APKG_ROOT="$XR" "$APKG" -c "$XS/confNeed" upgrade kset-k
 echo "$OUT" | grep -q "apkg: the loader version 5 kset-k needs was not written to the boot store (kbootset loader-install, status 3: refused: the boot store is read-only)" && \
 ! grep -qx build "$LDLOG" && [ -f "$XR/var/apkg/loader.plan" ] && [ -f "$XR/var/apkg/txn" ] \
     && ok "... it says so; no build; the plan and the journal are kept" || bad "need fail" "$OUT $(cat "$LDLOG")"
+if [ -f "$WORK/ldr.st" ]; then
+    synced ldr "$XR/var/apkg/loader.plan" && ok "... the plan is fsynced, renamed into place, its directory fsynced" \
+        || bad "loader plan not synced" "$(grep 'loader' "$WORK/ldr.st")"
+else
+    echo "SKIP: the loader plan's fsync (no strace)"
+fi
 rm -f "$LD/fail"; : > "$LDLOG"
 run 0 "apkg recover then writes the loader and composes (rc 0)" xa -c "$XS/confNeed" recover
 [ "$(grep -v '^status$' "$LDLOG")" = "loader-install $XR/stand/loader/boot2 --version 5
