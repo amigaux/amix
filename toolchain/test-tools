@@ -209,6 +209,7 @@ check "image-manifest: a file's content is" sh -c "! cmp -s '$T/im/1' '$T/im/3'"
 cb=$T/cb
 mkdir -p "$cb/toolchain" "$cb/system" "$cb/bin" "$cb/src"
 cp "$here/container-build.sh" "$here/fetch-distfile" "$cb/toolchain/"
+mkdir -p "$cb/tools" && cp "$here/../tools/host-setup" "$cb/tools/"
 mkdir -p "$cb/build/pkg/common" "$cb/debs"
 cp "$here/../build/pkg/common/fetch.sh" "$cb/build/pkg/common/"
 for d in ca-certificates openssl; do
@@ -288,6 +289,12 @@ mv "$cb/debs.away" "$cb/debs"
 printf 'other bytes\n' > "$cb/debs/openssl.deb"
 printf 'other bytes\n' > "$cb/out/cache/openssl.deb"
 refused "container-build: a base package with other bytes" "not the pinned" build "$sys"
+# docker with no buildx: refused before anything is fetched or exported
+mkdir -p "$cb/nobx"
+printf '#!/bin/sh\n[ "$1" != buildx ] || exit 1\nexit 0\n' > "$cb/nobx/docker"; chmod 755 "$cb/nobx/docker"
+refused "container-build: docker without buildx stops it first, naming docker-buildx" "docker-buildx" sh -c "
+	OS_RELEASE=/nonexistent CONTAINER='$cb/nobx/docker' GCA_REPO='$cb/src/gca' sh '$cb/toolchain/container-build.sh' '$sys' t 2>&1 |
+	tee /dev/stderr | grep -q '^gca:' && exit 0; exit 1"
 snapshot=$(sed -n 's/^ARG SNAPSHOT=//p' "$here/Containerfile")
 check "Containerfile: the base packages come from the snapshot apt uses after them" \
 	sh -c "[ -n '$snapshot' ] && grep -q '/ubuntu/$snapshot/' '$here/base-ca-certificates.distfile' && grep -q '/ubuntu/$snapshot/' '$here/base-openssl.distfile'"
@@ -295,6 +302,7 @@ check "Containerfile: the base packages come from the snapshot apt uses after th
 ip=$T/ip
 mkdir -p "$ip/toolchain" "$ip/system"
 cp "$here/image-pull" "$here/publish-image" "$ip/toolchain/"
+mkdir -p "$ip/tools" && cp "$here/../tools/host-setup" "$ip/tools/"
 for p in gcc-cross-amix gcc14-cross-amix; do
 	echo "https://example.invalid/$p.git $(printf '%040d' 1 | tr 0 a)" > "$ip/toolchain/$p.pin"
 done
@@ -308,6 +316,7 @@ done
 # finds only the images HERE names
 cat > "$ip/docker" <<DOCKER
 #!/bin/sh
+case \$1 in version) [ -z "\${DOCKER_DOWN:-}" ] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }; exit 0 ;; esac
 echo "docker \$*" >> "$ip/log"
 case \$1 in
 pull) exit \${PULL_RC:-0} ;;
@@ -327,6 +336,10 @@ check "image-pull: pulls both by digest, checks them as built ones are, then tag
 		'container-media.sh --check $dref $mref' 'docker tag $dref l:dist' 'docker tag $mref l:media')\" ]"
 refused "image-pull: a pull that fails tags nothing" "could not pull $dref" env PULL_RC=1 sh -c "
 	CONTAINER='$ip/docker' sh '$ip/toolchain/image-pull' '$ip/image.ref' l:dist l:media; r=\$?; ! grep -q 'docker tag' '$ip/log' && exit \$r"
+rm -f "$ip/log"
+check "image-pull: a docker whose daemon does not answer is exit 4 (not a failed pull), nothing pulled" sh -c "
+	DOCKER_DOWN=1 CONTAINER='$ip/docker' sh '$ip/toolchain/image-pull' '$ip/image.ref' l:dist l:media > '$ip/out' 2>&1
+	[ \$? = 4 ] && grep -q 'its daemon does not answer' '$ip/out' && ! grep -q 'pull' '$ip/log' 2>/dev/null"
 rm -f "$ip/log"
 refused "image-pull: a check that fails tags nothing" "check-image" env CHECK_RC=1 sh -c "
 	CONTAINER='$ip/docker' sh '$ip/toolchain/image-pull' '$ip/image.ref' l:dist l:media; r=\$?; cat '$ip/log'; ! grep -q 'docker tag' '$ip/log' && exit \$r"

@@ -27,6 +27,21 @@ answer is a warning. `--since REV` checks only the pins changed since `REV`.
 `test-check-distfiles` tests it with a stub in place of curl. CI runs it weekly
 and on every change to a pin ([docs/ci.md](../docs/ci.md#the-distfiles-workflow)).
 
+## host-setup
+
+`host-setup` prints the commands that set up a Linux machine to build amix:
+the packages for Debian, Ubuntu, Fedora or Arch, the docker service and the
+docker group (`--run` runs them). `--check` checks a machine before a build:
+git, make, curl, docker answering and yours to use, buildx, the disk, a full
+clone and GitHub. `--need` is the first check make tools, make dist, make
+recipes/<name>, tools/amix-cc, image-pull, container-build.sh and
+publish-image make: it stops at once, naming the package, when a tool is
+missing, docker's daemon is not running, or you may not use it.
+`test-host-setup` tests it; `bare-host-test <image>` installs exactly a list in
+a distribution's bare container image and builds there (the weekly dist
+workflow runs it for Debian, Ubuntu, Fedora and Arch). The lists are in
+[docs/BUILDING.md](../docs/BUILDING.md#what-you-need).
+
 ## privacy-check
 
 `privacy-check` is the gate before anything reaches the public repository: it

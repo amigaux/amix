@@ -27,6 +27,7 @@ t=$(mktemp -d "${TMPDIR:-/tmp}/test-amix-cc.XXXXXX")
 trap 'rm -rf "$t"' EXIT
 cat > "$t/stub" <<'EOF'
 #!/bin/sh
+case $1 in version|info) exit 0 ;; esac
 printf '%s\n' "$@" > "$STUB_LOG"
 exit "${STUB_RC:-0}"
 EOF

@@ -54,7 +54,13 @@ for a in "$@"; do
 	esac
 done
 
-command -v "$tool" > /dev/null 2>&1 || { echo "[FAIL] amix-cc: $tool not found (set CONTAINER=podman to use podman)" >&2; exit 2; }
+# docker there, answering and yours to use (tools/host-setup beside this
+# script; copied alone, only that it is there)
+if [ -f "$(dirname "$0")/host-setup" ]; then
+	sh "$(dirname "$0")/host-setup" --need container || exit 2
+else
+	command -v "$tool" > /dev/null 2>&1 || { echo "[FAIL] amix-cc: $tool not found (set CONTAINER=podman to use podman)" >&2; exit 2; }
+fi
 
 # the calling user's ids, so what the compiler writes is yours; rootless
 # podman maps them itself

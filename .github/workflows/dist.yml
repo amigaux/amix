@@ -24,6 +24,8 @@ on:
       - 'tools/lib/**'
       - 'tools/*-allow.txt'
       - 'tools/known-bad-modules.txt'
+      - 'tools/host-setup'          # the host packages, and the build's first check
+      - 'tools/bare-host-test'
       - '!**/CHANGELOG.md'
   workflow_dispatch:
     inputs:
@@ -62,6 +64,8 @@ jobs:
         with:
           fetch-depth: 0   # a package's epoch is its directory's last commit
           persist-credentials: false
+      - name: the host tools docs/BUILDING.md names (the runner has more; the bare-host job has only those)
+        run: tools/host-setup --check | tee -a "$GITHUB_STEP_SUMMARY"
       - name: amix-system at its pin, checked
         run: system/fetch-amix-system "$RUNNER_TEMP/amix-system"
       # The same image and cache key as ci.yml's kit job: one image for both.
@@ -173,3 +177,24 @@ jobs:
             ${{ runner.temp }}/proof/a/step-*.log
             ${{ runner.temp }}/elsewhere/proof/a/much/longer/path/b/step-*.log
             ${{ runner.temp }}/image/*
+
+  # Each distribution's bare image with only host-setup's list installed: a
+  # clone, make tools, tools/amix-cc and make recipes/grep, as a user in the
+  # docker group, driving the runner's docker (tools/bare-host-test).
+  bare-host:
+    name: host-setup's list on bare ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:stable', 'ubuntu:24.04', 'fedora:latest', 'archlinux:latest']
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0   # make recipes/grep needs the history
+          persist-credentials: false
+      - name: install the list, then build
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: tools/bare-host-test "$IMAGE" "$RUNNER_TEMP/bare"

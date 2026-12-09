@@ -14,6 +14,7 @@ finding to fix, not a gate.
 | tests | the release content check's self-test (directories, datastreams, ISOs, floppy and disk images, known-bad modules, and two ufs disk images fetched as distfiles) | `tools/test-release-check` |
 | tests | amix-cc's self-test (a stub in place of docker) | `tools/test-amix-cc` |
 | tests | check-distfiles' self-test (a stub in place of curl) | `tools/test-check-distfiles` |
+| tests | host-setup's self-test (stub os-release files and a stub docker; the install lines in docs/BUILDING.md are the script's) | `tools/test-host-setup` |
 | tests | kernel/dlm host tests | `make -C kernel/dlm test` |
 | tests | kernel/modules monsw host test | `make -C kernel/modules/monsw/module test` |
 | tests | kernel/modules ramdisk host test | `make -C kernel/modules/ramdisk/module test` |
@@ -122,7 +123,8 @@ only:
   `kernel/`, `toolchain/`, `system/`, `release/`, `media/`, the workflow
   itself, or the content check the release and media steps run
   (`tools/release-check`, `tools/privacy-check`, `tools/lib/`, its allow and
-  known-bad lists). A push that changes only `CHANGELOG.md` files, or only
+  known-bad lists), or the host packages (`tools/host-setup`,
+  `tools/bare-host-test`). A push that changes only `CHANGELOG.md` files, or only
   other files (`docs/`, the rest of `tools/`, the READMEs at the top), does not
   start it. Other documents inside them do: the kit carries `kernel/dlm`'s, and a
   commit in a package's directory moves that package's time stamps. Pushes
@@ -153,6 +155,17 @@ that directory is uploaded, since `out/build` holds staging trees with
 directories only root may list. The step logs are also taken from the two run
 directories by name, in case the job is cut off before dist-proof copies them. A cold image build reports its time in the summary. The job's
 limit is 345 minutes (the image build 210, the two make dist runs 300).
+The proof job also writes `tools/host-setup --check` into the summary: the
+runner has the tools docs/BUILDING.md names, and many more.
+
+Beside it, the `bare-host` job tests that list itself: for each of
+`debian:stable`, `ubuntu:24.04`, `fedora:latest` and `archlinux:latest`,
+`tools/bare-host-test` starts the bare image, installs only what
+`tools/host-setup` names for it (no recommended packages), and as a user in the
+docker group runs `tools/host-setup --check`, a clone, `system/fetch-amix-system`,
+`make tools`, `tools/amix-cc` and `make recipes/grep`, driving the runner's
+docker through its socket. A list that has lost a package, or a distribution
+that has renamed one, shows here within a week. About 3 minutes an image.
 
 ### A red run
 

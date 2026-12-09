@@ -72,8 +72,11 @@ amix_verify() {
 #   4. each <fallback url>: our copy, a release asset of amigaux/amix-distfiles,
 #      https://github.com/amigaux/amix-distfiles/releases/download/<name>-<version>/<file>
 #      (the upstream's own file name), for the sources whose sites move.
-# A URL that fails, or gives other bytes, is reported and the next is tried;
-# when none gives the pinned bytes the fetch fails, naming each.
+# A URL that gives other bytes is warned about at once, and the next is tried.
+# One that does not answer (a site down for a while: the snapshot service
+# answers 5xx at times) is said in one line only when a later URL gives the
+# pinned bytes ("<site> did not answer (<why>); took our copy: <url>"); when
+# none gives them the fetch fails, naming each and why.
 #
 # Downloads to a sibling .part file and only renames after the digest matches,
 # so an interrupted transfer can never be mistaken for a complete one -- the
@@ -106,35 +109,49 @@ amix_fetch() {
 		echo "  [WARN] $_af_local is not the pinned bytes; fetching the URL"
 	fi
 	unset _af_local
+	echo "  fetch   $_af_url"
+	_af_down= _af_why=
 	for _af_u in "$_af_url" "$@"; do
-		if amix_fetch_one "$_af_u" "$_af_dst.part" &&
-		   [ "$(amix_sha256 "$_af_dst.part")" = "$_af_want" ]; then
-			amix_verify "$_af_dst.part" "$_af_want"
-			mv "$_af_dst.part" "$_af_dst"
-			unset _af_url _af_want _af_dst _af_u
-			return 0
+		if amix_fetch_one "$_af_u" "$_af_dst.part"; then
+			if [ "$(amix_sha256 "$_af_dst.part")" = "$_af_want" ]; then
+				[ -z "$_af_down" ] || echo "  $_af_down did not answer ($_af_why); took our copy: $_af_u"
+				amix_verify "$_af_dst.part" "$_af_want"
+				mv "$_af_dst.part" "$_af_dst"
+				rm -f "$_af_dst.part.err"
+				unset _af_url _af_want _af_dst _af_u _af_down _af_why
+				return 0
+			fi
+			echo "  [WARN] $_af_u: not the pinned bytes (sha256 $(amix_sha256 "$_af_dst.part"))"
+		else
+			_af_h=$(printf '%s' "$_af_u" | sed -n 's|^[a-z]*://\([^/]\{1,\}\).*|\1|p')
+			_af_down=${_af_down:+$_af_down, }${_af_h:-$_af_u}
+			_af_why=$(sed -n '/./h; ${x;p;}' "$_af_dst.part.err" 2>/dev/null)
+			_af_why=${_af_why:-no answer}
+			echo "$_af_u ($_af_why)" >> "$_af_dst.down"
 		fi
-		[ ! -f "$_af_dst.part" ] || echo "  [WARN] $_af_u: not the pinned bytes (sha256 $(amix_sha256 "$_af_dst.part"))"
-		rm -f "$_af_dst.part"
+		rm -f "$_af_dst.part" "$_af_dst.part.err"
 	done
+	if [ -f "$_af_dst.down" ]; then
+		sed 's/^/  [WARN] download failed: /' "$_af_dst.down"
+		rm -f "$_af_dst.down"
+	fi
 	echo "[FAIL] no source gave the pinned bytes, sha256 $_af_want:" >&2
 	for _af_u in "$_af_url" "$@"; do echo "       $_af_u" >&2; done
 	exit 1
 }
 
-# amix_fetch_one <url> <file> -- one download, curl or wget; a failure says so.
-# --retry alone takes a dropped connection as final; the sha256 still gates the bytes.
+# amix_fetch_one <url> <file> -- one download, curl or wget, quiet; why it
+# failed is in <file>.err for amix_fetch to say. --retry alone takes a dropped
+# connection as final; the sha256 still gates the bytes.
 amix_fetch_one() {
-	echo "  fetch   $1"
 	if command -v curl >/dev/null 2>&1; then
-		curl -fsSL --retry 3 --retry-all-errors -o "$2" "$1" && return 0
+		curl -fsSL --retry 3 --retry-all-errors -o "$2" "$1" 2> "$2.err" && return 0
 	elif command -v wget >/dev/null 2>&1; then
-		wget -q -O "$2" "$1" && return 0
+		wget -q -O "$2" "$1" 2> "$2.err" && return 0
 	else
-		echo "[FAIL] neither curl nor wget on PATH" >&2
+		echo "[FAIL] neither curl nor wget on PATH (tools/host-setup names the package)" >&2
 		exit 1
 	fi
-	echo "  [WARN] download failed: $1"
 	rm -f "$2"
 	return 1
 }

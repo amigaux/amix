@@ -58,6 +58,9 @@ ref() {	# ref NAME: NAME's reference in REFS, which must be by digest
 	echo "$r"
 }
 dref=$(ref dist) && mref=$(ref media) || exit 1
+# a docker that is missing, not running or not yours is not a failed pull:
+# exit 4, which make tools does not take as a reason to build the images
+[ ! -f "$here/../tools/host-setup" ] || sh "$here/../tools/host-setup" --need container || exit 4
 
 # --use: the image by digest, pulled and checked only when it is not here;
 # a pull by digest gets those bytes or fails, and nothing is tagged

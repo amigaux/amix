@@ -1,0 +1,81 @@
+#!/bin/sh
+# bare-host-test: does host-setup's package list build amix on a bare system?
+#
+# MIT licence, see LICENSE at the top of the repository.
+#
+#     tools/bare-host-test IMAGE [WORKDIR]     e.g. tools/bare-host-test debian:stable
+#
+# Starts IMAGE (a distribution's bare container image: debian:stable,
+# ubuntu:24.04, fedora:latest, archlinux:latest), installs only what
+# `tools/host-setup --commands` names for it (no recommended or weak
+# dependencies), and, as a user with this machine's uid in the docker group,
+# runs from this checkout's HEAD: tools/host-setup --check, a clone,
+# system/fetch-amix-system, make tools, tools/amix-cc and make recipes/grep.
+# The container drives this machine's docker through its socket, so WORKDIR
+# (default a new directory under TMPDIR) is mounted at its own path. The
+# images make tools takes are tagged amix-toolchain:bare-*, never dist or
+# media. Exit 0 when every command ran. Needs docker and git.
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+top=$(dirname "$here")
+img=${1:?usage: bare-host-test IMAGE [WORKDIR]}
+work=${2:-}
+[ -n "$work" ] || work=$(mktemp -d "${TMPDIR:-/tmp}/bare-host-test.XXXXXX")
+mkdir -p "$work"
+work=$(cd "$work" && pwd)
+sock=${DOCKER_SOCK:-/var/run/docker.sock}
+[ -S "$sock" ] || { echo "[FAIL] bare-host-test: no docker socket at $sock" >&2; exit 2; }
+rm -f "$work/amix.bundle"
+git -C "$top" bundle create "$work/amix.bundle" HEAD 2>/dev/null
+cp "$here/host-setup" "$work/host-setup"
+
+echo "bare-host-test: $img, in $work"
+exec docker run --rm -v "$sock:/var/run/docker.sock" -v "$work:$work" \
+	-e W="$work" -e HUID="$(id -u)" -e SGID="$(stat -c %g "$sock")" "$img" sh -c '
+set -eu
+osr=/etc/os-release; [ -r $osr ] || osr=/usr/lib/os-release
+. $osr; echo "bare-host-test: $PRETTY_NAME"
+line=$(sh "$W/host-setup" --commands | head -1)
+case $line in
+*apt-get*) line=$(printf %s "$line" | sed "s/sudo //g; s/install -y/install -y --no-install-recommends/")
+	export DEBIAN_FRONTEND=noninteractive ;;
+*dnf*) line=$(printf %s "$line" | sed "s/sudo //; s/install -y/install -y --setopt=install_weak_deps=False/") ;;
+*pacman*) line=$(printf %s "$line" | sed "s/sudo //; s/-S --needed/-Sy --needed --noconfirm/") ;;
+*) echo "[FAIL] bare-host-test: host-setup has no list for this system: $line"; exit 1 ;;
+esac
+echo "+ $line"
+sh -c "$line" > /tmp/install.log 2>&1 || { tail -20 /tmp/install.log; exit 1; }
+# the socket group as docker; this machine uid as the user, in it
+g=$(getent group "$SGID" | cut -d: -f1) || :
+if [ -z "$g" ]; then
+	if getent group docker > /dev/null; then groupmod -g "$SGID" docker; else groupadd -g "$SGID" docker; fi
+	g=docker
+fi
+u=$(getent passwd "$HUID" | cut -d: -f1) || :
+[ -z "$u" ] || userdel "$u" 2>/dev/null || :
+useradd -u "$HUID" -G "$g" -m -s /bin/sh builder
+cat > /tmp/steps <<"STEPS"
+set -u
+cd "$W"
+export AMIX_IMAGE=amix-toolchain:bare-dist AMIX_MEDIA_IMAGE=amix-toolchain:bare-media
+run() {
+	echo "=== $*"; s=$(date +%s)
+	"$@"; r=$?
+	echo "=== rc $r in $(( $(date +%s) - s )) s"
+	[ $r = 0 ] || { echo "bare-host-test: FAILED at: $*"; exit 1; }
+}
+rm -rf amix amix-system
+run git -c init.defaultBranch=master clone -q amix.bundle amix
+cd amix
+run tools/host-setup --check
+run system/fetch-amix-system ../amix-system
+run make tools SYSTEM=../amix-system
+printf "#include <stdio.h>\nint main(void) { printf(\"hello\\\\n\"); return 0; }\n" > hello.c
+run tools/amix-cc hello.c -o hello
+run make recipes/grep SYSTEM=../amix-system
+echo "bare-host-test: PASS"
+STEPS
+exec setpriv --reuid="$HUID" --regid="$(id -g builder)" --init-groups \
+	env -i W="$W" HOME=/home/builder USER=builder PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 sh /tmp/steps
+'

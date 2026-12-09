@@ -1,0 +1,83 @@
+#!/bin/sh
+# test-host-setup: host-setup's self-test. Stub os-release files and a stub
+# docker; needs no docker, no network and no root.
+#
+# MIT licence, see LICENSE at the top of the repository.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+top=$(dirname "$here")
+hs=$here/host-setup
+fails=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fails=$((fails + 1)); }
+
+t=$(mktemp -d "${TMPDIR:-/tmp}/test-host-setup.XXXXXX")
+trap 'rm -rf "$t"' EXIT
+osr() { printf '%s\n' "$@" > "$t/os-release"; }
+
+# which list for which os-release
+for c in "ubuntu|ID=ubuntu|VERSION_ID=\"24.04\"" "ubuntu|ID=linuxmint|ID_LIKE=\"ubuntu debian\"" \
+         "debian|ID=debian|VERSION_ID=\"13\"" "debian12|ID=debian|VERSION_ID=\"12\"" "debian|ID=debian" \
+         "debian|ID=raspbian|ID_LIKE=debian|VERSION_ID=\"12\"" "fedora|ID=fedora|VERSION_ID=45" \
+         "arch|ID=arch" "arch|ID=endeavouros|ID_LIKE=arch" "other|ID=alpine"; do
+	want=${c%%|*}
+	(IFS='|'; set -- ${c#*|}; osr "$@")
+	got=$(OS_RELEASE=$t/os-release sh "$hs" | sed -n '1s/^host-setup: \([a-z0-9]*\) .*/\1/p')
+	[ "$got" = "$want" ] && ok "os-release ${c#*|}: $want" || bad "os-release ${c#*|}: $got, not $want"
+done
+
+# the guide shows each list's install line, as the script prints it
+for d in debian debian12 ubuntu fedora arch; do
+	l=$(sh "$hs" --commands "$d" | head -1)
+	grep -qxF "$l" "$top/docs/BUILDING.md" && ok "docs/BUILDING.md has the $d line" ||
+		bad "docs/BUILDING.md lacks the $d line: $l"
+done
+sh "$hs" --distro fedora | grep -q "sudo dnf install -y git make curl moby-engine docker-buildx" &&
+	ok "--distro fedora" || bad "--distro fedora"
+sh "$hs" --distro gentoo > /dev/null 2>&1; [ $? = 2 ] && ok "--distro of no list: exit 2" || bad "--distro gentoo"
+
+# --need: docker missing, not ours, its daemon down; the other tools
+mkdir -p "$t/bin" "$t/nodocker"
+for c in sh sed tr id cat dirname head wc awk grep; do
+	p=$(command -v "$c") && ln -s "$p" "$t/nodocker/$c"
+done
+osr ID=ubuntu 'VERSION_ID="24.04"'
+need() { OS_RELEASE=$t/os-release PATH=$1 sh "$hs" --need $2 > "$t/out" 2>&1; }
+need "$t/nodocker" container; rc=$?
+[ $rc = 4 ] && grep -q "^\[FAIL\] docker is not installed" "$t/out" &&
+	grep -q "sudo apt-get update && sudo apt-get install -y docker.io; all a build needs: tools/host-setup" "$t/out" &&
+	ok "no docker: exit 4, the install line, host-setup named" || { bad "no docker (rc $rc)"; cat "$t/out"; }
+osr ID=debian 'VERSION_ID="13"'
+need "$t/nodocker" container
+grep -q "install -y docker.io docker-cli;" "$t/out" && ok "no docker on Debian 13: docker.io docker-cli" || { bad "debian 13 docker"; cat "$t/out"; }
+osr ID=ubuntu
+stub() { printf '#!/bin/sh\n%s\n' "$1" > "$t/bin/docker"; chmod +x "$t/bin/docker"; }
+stub 'echo "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: dial unix: connect: permission denied" >&2; exit 1'
+need "$t/bin:$t/nodocker" container; rc=$?
+[ $rc = 4 ] && grep -q "docker is installed, but .* may not use it (permission denied" "$t/out" &&
+	grep -q 'sudo usermod -aG docker "$USER", then log out and in again' "$t/out" &&
+	ok "docker not ours: the docker group line" || { bad "permission (rc $rc)"; cat "$t/out"; }
+stub 'echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2; exit 1'
+need "$t/bin:$t/nodocker" container; rc=$?
+[ $rc = 4 ] && grep -q "its daemon does not answer (Cannot connect" "$t/out" && grep -q "systemctl enable --now docker" "$t/out" &&
+	ok "daemon down: systemctl" || { bad "daemon down (rc $rc)"; cat "$t/out"; }
+stub '[ "$1" = version ] && exit 0; [ "$1" = buildx ] && exit 1; exit 0'
+need "$t/bin:$t/nodocker" container; [ $? = 0 ] && [ ! -s "$t/out" ] && ok "docker that answers: silent, exit 0" || bad "docker ok"
+need "$t/bin:$t/nodocker" buildx; rc=$?
+[ $rc = 4 ] && grep -q "docker has no buildx" "$t/out" && grep -q "install -y docker-buildx" "$t/out" &&
+	ok "no buildx: docker-buildx" || { bad "buildx (rc $rc)"; cat "$t/out"; }
+need "$t/nodocker" fetch; rc=$?
+[ $rc = 4 ] && grep -q "neither curl nor wget" "$t/out" && ok "no curl or wget: curl" || { bad "fetch (rc $rc)"; cat "$t/out"; }
+need "$t/nodocker" git; rc=$?
+[ $rc = 4 ] && grep -q "^\[FAIL\] git is not installed" "$t/out" && grep -q "install -y git (docs/BUILDING.md" "$t/out" &&
+	ok "no git: git" || { bad "git (rc $rc)"; cat "$t/out"; }
+need "$t/nodocker" frob; [ $? = 2 ] && ok "--need of an unknown tool: exit 2" || bad "--need frob"
+printf '#!/bin/sh\n[ "$1" = info ] && exit 0; exit 1\n' > "$t/bin/podman"; chmod +x "$t/bin/podman"
+CONTAINER=podman OS_RELEASE=$t/os-release PATH="$t/bin:$t/nodocker" sh "$hs" --need container buildx > "$t/out" 2>&1 &&
+	ok "podman: podman info, and no buildx asked" || { bad "podman"; cat "$t/out"; }
+
+cd /
+[ $fails -eq 0 ] && { echo "test-host-setup: PASS"; exit 0; }
+echo "test-host-setup: $fails FAILED"
+exit 1

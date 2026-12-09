@@ -10,6 +10,7 @@
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -94,8 +95,9 @@ try:
     ours = os.path.join(tmp, "ours", "zlib-1.3.tar.gz")
     write(ours, good)
     rc, out = fetch(nowhere, sha, dst, None, "file://" + ours)
-    check("the original unreachable: our copy, checked",
-          rc == 0 and "download failed: %s" % nowhere in out and "fetch   file://%s" % ours in out
+    check("the original unreachable: one line, which site and why, then our copy, checked",
+          rc == 0 and re.search(r"^  example\.invalid did not answer \(.+\); took our copy: file://%s$" % re.escape(ours), out, re.M)
+          and "download failed" not in out and "[WARN]" not in out
           and open(dst, "rb").read() == good, out)
     os.remove(dst)
     rc, out = fetch("file://" + src, sha, dst, None, "file://" + ours)

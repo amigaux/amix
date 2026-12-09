@@ -165,6 +165,14 @@ if [ $# -gt 1 ]; then
 	exit 0
 fi
 
+# say: one line on the terminal in one write, so lines stay whole when
+# something else writes there too; took <start>: the time since, for a person
+say() { printf '%s\n' "$*"; }
+took() {
+	_tk=$(( $(date +%s) - $1 ))
+	if [ "$_tk" -lt 60 ]; then echo "$_tk s"; else echo "$((_tk / 60)) min $((_tk % 60)) s"; fi
+}
+
 missing() {	# missing <step>
 	echo "[MISSING] $1: not in make dist yet" >&2
 	exit 3
@@ -174,13 +182,14 @@ missing() {	# missing <step>
 # step has its own image). A step's exit 3 is a gap: the rest still run, the
 # lock last, and the gaps are named at the end, exit 3.
 dist_loop() {
-	gaps=
+	gaps= _di=0
 	for s in kit kernel-k30 kernel-k46 modules drivers kspace userland apkg catalogs release media lock; do
-		echo "=== make dist: $s"
+		_di=$((_di + 1)) _ds=$(date +%s)
+		say "=== make dist: $s ($_di of 12)"
 		rc=0
 		sh "$0" "$s" || rc=$?
 		case $rc in
-		0) ;;
+		0) say "=== make dist: $s done in $(took "$_ds")" ;;
 		3) gaps="$gaps $s" ;;
 		*) echo "make dist: stopped at $s" >&2; exit "$rc" ;;
 		esac
@@ -203,6 +212,9 @@ tools_next() {
 
 # --- outside the container: preconditions, then run there --------------------
 if [ "${1:-}" = tools ]; then
+	# docker (CONTAINER) there, answering, and yours to use, before anything
+	# else: a missing docker is not a failed pull (tools/host-setup)
+	sh "$top/tools/host-setup" --need container || exit 1
 	img=${AMIX_IMAGE:-amix-toolchain:dist} mimg=${AMIX_MEDIA_IMAGE:-amix-toolchain:media}
 	# the published images, by digest (toolchain/image.ref), unless
 	# TOOLS_FROM_SOURCE=1; any failure there builds them here instead
@@ -211,20 +223,31 @@ if [ "${1:-}" = tools ]; then
 		echo "make tools: building the images from source (TOOLS_FROM_SOURCE=1)"
 	elif [ ! -f "$refs" ]; then
 		echo "make tools: building the images from source (no toolchain/image.ref)"
-	elif "$top/toolchain/image-pull" "$refs" "$img" "$mimg"; then
-		echo "make tools: $img and $mimg are the published images (toolchain/image.ref)"
-		tools_next
-		exit 0
 	else
+		rc=0
+		"$top/toolchain/image-pull" "$refs" "$img" "$mimg" || rc=$?
+		case $rc in
+		0)	echo "make tools: $img and $mimg are the published images (toolchain/image.ref)"
+			tools_next
+			exit 0 ;;
+		4)	exit 1 ;;	# not the pull: this machine (its [FAIL] line above)
+		esac
 		echo "make tools: [WARN] the published images were not taken (above); building them from source" >&2
 	fi
 	sys=${SYSTEM:-${AMIX_SYSTEM:-}}
 	[ -n "$sys" ] || { AMIX_TOP=$top; . "$here/pkg/layout.sh"; sys=$AMIX_SYSTEM; }
+	_ts=$(date +%s)
+	say "make tools: 1 of 3: the build container $img from source (about 20 minutes on 32 threads; docker shows each stage) ..."
 	"$top/toolchain/container-build.sh" "$sys" "$img"
+	say "make tools: 1 of 3 done in $(took "$_ts")"
 	# its gcc14 against toolchain/gcc14-cross-amix.tree, as CI checks it: the
 	# sysroot holds amix-system's usr, so a system pin moves that digest too
+	say "make tools: 2 of 3: its gcc14 against toolchain/gcc14-cross-amix.tree ..."
 	"$top/toolchain/extract-g14.sh" --check "$img"
+	_ts=$(date +%s)
+	say "make tools: 3 of 3: the media image $mimg ..."
 	"$top/toolchain/container-media.sh" "$img" "$mimg"
+	say "make tools: 3 of 3 done in $(took "$_ts")"
 	# TOOLS_FROM_SOURCE=1 is also the check of the published images
 	if [ "${TOOLS_FROM_SOURCE:-}" = 1 ] && [ -f "$refs" ]; then
 		"$top/toolchain/image-pull" --compare "$refs" "$img" "$mimg" || {
@@ -254,6 +277,10 @@ dist_lists() {
 	exit 1
 }
 if [ -z "${AMIX_IN_CONTAINER:-}" ]; then
+	# git, and docker unless the step runs on this host (DIST_HOST), first
+	need=container
+	[ -z "${DIST_HOST:-}" ] || need=
+	sh "$top/tools/host-setup" --need git $need || exit 1
 	[ "$1" != dist ] || [ -n "${RELEASE_PUBLIC:-}" ] || [ -n "${ROM_MANIFEST:-}" ] || dist_public_hint=" RELEASE_PUBLIC=1"
 	sys=${SYSTEM:-${AMIX_SYSTEM:-}}
 	[ -n "$sys" ] || { AMIX_TOP=$top; . "$here/pkg/layout.sh"; sys=${AMIX_SYSTEM:-}; }
@@ -406,6 +433,7 @@ port_at_pin() {	# the port at kernel/port/port.pin, in out/cache/port
 
 step_kit() {
 	port=$(port_at_pin)
+	say "kit: the dlm kit for k30 and k46 (kernel/dlm, make kit) ..."
 	( . "$GCA/env.sh"; make -C "$top/kernel/dlm" kit GCA="$GCA" PORT="$port" )
 	rm -rf "${out:?}/kit"
 	mkdir -p "$out/kit"
@@ -427,8 +455,11 @@ tracked_names() {
 step_modules() {
 	[ -f "$top/kernel/dlm/build/kit.digests" ] || step_kit
 	mods=$(tracked_names kernel/modules module) || exit 1
-	( . "$GCA/env.sh"; for m in $mods; do
-		make -C "$top/kernel/modules/$m/module" clean; make -C "$top/kernel/modules/$m/module"; done )
+	( . "$GCA/env.sh"; _mi=0 _mn=$(echo $mods | wc -w); for m in $mods; do
+		_mi=$((_mi + 1)) _ms=$(date +%s)
+		say "modules: $m ($_mi of $_mn) ..."
+		make -C "$top/kernel/modules/$m/module" clean; make -C "$top/kernel/modules/$m/module"
+		say "modules: $m done in $(took "$_ms")"; done )
 	rm -rf "${out:?}/modules"
 	for m in $mods; do
 		for obj in "$top/kernel/modules/$m"/build/*/mod.d/*; do
@@ -501,8 +532,10 @@ step_drivers() {	# step_drivers [<name>...]
 	[ -f "$top/kernel/dlm/build/kit.digests" ] || sh "$0" kit
 	[ -f "$out/modules/k30/monsw" ] && [ -f "$out/modules/k46/monsw" ] || sh "$0" modules
 	[ $# -gt 0 ] || set -- $DRIVERS
+	_dn=$# _dn_i=0
 	for d; do
-		echo "--- driver $d"
+		_dn_i=$((_dn_i + 1)) _dss=$(date +%s)
+		say "drivers: $d ($_dn_i of $_dn) ...; log out/build/driver-$d.log"
 		( . "$GCA/env.sh"; build_driver "$d" ) > "$out/build/driver-$d.log" 2>&1 || {
 			tail -20 "$out/build/driver-$d.log" >&2
 			echo "[FAIL] drivers: $d did not build; log out/build/driver-$d.log" >&2
@@ -518,6 +551,7 @@ step_drivers() {	# step_drivers [<name>...]
 			n=$((n + 1))
 		done
 		[ "$n" -gt 0 ] || { echo "[FAIL] drivers: $d built no module object" >&2; exit 1; }
+		say "drivers: $d done in $(took "$_dss")"
 	done
 }
 
@@ -603,7 +637,8 @@ sys.exit(bad)
 step_kernel() {
 	mkdir -p "$out/kernels" "$out/build"
 	export GCA G14 AMIX_SYSTEM
-	rc=0
+	rc=0 _ks=$(date +%s)
+	say "kernel-$1: $2/cuts/build.sh ...; log out/build/kernel-$1.log (follow with tail -f)"
 	sh "$top/$2/cuts/build.sh" > "$out/build/kernel-$1.log" 2>&1 || rc=$?
 	grep "^kernel $1 " "$out/build/kernel-$1.log" > "$out/kernels/$1.list.new" || :
 	if [ "$rc" -ne 0 ]; then
@@ -616,6 +651,7 @@ step_kernel() {
 		echo "[FAIL] kernel-$1: the hook printed no kernel $1 lines" >&2; exit 1; }
 	mv "$out/kernels/$1.list.new" "$out/kernels/$1.list"
 	cat "$out/kernels/$1.list"
+	say "kernel-$1: done in $(took "$_ks")"
 }
 
 # build_order [<name>...]: the userland recipe directories in BUILD_DEPENDS
@@ -641,10 +677,11 @@ build_order() {
 	echo "$_bo"
 }
 
-roll_recipe() {	# roll_recipe <package dir>
-	_rr=$(basename "$1")
+roll_recipe() {	# roll_recipe <package dir> <i> <n>: a line as it starts, and as it ends
+	_rr=$(basename "$1") _rs=$(date +%s)
 	# the shared variant builds in <name>-shared (pkgbuild.sh)
 	[ "$VARIANT" = static ] || [ ! -f "$1/prototype.shared" ] || _rr=$_rr-shared
+	say "userland: $_rr ($2 of $3) ...; log out/build/userland/$_rr.log"
 	AMIX_BUILD_ROOT=$out/build/userland AMIX_GCC14_BUILD_ROOT=$out/build/userland \
 		sh "$here/pkg/pkgbuild.sh" "$1" > "$out/build/userland/$_rr.log" 2>&1 || {
 		tail -20 "$out/build/userland/$_rr.log" >&2
@@ -656,6 +693,17 @@ roll_recipe() {	# roll_recipe <package dir>
 		cmp -s "$p" "$out/userland/pkgs/${p##*/}" 2>/dev/null || cp "$p" "$out/userland/pkgs/"
 	done
 	grep '^pkg ' "$out/build/userland/$_rr/BUILD.txt" | sed "s|$out/||"
+	say "userland: $_rr done in $(took "$_rs")"
+}
+
+roll_all() {	# roll_all <package dir>...: each, in this order
+	_ra_n=$# _ra_i=0
+	say "userland: $_ra_n package(s); each one's build log is out/build/userland/<name>.log; follow the newest with:"
+	say "  tail -f \"\$(ls -t out/build/userland/*.log | head -1)\""
+	for _ra_d; do
+		_ra_i=$((_ra_i + 1))
+		roll_recipe "$_ra_d" "$_ra_i" "$_ra_n"
+	done
 }
 
 # host_pkgtools: the host pkgmk and pkgtrans every roll uses, make dist's
@@ -750,12 +798,15 @@ step_kspace() {
 	export AMIX_PORT_URL AMIX_PORT_REPO AMIX_PAULA_REPO AMIX_FETCH_REPO
 	missing= waiting=
 	kdirs=$(kspace_dirs) || exit 1
+	_kn=$(echo $kdirs | wc -w) _ki=0
 	for d in $kdirs; do
+		_ki=$((_ki + 1))
 		if [ ! -f "$top/$d/pkg/build.sh" ]; then
 			missing="$missing $d"
 			continue
 		fi
-		echo "--- $d"
+		_kss=$(date +%s)
+		say "kspace: $d ($_ki of $_kn) ..."
 		# exit 3: an input outside the recipe is absent (a cut's output); the
 		# hook has printed its [MISSING] line, and the rest still run
 		rc=0
@@ -769,6 +820,7 @@ step_kspace() {
 					exit 1
 				fi
 			done
+			say "kspace: $d done in $(took "$_kss")"
 			;;
 		3) waiting="$waiting $d" ;;
 		*) echo "[FAIL] kspace: $d/pkg/build.sh failed (exit $rc)" >&2; exit 1 ;;
@@ -927,9 +979,7 @@ step_userland() {
 	rm -rf "${out:?}/userland" "${out:?}/build/userland"
 	mkdir -p "$out/build/userland" "$out/userland/pkgs"
 	order=$(build_order) || exit 1
-	for d in $order; do
-		roll_recipe "$d"
-	done
+	roll_all $order
 	python3 -I "$here/pkg/pkgmeta" guard "$out/userland/pkgs"
 }
 
@@ -949,9 +999,7 @@ run() {
 		order=$(build_order "${1#recipes/}") || exit 1
 		host_pkgtools
 		mkdir -p "$out/build/userland"
-		for d in $order; do
-			roll_recipe "$d"
-		done
+		roll_all $order
 		;;
 	catalogs) step_catalogs ;;
 	media) step_media ;;

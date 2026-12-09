@@ -35,6 +35,7 @@ case ${PINNED_ONLY:-0} in
 *) echo "publish-image: PINNED_ONLY is 0 or 1, not '$PINNED_ONLY'" >&2; exit 2 ;;
 esac
 
+sh "$top/tools/host-setup" --need container || exit 1
 "$here/check-image" "$dist"
 "$here/extract-g14.sh" --check "$dist"
 "$here/container-media.sh" --check "$dist" "$media"
