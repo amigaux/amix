@@ -111,15 +111,30 @@ with `CONTAINER=podman`) and network access to GitHub and the GNU mirrors.
 
 ## The dist workflow
 
-`.github/workflows/dist.yml` is the proof of make dist, run by
-hand (workflow_dispatch). It fetches amix-system at its pin, takes the build
+`.github/workflows/dist.yml` is the proof of make dist. It runs on `master`
+only:
+
+- weekly, on Mondays at 04:23 UTC;
+- on every push to `master` that touches the build: `build/`, `userland/`,
+  `kernel/`, `toolchain/`, `system/`, `release/`, `media/`, the workflow itself
+  or `docs/BUILDING.md`. A push that changes only `CHANGELOG.md` files or other
+  documents does not start it. Pushes during a run wait for it, and only the
+  newest waiting one runs;
+- by hand (workflow_dispatch) before every release, and whenever a maintainer
+  wants one.
+
+Like `ci.yml` it is not required for a push: a red run starts an
+investigation, it does not block anything. It fetches amix-system at its pin, takes the build
 container from the same cache as the kit job (the same key, so either job's
 image serves both), and runs `build/dist-proof`: make dist twice, from two
 clean clones of the commit at two different paths and on two filesystems, and
 the two locks compared. The second filesystem is a fresh ext4 in a sparse file,
 mounted for the job: its directory hash seed is its own, so a build that depends
 on the order a directory lists in fails here. Given a lock of record (`release/amix-<version>.lock`, the
-dispatch's `lock` input), each run is also checked against it. The release step
+dispatch's `lock` input), each run is also checked against it. A scheduled or
+pushed run has none: a lock of record names the commit it was built at and is
+committed after it, so no `HEAD` of `master` has its own; those runs compare
+their two locks with each other, and the summary says so. The release step
 runs as a public rebuild (`RELEASE_PUBLIC=1`, `docs/BUILDING.md`), with the stock
 packages from their release assets and no published tree, so its tree has no older
 versions. Only `media` may be a known gap, while an input it takes by sha256 is
@@ -127,7 +142,28 @@ not to be had; a gap in any other step, or any other failure, fails the run. The
 sha256, and after the proof the free space of both clones' filesystems, whatever the
 result. The locks, the step logs and the catalogs are kept as the run's `dist-proof`
 artifact. A cold image build reports its time in the summary. The job's
-limit is 345 minutes (the image build 210, the two make dist runs 180).
+limit is 345 minutes (the image build 210, the two make dist runs 300).
+
+### A red run
+
+A red run is read the working day it happens, and a red run on `master` comes
+before new work. Each is one of three kinds, and the fix follows the kind:
+
+- **Our commit.** A change in this repository broke the build or made it
+  depend on the machine: the step log names the step, and the commit range
+  since the last green run holds the cause. It is fixed on `master` like any
+  release-line fault.
+- **The outside world changed.** Something the build fetches or runs on, and
+  does not pin, behaved differently: the runner's image, a site that was down,
+  the snapshot service, a kernel limit the runner sets otherwise. The build is
+  made independent of it where it can be; what a stranger could meet as well
+  gets a line in `docs/BUILDING.md`.
+- **The test is wrong.** The workflow or `build/dist-proof` judged a good build
+  bad (a timeout too short, a full disk of its own making, a check that no
+  longer fits). The workflow is fixed; nothing in the build changes.
+
+Before a release it is run by hand on the commit the release is made from,
+and that run must be green.
 
 The job records the runner's CPU model and CPU count, memory and disk space in
 the summary. Both clones run on that one runner, so the two locks say nothing

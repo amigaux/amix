@@ -28,6 +28,10 @@ The full guide is
 [Building one package, the easy way](userland/packages/README.md#building-one-package-the-easy-way);
 its "A new package" part shows how to port your own software.
 
+To compile one C program of your own you need only docker:
+`tools/amix-cc hello.c -o hello`
+([Compile your own program](docs/BUILDING.md#compile-your-own-program)).
+
 ## Build it yourself
 
 `make dist` builds the whole release from this repository, every kernel,
