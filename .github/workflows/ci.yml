@@ -52,6 +52,8 @@ jobs:
         run: tools/test-privacy-check
       - name: release-check self-test
         run: tools/test-release-check
+      - name: amix-cc self-test
+        run: tools/test-amix-cc
       - name: kernel/dlm host tests
         run: make -C kernel/dlm test
       - name: kernel/modules monsw host test

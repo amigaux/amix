@@ -1,0 +1,102 @@
+#!/bin/sh
+# test-amix-cc: amix-cc's self-test. A stub container tool records the command
+# amix-cc would run, so the test needs no docker. It checks the image
+# (image.ref's dist line, equal to the digest built into the script and to the
+# one docs/BUILDING.md shows), the flags (equal to gcc14-env.sh's defaults),
+# the user ids, the refusals and the exit status. With AMIX_CC_LIVE=1 it also
+# compiles a hello.c in the real image, which must be here already (docker
+# image inspect), and checks the program it writes.
+#
+# MIT licence, see LICENSE at the top of the repository.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+top=$(cd "$here/.." && pwd)
+cc=$here/amix-cc
+fails=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fails=$((fails + 1)); }
+
+t=$(mktemp -d "${TMPDIR:-/tmp}/test-amix-cc.XXXXXX")
+trap 'rm -rf "$t"' EXIT
+cat > "$t/stub" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$@" > "$STUB_LOG"
+exit "${STUB_RC:-0}"
+EOF
+chmod +x "$t/stub"
+mkdir "$t/podman"
+cp "$t/stub" "$t/podman/podman"
+export STUB_LOG="$t/args"
+
+ref=$(awk '$1 == "dist" { print $2; exit }' "$top/toolchain/image.ref")
+[ "$("$cc" --image)" = "$ref" ] && ok "--image is image.ref's dist line" || bad "--image: $("$cc" --image)"
+grep -qx "AMIX_CC_DEFAULT=$ref" "$cc" && ok "the built-in digest equals image.ref" ||
+	bad "AMIX_CC_DEFAULT in amix-cc differs from image.ref's dist line: update it"
+grep -q "^  $ref \\\\\$" "$top/docs/BUILDING.md" && ok "docs/BUILDING.md shows image.ref's digest" ||
+	bad "docs/BUILDING.md's docker run line names another image than image.ref: update it"
+
+# the flags are the userland packages' defaults
+env=$top/build/pkg/common/gcc14-env.sh
+arch=$(sed -n 's/^AMIX_ARCH_FLAGS="\${AMIX_ARCH_FLAGS:-\(.*\)}"$/\1/p' "$env")
+predefs=$(sed -n 's/^AMIX_PREDEFS="\${AMIX_PREDEFS:--\(.*\)}"$/-\1/p' "$env")
+grep -qx "PREDEFS=\"$predefs\"" "$cc" && ok "predefines equal gcc14-env.sh's" || bad "PREDEFS differ from gcc14-env.sh ($predefs)"
+grep -qx "FLAGS=\"$arch -O2 -Wall\"" "$cc" && ok "flags equal gcc14-env.sh's" || bad "FLAGS differ from gcc14-env.sh ($arch -O2 -Wall)"
+
+# the command it runs
+mkdir "$t/w"
+cd "$t/w"
+CONTAINER="$t/stub" "$cc" hello.c -o hello; rc=$?
+want="run
+--rm
+--network=none
+--user=$(id -u):$(id -g)
+-v
+$t/w:/work
+-w
+/work
+$ref
+m68k-elf-gcc"
+[ $rc -eq 0 ] && [ "$(head -10 "$t/args")" = "$want" ] && ok "docker run as the caller, here, by digest" ||
+	{ bad "the run command (rc $rc):"; cat "$t/args"; }
+[ "$(tail -3 "$t/args" | tr '\n' ' ')" = "hello.c -o hello " ] && grep -qx -- -m68020-60 "$t/args" &&
+	grep -qx -- -mno-strict-align "$t/args" && ok "flags first, the caller's arguments last" || bad "argument order"
+
+CONTAINER="$t/podman/podman" "$cc" hello.c
+grep -qx -- --userns=keep-id "$t/args" && ! grep -q -- --user= "$t/args" && ok "podman keeps the ids itself" || bad "podman ids"
+
+STUB_RC=7 CONTAINER="$t/stub" "$cc" hello.c; rc=$?
+[ $rc -eq 7 ] && ok "the compiler's exit status comes back" || bad "exit status $rc, not 7"
+
+AMIX_CC_IMAGE=example/img@sha256:00 CONTAINER="$t/stub" "$cc" hello.c
+grep -qx example/img@sha256:00 "$t/args" && ok "AMIX_CC_IMAGE overrides" || bad "AMIX_CC_IMAGE"
+
+for a in /etc/passwd ../x.c a/../../x.c -I/usr/include -o/tmp/x -I../inc; do
+	rm -f "$t/args"
+	CONTAINER="$t/stub" "$cc" x.c "$a" 2> "$t/err"; rc=$?
+	[ $rc -eq 2 ] && [ ! -e "$t/args" ] && grep -q "outside the current directory" "$t/err" &&
+		ok "refuses $a" || bad "did not refuse $a (rc $rc)"
+done
+CONTAINER="$t/stub" "$cc" 2> /dev/null; [ $? -eq 2 ] && ok "no arguments: usage, exit 2" || bad "no arguments"
+
+# copied alone, without a checkout: the built-in digest
+cp "$cc" "$t/amix-cc"
+[ "$("$t/amix-cc" --image)" = "$ref" ] && ok "alone, it runs the built-in digest" || bad "alone: $("$t/amix-cc" --image)"
+
+if [ "${AMIX_CC_LIVE:-}" = 1 ]; then
+	tool=${CONTAINER:-docker}
+	if "$tool" image inspect "$ref" > /dev/null 2>&1; then
+		printf '#include <stdio.h>\nint main(void) { char b[16]; snprintf(b, sizeof b, "%%d", 4); printf("%%s\\n", b); return 0; }\n' > hello.c
+		"$cc" hello.c -o hello && [ -O hello ] && ok "live: hello compiled, owned by the caller" || bad "live compile"
+		n=$("$tool" run --rm --network=none -v "$t/w:/work" -w /work "$ref" m68k-elf-readelf -d hello |
+			sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p')
+		[ "$n" = /usr/lib/libc.so.1 ] && ok "live: it needs only /usr/lib/libc.so.1" || bad "live: NEEDED $n"
+	else
+		bad "live: $ref is not here (docker pull it first)"
+	fi
+fi
+
+cd "$top"
+[ $fails -eq 0 ] && { echo "test-amix-cc: PASS"; exit 0; }
+echo "test-amix-cc: $fails FAILED"
+exit 1

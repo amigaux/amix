@@ -20,6 +20,45 @@ Run them from the top of the checkout. A relative path you give make dist
 (`SYSTEM`, `LOCK`, …) is read from there. `make dist` ends with `make dist: done;
 out/` and exits 0.
 
+## Compile your own program
+
+To compile a program of your own you need docker and nothing else: no clone of
+gcc14-cross-amix, no `make tools`. `tools/amix-cc` runs the GCC 14 cross compiler
+of the published build image (`toolchain/image.ref`, pulled by digest on first
+use, 3 GB), as you, in the current directory:
+
+```sh
+tools/amix-cc hello.c -o hello     # from the directory that holds hello.c
+file hello                         # ELF 32-bit MSB executable, Motorola m68k, 68020 ...
+```
+
+The script also works copied on its own. Without a checkout it is this one
+`docker run`:
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/work -w /work \
+  ghcr.io/amigaux/amix-toolchain@sha256:d71226a5ff4808ea9703282e5e3a6f7883cb0888550c176bcdc92a4d6b2c18d1 \
+  m68k-elf-gcc -Dunix -D__unix -D__unix__ -D__svr4__ -DAMIX -D__AMIX -D__AMIX__ -Dm68k -D__m68k \
+  -m68020-60 -mno-strict-align -O2 -Wall -o hello hello.c
+```
+
+The flags are those our packages are built with. The code runs on a 68020 to
+68060 with a 68881/68882 or an 040/060 FPU, and the compiler never emits the
+64-bit multiply and divide that the 68060 lacks. The program needs only
+`/usr/lib/libc.so.1`, which every Amix box has, because the toolchain's runtime
+(C99 `snprintf` and friends) is linked into it. Two limits remain:
+- libc's own `printf` prints `%lld` wrong; use `snprintf` for 64-bit values.
+- A program that computes with floating point needs an FPU, or a kernel that
+  emulates one.
+
+`tools/test-amix-cc` tests the script.
+
+To get it onto the box, use FTP in binary mode (`ftp <box>`, `binary`,
+`put hello`). With the dropbear package installed, `scp hello root@<box>:` works
+too. Then run `chmod +x hello && ./hello` there. On the box itself, the
+compiler is the stock AT&T `cc` (`/usr/ccs/bin/cc`, an ANSI C89 compiler from
+1991, installed with the system); we ship no native GCC.
+
 ## What you need
 
 - **Linux on x86-64, with docker.** That is the supported build host. podman

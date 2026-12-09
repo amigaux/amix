@@ -6,6 +6,16 @@ files), the privacy check every push passes, and `dmamask`.
 
 Tools that run on the box itself are ordinary packages under `userland/`.
 
+## amix-cc
+
+`amix-cc` compiles a C program for Amix on a machine that has only docker
+(`tools/amix-cc hello.c -o hello`). It runs `m68k-elf-gcc` from the published
+build image named by `toolchain/image.ref`, with our packages' flags, as the
+calling user, in the current directory. [docs/BUILDING.md](../docs/BUILDING.md#compile-your-own-program)
+says what the program needs on the box and how to get it there. `test-amix-cc`
+tests it with a stub in place of docker. With `AMIX_CC_LIVE=1`, it also
+compiles with the real image.
+
 ## privacy-check
 
 `privacy-check` is the gate before anything reaches the public repository: it

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — tools/amix-cc: compile your own C program (35dbeaf5)
+
+tools/amix-cc compiles a C program for Amix with only docker, using the published build image and our packages' flags. docs/BUILDING.md "Compile your own program" covers compiling, copying the program to the box and running it; the README points to it. test-amix-cc runs in CI. Proven on the 1.1 k30 and k46 base images.
+
 ## 2026-12-09 — the dist workflow runs weekly and on build pushes (ed138108)
 
 .github/workflows/dist.yml (make dist twice from two clean clones on a GitHub runner, locks compared) ran by hand only, last on 2026-11-07. It now also runs every Monday and on every push to master that touches the build (build, userland, kernel, toolchain, system, release, media, the workflow itself, docs/BUILDING.md; not a push of CHANGELOG.md files alone). It is not a required check: a red run starts an investigation. Scheduled and pushed runs take no lock of record and compare the two runs with each other. The proof step may take 300 minutes. docs/ci.md says when it runs and how a red run is classed.

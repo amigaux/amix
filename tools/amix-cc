@@ -1,0 +1,68 @@
+#!/bin/sh
+# amix-cc: compile a C program for Amix on a machine that has docker and
+# nothing else, with the GCC 14 cross compiler of the published build image.
+#
+# MIT licence, see LICENSE at the top of the repository.
+#
+# Usage: tools/amix-cc [gcc arguments]      e.g. tools/amix-cc hello.c -o hello
+#        tools/amix-cc --image              print the image it runs, and exit
+#
+# Runs m68k-elf-gcc in the build image, as the calling user, in the current
+# directory (mounted as /work): every file it reads or writes must be at or
+# below the current directory, so an argument starting with / or ../ is
+# refused. The flags are our userland packages' (build/pkg/common/gcc14-env.sh):
+# the platform predefines, -m68020-60 (68020 to 68060, the 68881 FPU set,
+# never the 64-bit MUL/DIV the 68060 lacks), -mno-strict-align, -O2 -Wall.
+# Your own arguments come after them, so a later -O or -std wins. The program
+# needs only /usr/lib/libc.so.1, which every Amix box has: the toolchain's
+# runtime (C99 snprintf and friends) is linked into it.
+#
+# The image is the `dist` line of toolchain/image.ref beside this script, by
+# digest; without a checkout (the script copied alone) the digest below, which
+# test-amix-cc keeps equal to image.ref. docker pulls it on first use (3 GB).
+# Environment:
+#   CONTAINER     docker (default) or podman
+#   AMIX_CC_IMAGE another image reference to run
+set -eu
+
+AMIX_CC_DEFAULT=ghcr.io/amigaux/amix-toolchain@sha256:d71226a5ff4808ea9703282e5e3a6f7883cb0888550c176bcdc92a4d6b2c18d1
+PREDEFS="-Dunix -D__unix -D__unix__ -D__svr4__ -DAMIX -D__AMIX -D__AMIX__ -Dm68k -D__m68k"
+FLAGS="-m68020-60 -mno-strict-align -O2 -Wall"
+
+tool=${CONTAINER:-docker}
+refs="$(cd "$(dirname "$0")" && pwd)/../toolchain/image.ref"
+if [ -n "${AMIX_CC_IMAGE:-}" ]; then
+	img=$AMIX_CC_IMAGE
+elif [ -f "$refs" ]; then
+	img=$(awk '$1 == "dist" { print $2; exit }' "$refs")
+	[ -n "$img" ] || { echo "[FAIL] amix-cc: $refs has no dist line" >&2; exit 2; }
+else
+	img=$AMIX_CC_DEFAULT
+fi
+
+case ${1:-} in
+--image) echo "$img"; exit 0 ;;
+'') echo "usage: amix-cc [gcc arguments], e.g. amix-cc hello.c -o hello" >&2; exit 2 ;;
+esac
+
+for a in "$@"; do
+	case $a in
+	/*|../*|*/../*|..|-[IoL]/*|-[IoL]../*|-include/*)
+		echo "[FAIL] amix-cc: '$a' is outside the current directory, which is all the compiler sees" >&2
+		echo "       (run amix-cc from a directory that holds every file it needs)" >&2
+		exit 2 ;;
+	esac
+done
+
+command -v "$tool" > /dev/null 2>&1 || { echo "[FAIL] amix-cc: $tool not found (set CONTAINER=podman to use podman)" >&2; exit 2; }
+
+# the calling user's ids, so what the compiler writes is yours; rootless
+# podman maps them itself
+case ${tool##*/} in
+podman) user="--userns=keep-id" ;;
+*) user="--user=$(id -u):$(id -g)" ;;
+esac
+
+# shellcheck disable=SC2086 # PREDEFS and FLAGS are word lists
+exec "$tool" run --rm --network=none "$user" -v "$PWD:/work" -w /work "$img" \
+	m68k-elf-gcc $PREDEFS $FLAGS "$@"
