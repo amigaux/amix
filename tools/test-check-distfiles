@@ -1,0 +1,125 @@
+#!/bin/sh
+# test-check-distfiles: check-distfiles' self-test. A throwaway checkout with
+# a recipe, a recipe's own amix_fetch, a fork recipe, a test recipe and two
+# .distfile files; a stub curl serves URLs from a directory, so nothing goes
+# to the network. Needs Python 3 and git.
+#
+# MIT licence, see LICENSE at the top of the repository.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+fails=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fails=$((fails + 1)); }
+
+t=$(mktemp -d "${TMPDIR:-/tmp}/test-check-distfiles.XXXXXX")
+trap 'rm -rf "$t"' EXIT
+web=$t/web
+mkdir -p "$web" "$t/r"
+# the stub: a URL is the file $web/<URL with every / and : made _>
+cat > "$t/curl" <<'EOF'
+#!/bin/sh
+o= w= u=
+while [ $# -gt 0 ]; do
+	case $1 in
+	-o) o=$2; shift ;;
+	-w) w=$2; shift ;;
+	-r|--max-time|--retry) shift ;;
+	-*) ;;
+	*) u=$1 ;;
+	esac
+	shift
+done
+f=$STUB_WEB/$(printf %s "$u" | tr '/:' '__')
+if [ -f "$f" ]; then
+	[ "$o" = /dev/null ] || cp "$f" "$o"
+	[ -z "$w" ] || printf 200
+	exit 0
+fi
+[ -z "$w" ] || printf 404
+exit 22
+EOF
+chmod +x "$t/curl"
+export CURL="$t/curl" STUB_WEB="$web"
+serve() { printf %s "$2" > "$web/$(printf %s "$1" | tr '/:' '__')"; }
+sha() { printf %s "$1" | sha256sum | cut -c1-64; }
+D=https://github.com/amigaux/amix-distfiles/releases/download
+
+cd "$t/r"
+git init -q .
+mkdir -p userland/packages/foo userland/packages/forked build/pkg/tests/recipes/bar toolchain
+cat > userland/packages/foo/package.sh <<EOF
+NAME=foo
+VERSION=1.0
+URL=https://example.org/foo-1.0.tar.gz
+SHA256=$(sha foo-bytes)
+EOF
+cat > userland/packages/foo/build.sh <<EOF
+build() {
+	amix_fetch https://example.org/extra.tar.gz \\
+		$(sha extra-bytes) "\$SRC/extra.tar.gz" \\
+		"$D/\$NAME-\$VERSION/extra.tar.gz" || exit 1
+}
+EOF
+printf 'NAME=forked\nVERSION=2\nFORKPIN=x.pin\nURL=https://example.org/f.tgz\nSHA256=%s\n' "$(sha f)" > userland/packages/forked/package.sh
+printf 'NAME=bar\nVERSION=3\nURL=https://example.org/bar.tgz\nSHA256=%s\n' "$(sha bar)" > build/pkg/tests/recipes/bar/package.sh
+echo "https://example.org/tool.tgz $(sha tool-bytes) $D/tool-1/tool.tgz" > toolchain/tool.distfile
+echo "$D/ours-1/ours.img $(sha ours-bytes)" > toolchain/ours.distfile
+git add . && git -c user.name=t -c user.email=t@t commit -qm one
+
+serve https://example.org/foo-1.0.tar.gz foo-bytes
+serve "$D/foo-1.0/foo-1.0.tar.gz" foo-bytes
+serve https://example.org/extra.tar.gz extra-bytes
+serve "$D/foo-1.0/extra.tar.gz" extra-bytes
+serve https://example.org/tool.tgz tool-bytes
+serve "$D/tool-1/tool.tgz" tool-bytes
+serve "$D/ours-1/ours.img" ours-bytes
+
+run() { python3 -I "$here/check-distfiles" "$@" "$t/r" > "$t/out" 2>&1; }
+run; rc=$?
+[ $rc = 0 ] && grep -q "4 pin(s), 0 copy failure(s), 0 original(s) not answering" "$t/out" &&
+	ok "every copy there: exit 0, four pins" || { bad "all there (rc $rc)"; cat "$t/out"; }
+grep -q "ok     userland/packages/foo/build.sh: $D/foo-1.0/extra.tar.gz" "$t/out" &&
+	ok "a recipe's own amix_fetch, its copy named from NAME and VERSION" || bad "build.sh amix_fetch"
+grep -q "forked\|recipes/bar" "$t/out" && bad "a fork recipe or a test recipe was checked" ||
+	ok "fork recipes and build/pkg/tests' recipes are not checked"
+grep -q "ok     toolchain/ours.distfile: $D/ours-1/ours.img" "$t/out" &&
+	ok "a distfile whose URL is ours is its own copy" || bad "own-URL distfile"
+
+rm "$web/$(printf %s "https://example.org/tool.tgz" | tr '/:' '__')"
+run; rc=$?
+[ $rc = 0 ] && grep -q "\[WARN\] toolchain/tool.distfile: the original https://example.org/tool.tgz does not answer (404)" "$t/out" &&
+	grep -q "1 original(s) not answering" "$t/out" && ok "an original that does not answer: a warning, exit 0" ||
+	{ bad "original down (rc $rc)"; cat "$t/out"; }
+
+rm "$web/$(printf %s "$D/foo-1.0/foo-1.0.tar.gz" | tr '/:' '__')"
+run; rc=$?
+[ $rc = 1 ] && grep -q "\[FAIL\] userland/packages/foo/package.sh: no copy at $D/foo-1.0/foo-1.0.tar.gz (404)" "$t/out" &&
+	ok "a missing copy: FAIL, exit 1" || { bad "missing copy (rc $rc)"; cat "$t/out"; }
+serve "$D/foo-1.0/foo-1.0.tar.gz" other-bytes
+run; rc=$?
+[ $rc = 1 ] && grep -q "\[FAIL\] userland/packages/foo/package.sh: $D/foo-1.0/foo-1.0.tar.gz has other bytes" "$t/out" &&
+	ok "a copy with other bytes: FAIL, exit 1" || { bad "other bytes (rc $rc)"; cat "$t/out"; }
+
+# --since: only the pins in files changed since REV
+one=$(git rev-parse HEAD)
+echo "# a comment" >> toolchain/ours.distfile
+git commit -qam two
+run --since "$one"; rc=$?
+[ $rc = 0 ] && grep -q "1 pin(s)" "$t/out" && grep -q "toolchain/ours.distfile" "$t/out" &&
+	ok "--since: only the changed file's pins (the broken foo is not looked at)" || { bad "--since (rc $rc)"; cat "$t/out"; }
+sed -i 's/VERSION=1.0/VERSION=1.0/' userland/packages/foo/package.sh
+echo "# touched" >> userland/packages/foo/package.sh
+git commit -qam three
+run --since HEAD~1; rc=$?
+[ $rc = 1 ] && grep -q "2 pin(s)" "$t/out" && ok "--since: a changed package.sh brings its build.sh pins too" ||
+	{ bad "--since package.sh (rc $rc)"; cat "$t/out"; }
+run --since 0000000000000000000000000000000000000000; rc=$?
+grep -q "is not a commit here: every pin is checked" "$t/out" && grep -q "4 pin(s)" "$t/out" &&
+	ok "--since an unknown commit (a new branch's push): every pin" || { bad "--since unknown"; cat "$t/out"; }
+python3 -I "$here/check-distfiles" --bogus > /dev/null 2>&1; [ $? = 2 ] && ok "usage: exit 2" || bad "usage"
+
+cd /
+[ $fails -eq 0 ] && { echo "test-check-distfiles: PASS"; exit 0; }
+echo "test-check-distfiles: $fails FAILED"
+exit 1

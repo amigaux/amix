@@ -9,8 +9,11 @@ finding to fix, not a gate.
 | Job | Step | Command |
 |-----|------|---------|
 | privacy | the privacy check over the new commits | `tools/ci-privacy-check` (`tools/privacy-check --range BASE..HEAD`) |
+| distfiles | the copies on amix-distfiles of the source pins the push or pull request changes | `tools/check-distfiles --since BASE` |
 | tests | the privacy check's self-test | `tools/test-privacy-check` |
 | tests | the release content check's self-test (directories, datastreams, ISOs, floppy and disk images, known-bad modules, and two ufs disk images fetched as distfiles) | `tools/test-release-check` |
+| tests | amix-cc's self-test (a stub in place of docker) | `tools/test-amix-cc` |
+| tests | check-distfiles' self-test (a stub in place of curl) | `tools/test-check-distfiles` |
 | tests | kernel/dlm host tests | `make -C kernel/dlm test` |
 | tests | kernel/modules monsw host test | `make -C kernel/modules/monsw/module test` |
 | tests | kernel/modules ramdisk host test | `make -C kernel/modules/ramdisk/module test` |
@@ -116,10 +119,14 @@ only:
 
 - weekly, on Mondays at 04:23 UTC;
 - on every push to `master` that touches the build: `build/`, `userland/`,
-  `kernel/`, `toolchain/`, `system/`, `release/`, `media/`, the workflow itself
-  or `docs/BUILDING.md`. A push that changes only `CHANGELOG.md` files or other
-  documents does not start it. Pushes during a run wait for it, and only the
-  newest waiting one runs;
+  `kernel/`, `toolchain/`, `system/`, `release/`, `media/`, the workflow
+  itself, or the content check the release and media steps run
+  (`tools/release-check`, `tools/privacy-check`, `tools/lib/`, its allow and
+  known-bad lists). A push that changes only `CHANGELOG.md` files, or only
+  other files (`docs/`, the rest of `tools/`, the READMEs at the top), does not
+  start it. Other documents inside them do: the kit carries `kernel/dlm`'s, and a
+  commit in a package's directory moves that package's time stamps. Pushes
+  during a run wait for it, and only the newest waiting one runs;
 - by hand (workflow_dispatch) before every release, and whenever a maintainer
   wants one.
 
@@ -141,7 +148,10 @@ versions. Only `media` may be a known gap, while an input it takes by sha256 is
 not to be had; a gap in any other step, or any other failure, fails the run. The summary lists each step and the lock's
 sha256, and after the proof the free space of both clones' filesystems, whatever the
 result. The locks, the step logs and the catalogs are kept as the run's `dist-proof`
-artifact. A cold image build reports its time in the summary. The job's
+artifact: `build/dist-proof` copies them into `proof/kept/<run>/`, and only
+that directory is uploaded, since `out/build` holds staging trees with
+directories only root may list. The step logs are also taken from the two run
+directories by name, in case the job is cut off before dist-proof copies them. A cold image build reports its time in the summary. The job's
 limit is 345 minutes (the image build 210, the two make dist runs 300).
 
 ### A red run
@@ -178,6 +188,28 @@ dispatch's `cold_image` input builds the image from scratch even when the cache
 has it, leaves the cache as it is, keeps `image/cached-vs-cold.diff`, and runs
 make dist in the new image.
 
+The image is the runner's own: built here from `toolchain/Containerfile` and
+the pins, or loaded from the cache of such a build. It is never the published
+image `toolchain/image.ref` names, which is what `make tools` gives a builder.
+So a green run says nothing about that image: the two may have the same pins
+and still differ in what the snapshot service served when each was built.
+
 The container runs as the runner's uid, which has no name in the image:
 `build/dist.sh` mounts the image's passwd and group with the caller added,
 since the host pkgtools' smoke tests ask `id`.
+
+## The distfiles workflow
+
+A build takes each source from its original site, and when that fails from
+our copy, a release asset of `amigaux/amix-distfiles`; the sha256 pin decides
+either way. A copy that is missing is only noticed the day the original site
+is down, so `.github/workflows/distfiles.yml` checks every copy: weekly, on
+Mondays at 04:53 UTC, and by hand. It needs no build and takes a few minutes.
+`tools/check-distfiles` downloads each copy and compares it with its pin: a
+copy that is missing or has other bytes fails the run. It also asks each
+original for its first byte, and lists the ones that do not answer as
+warnings: those are the sources whose copy is carrying builds that week. The
+summary shows the failures and the warnings. The `distfiles` job of `ci.yml`
+runs the same check on the pins a push or pull request changes, so a new pin
+whose copy is not uploaded shows at once. Uploading a copy is a publish, done
+by a maintainer.

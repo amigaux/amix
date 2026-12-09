@@ -1,0 +1,30 @@
+# Our copies of the sources: every source pin's copy on amigaux/amix-distfiles
+# is there with the pinned bytes (tools/check-distfiles), and which original
+# sites did not answer. Weekly and by hand; needs no build. Not required for a
+# push. See docs/ci.md.
+name: distfiles
+
+on:
+  schedule:
+    - cron: '53 4 * * 1'   # Mondays 04:53 UTC, on master (the default branch)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  copies:
+    name: every source's copy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: the copies, and the originals that do not answer
+        run: |
+          rc=0
+          tools/check-distfiles > check.log || rc=$?
+          cat check.log
+          { echo '### the source copies'; echo '```'; grep -v '^ok ' check.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc

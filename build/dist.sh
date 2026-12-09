@@ -95,7 +95,8 @@
 # Before any step: SYSTEM (or AMIX_SYSTEM; default the amix-system checkout
 # beside the main working tree) must match system/MANIFEST.sha256, and the
 # checkout must not be shallow, since a package's epoch is its directory's
-# last commit. Exit 0 done, 1 failed, 2 usage, 3 a gap: an input or a step that
+# last commit; `dist` also needs ROM_MANIFEST and PRIVACY_PATTERNS, or
+# RELEASE_PUBLIC=1, so it does not gap at release and media after the rest. Exit 0 done, 1 failed, 2 usage, 3 a gap: an input or a step that
 # is not there yet. (`make` itself reports any failure of its recipe as 2.)
 set -eu
 
@@ -191,6 +192,15 @@ dist_loop() {
 	echo "make dist: done; out/"
 }
 
+# what make tools says last, when the images are there: the commands that use them
+tools_next() {
+	_tn=${SYSTEM:-../amix-system}
+	echo "make tools: done; the build images are ready. Next, from the top of this checkout:"
+	echo "  make dist SYSTEM=$_tn RELEASE_PUBLIC=1    the whole release (docs/BUILDING.md)"
+	echo "  make recipes/<name> SYSTEM=$_tn           one package, e.g. make recipes/grep"
+	echo "  tools/amix-cc hello.c -o hello            a C program of your own"
+}
+
 # --- outside the container: preconditions, then run there --------------------
 if [ "${1:-}" = tools ]; then
 	img=${AMIX_IMAGE:-amix-toolchain:dist} mimg=${AMIX_MEDIA_IMAGE:-amix-toolchain:media}
@@ -203,6 +213,7 @@ if [ "${1:-}" = tools ]; then
 		echo "make tools: building the images from source (no toolchain/image.ref)"
 	elif "$top/toolchain/image-pull" "$refs" "$img" "$mimg"; then
 		echo "make tools: $img and $mimg are the published images (toolchain/image.ref)"
+		tools_next
 		exit 0
 	else
 		echo "make tools: [WARN] the published images were not taken (above); building them from source" >&2
@@ -222,15 +233,37 @@ if [ "${1:-}" = tools ]; then
 		}
 	fi
 	echo "make tools: $img and $mimg built from source"
+	tools_next
 	exit 0
 fi
+# make dist without the content check's two lists and without RELEASE_PUBLIC=1
+# would build for an hour and then gap at release and media: it stops before
+# the first step instead, naming the command (a lone release or media step
+# still gaps, as it did). A list named but not there stops it too.
+dist_lists() {
+	[ "$1" = dist ] || return 0
+	for v in ROM_MANIFEST PRIVACY_PATTERNS; do
+		eval "p=\${$v:-}"
+		[ -z "$p" ] || [ -f "$p" ] || { echo "[FAIL] make dist: $v=$p is not a file" >&2; exit 1; }
+	done
+	[ -z "${RELEASE_PUBLIC:-}" ] || return 0
+	[ -n "${ROM_MANIFEST:-}" ] && [ -n "${PRIVACY_PATTERNS:-}" ] && return 0
+	echo "[FAIL] make dist: the release and media steps' content check needs the maintainers' ROM_MANIFEST=<file>" >&2
+	echo "       and PRIVACY_PATTERNS=<file>, or RELEASE_PUBLIC=1 for its public tests (docs/BUILDING.md); a public rebuild:" >&2
+	echo "       make dist${SYSTEM:+ SYSTEM=$SYSTEM} RELEASE_PUBLIC=1" >&2
+	exit 1
+}
 if [ -z "${AMIX_IN_CONTAINER:-}" ]; then
+	[ "$1" != dist ] || [ -n "${RELEASE_PUBLIC:-}" ] || [ -n "${ROM_MANIFEST:-}" ] || dist_public_hint=" RELEASE_PUBLIC=1"
 	sys=${SYSTEM:-${AMIX_SYSTEM:-}}
 	[ -n "$sys" ] || { AMIX_TOP=$top; . "$here/pkg/layout.sh"; sys=${AMIX_SYSTEM:-}; }
 	[ -n "$sys" ] && [ -d "$sys" ] || {
-		echo "[FAIL] make dist: no system input; SYSTEM=<amix-system checkout> (system/fetch-amix-system makes one)" >&2
+		echo "[FAIL] make $1: no amix-system checkout${sys:+ at $sys} and no SYSTEM=<checkout>; from the top of this checkout:" >&2
+		echo "       system/fetch-amix-system ../amix-system" >&2
+		echo "       make $1 SYSTEM=../amix-system${dist_public_hint:-}" >&2
 		exit 1
 	}
+	dist_lists "$1"
 	sys=$(cd "$sys" && pwd)
 	"$top/system/check-amix-system" "$sys" || exit 1
 	[ "$(git -C "$top" rev-parse --is-shallow-repository 2>/dev/null)" = false ] || {

@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+# check-distfiles: does every source pin have its copy on amigaux/amix-distfiles?
+#
+# MIT licence, see LICENSE at the top of the repository.
+#
+#     tools/check-distfiles [--since REV] [TOP]
+#
+# A build takes each source from its original site, then from our copy, a
+# release asset of amigaux/amix-distfiles (build/pkg/common/fetch.sh); the
+# sha256 pin decides. This walks every pin of the checkout TOP (default the
+# one this script is in):
+#   - each recipe's package.sh (URL, SHA256; our copy is
+#     <NAME>-<VERSION>/<the URL's file name>), not the fork recipes (FORKPIN),
+#     which fetch a commit, and not build/pkg/tests' recipes;
+#   - a recipe's own amix_fetch calls in its build.sh (URL, sha256, copy);
+#   - every *.distfile (url sha256 [copy...]; a URL that is itself on
+#     amix-distfiles is its own copy).
+# Each copy is downloaded and its sha256 compared with the pin: a copy that
+# is missing or has other bytes FAILS, since a build stops on it whenever the
+# original site is down. Each original URL is asked for its first byte, and
+# one that does not answer is a WARNING: the copy is then what builds use.
+# --since REV checks only the pins in files changed in REV..HEAD (a push's
+# new pins); an unknown REV checks all. Exit 0 every copy is there with the
+# pinned bytes, 1 one is not, 2 usage. Needs Python 3, git and curl (CURL
+# names another).
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+BASE = "https://github.com/amigaux/amix-distfiles/releases/download/"
+CURL = os.environ.get("CURL", "curl")
+
+
+def usage():
+    sys.stderr.write("usage: check-distfiles [--since REV] [TOP]\n")
+    sys.exit(2)
+
+
+def git(top, *args):
+    return subprocess.run(["git", "-C", top] + list(args), capture_output=True, text=True)
+
+
+def pins(top):
+    """[(file, url, sha256, [copy urls])]"""
+    out = []
+    for p in git(top, "ls-files", "*package.sh").stdout.split():
+        if p.startswith("build/pkg/tests/"):
+            continue
+        d = os.path.join(top, os.path.dirname(p))
+        v = subprocess.run(["sh", "-c", '. ./package.sh >/dev/null 2>&1; printf "%s|%s|%s|%s|%s" '
+                            '"${NAME:-}" "${VERSION:-}" "${URL:-}" "${SHA256:-}" "${FORKPIN:-}"'],
+                           cwd=d, capture_output=True, text=True).stdout
+        name, ver, url, sha, fork = (v.split("|") + [""] * 5)[:5]
+        if fork or not url:
+            continue
+        out.append((p, url, sha, [BASE + "%s-%s/%s" % (name, ver, url.rsplit("/", 1)[-1])]))
+        b = os.path.join(d, "build.sh")
+        if os.path.isfile(b):
+            text = open(b, errors="replace").read()
+            for m in re.finditer(r'amix_fetch\s+(\S+)\s*\\\s*\n\s*([0-9a-f]{64})\s+\S+\s*\\\s*\n\s*"([^"]+)"', text):
+                copy = m.group(3).replace("$NAME", name).replace("$VERSION", ver)
+                out.append((os.path.join(os.path.dirname(p), "build.sh"), m.group(1), m.group(2), [copy]))
+    for p in git(top, "ls-files", "*.distfile").stdout.split():
+        for line in open(os.path.join(top, p), errors="replace"):
+            w = line.split()
+            if len(w) >= 2 and not line.startswith("#"):
+                out.append((p, w[0], w[1], w[2:] or ([w[0]] if w[0].startswith(BASE) else [])))
+    return out
+
+
+def answers(url):
+    """The HTTP code of a one-byte GET of URL ("000": no answer)."""
+    r = subprocess.run([CURL, "-sL", "--max-time", "60", "-r", "0-0", "-o", os.devnull,
+                        "-w", "%{http_code}", url], capture_output=True, text=True)
+    return r.stdout.strip()[-3:] or "000"
+
+
+def sha_of(url, tmp):
+    f = os.path.join(tmp, "copy")
+    if os.path.exists(f):
+        os.remove(f)
+    r = subprocess.run([CURL, "-fsSL", "--retry", "2", "--max-time", "900", "-o", f, url],
+                       capture_output=True, text=True)
+    if r.returncode or not os.path.isfile(f):
+        return None
+    h = hashlib.sha256()
+    with open(f, "rb") as fp:
+        for chunk in iter(lambda: fp.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def main(argv):
+    since = None
+    if argv[:1] == ["--since"]:
+        if len(argv) < 2:
+            usage()
+        since, argv = argv[1], argv[2:]
+    if len(argv) > 1 or (argv and argv[0].startswith("-")):
+        usage()
+    top = os.path.abspath(argv[0] if argv else os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    if git(top, "rev-parse", "--git-dir").returncode:
+        sys.stderr.write("check-distfiles: %s is not a git checkout\n" % top)
+        return 2
+    every = pins(top)
+    if since is not None:
+        r = git(top, "diff", "--name-only", "%s..HEAD" % since)
+        if r.returncode:
+            print("check-distfiles: %s is not a commit here: every pin is checked" % since)
+        else:
+            changed = set(r.stdout.split())
+            every = [p for p in every if p[0] in changed
+                     or os.path.join(os.path.dirname(p[0]), "package.sh") in changed]
+    fails = down = 0
+    with tempfile.TemporaryDirectory(prefix="check-distfiles.") as tmp:
+        for where, url, sha, copies in every:
+            if not copies:
+                print("[FAIL] %s: %s has no copy on amix-distfiles" % (where, url))
+                fails += 1
+                continue
+            if url not in copies:
+                code = answers(url)
+                if not code.startswith(("2", "3")):
+                    print("[WARN] %s: the original %s does not answer (%s): builds take the copy" % (where, url, code))
+                    down += 1
+            for c in copies:
+                got = sha_of(c, tmp)
+                if got is None:
+                    print("[FAIL] %s: no copy at %s (%s)" % (where, c, answers(c)))
+                    fails += 1
+                elif got != sha:
+                    print("[FAIL] %s: %s has other bytes: sha256 %s, the pin %s" % (where, c, got, sha))
+                    fails += 1
+                else:
+                    print("ok     %s: %s" % (where, c))
+    print("check-distfiles: %d pin(s), %d copy failure(s), %d original(s) not answering" % (len(every), fails, down))
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

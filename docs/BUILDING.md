@@ -175,7 +175,9 @@ It takes two lists the maintainers keep outside this repository:
 - `ROM_MANIFEST`, the register of Kickstart ROMs that must never ship;
 - `PRIVACY_PATTERNS`, the names that must never appear.
 
-Without them, and without `RELEASE_PUBLIC=1`, those steps stop with a gap.
+Without them, and without `RELEASE_PUBLIC=1`, `make dist` stops before its
+first step and names the command to run instead; `make release` or `make media`
+alone stops with a gap.
 `RELEASE_PUBLIC=1` runs the check's public tests only: Kickstart headers,
 known-bad modules, private addresses, credentials. The lists only stop a
 release; they never change what is built, so a public rebuild gives the same

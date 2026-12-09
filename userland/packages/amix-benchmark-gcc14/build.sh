@@ -81,7 +81,6 @@ stage() {
 	$CC -S -o "$BUILD/v.s" "$BUILD/v.c"
 	cc_version=$(grep -ao 'GCC: ([^)]*)[^"]*' "$BUILD/v.s" | head -1)
 	[ -n "$cc_version" ] || { echo "[FAIL] could not read the compiler's .ident" >&2; exit 1; }
-	g14=$(echo "$AMIX_GCC14_COMMIT" | cut -c1-7)
 	bench_version=$(sed -n 's/^#define BENCH_VERSION "\(.*\)"/\1/p' bench-compat.h | head -1)
 	{
 		echo "AMIX-BENCH-BUILD 1"
@@ -90,7 +89,7 @@ stage() {
 		echo "mode=cross"
 		echo "cc=m68k-elf-gcc"
 		echo "cc_version=$cc_version"
-		echo "toolchain=gcc14-cross-amix $g14 (package $NAME $VERSION-$PKGREV)"
+		echo "toolchain=gcc14-cross-amix (package $NAME $VERSION-$PKGREV)"
 		echo "dhry_cflags=$DHRY_CFLAGS"
 		echo "iobench_cflags=$IOBENCH_CFLAGS"
 		echo "fpbench_cflags=$FPBENCH_CFLAGS"
@@ -107,7 +106,7 @@ stage() {
 		echo "package        : $NAME (SVR4 PKG instance: $PKG)"
 		echo "version        : $VERSION-$PKGREV"
 		echo "recipe         : amix userland/packages/amix-benchmark-gcc14"
-		echo "compiler       : $cc_version, gcc14-cross-amix $g14"
+		echo "compiler       : $cc_version, gcc14-cross-amix"
 		echo "benchmarks     : amix userland/packages/amix-benchmark/src, as amix-kerntools"
 		echo "                 $AMIXBENCH_SRC_COMMIT tools/amix-bench/src"
 		echo "                 (the sources amix-benchmark's gcc 2.7.2.3 binaries were"
@@ -137,7 +136,7 @@ stage() {
 	amix_man_whatis
 	find "$DEST" -exec touch -h -d "@$AMIXBENCH_SOURCE_EPOCH" {} +
 	# nothing shipped names a home directory or this build host (BUILD-INFO
-	# and PROVENANCE record the compiler by identity, never by path)
+	# and PROVENANCE record the compiler by its version, never by path or commit)
 	h=$(hostname 2>/dev/null || uname -n)
 	leak=$(find "$DEST" -type f | while read -r f; do
 		strings -a "$f" | grep -E "/home/|/Users/|$h" | sed "s|^|${f#$DEST}: |"

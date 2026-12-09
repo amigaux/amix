@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — python3 3.11.18-7, amix-benchmark-gcc14 1.3-12 (3be74f81, 109d3792, 78c43714)
+
+python3 3.11.18-7 is built with gcc14-cross-amix 8f9dcdc, whose combine no longer narrows a memory compare through a post-increment address: in -6, re.search, re.sub, re.findall, re.split and re.finditer found nothing when the pattern began with two or more literal characters and the text held a character from U+0100 to U+FFFF. The box smoke test checks such a search. amix-benchmark-gcc14 1.3-12: BUILD-INFO and PROVENANCE name the compiler by its version, not the gcc14-cross-amix commit, so one revision has one set of bytes. Proven on the 1.1 k30 and k46 base images by apkg upgrade from the published -6.
+
 ## 2026-12-09 — cde: the dtksh build no longer depends on the build machine (8a315e15, d2293184)
 
 cde's ksh93 (dtksh) build stopped with "probe runs have no answer" on a machine whose pending-signal limit differs from the recording machine's: libast's conf step wrote the host's RLIMIT_SIGPENDING into conflim.h as SIGQUEUE_MAX, which is part of a probe's key. The step now takes getconf's answers from a recorded table (patch 57, dtksh/getconf), so the key is the same everywhere. Built at limits 25884, 503863 and 4096: cde-2.5.3-4.s is byte-identical to the published package (sha256 c711007f…) in all three; no version change. A probe run that really has no answer now names the probe, its source, the keyed text and the log.
