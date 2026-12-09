@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — carried-1.1 keeps the four versions the update replaces; dist proofs queue (ec3affff, f7d26455)
+
+release/carried-1.1 names kbootset-1.1.0.261206-49, amxbase-1.0-44, python3-3.11.18-6 and amixbch14-1.3-11, each with the commit of the first published lock whose run built it, so the lock keeps them when the 12-09 update replaces them. dist.yml: a push during a proof waits, and only the newest waiting push runs after it; no proof is cancelled.
+
 ## 2026-12-09 — dist.yml: the proof runs in the published build image (424f93de)
 
 The dist proof runs make dist in the published build image when it is the checkout's pins, the image every builder gets, and says in the summary's first lines which image it used. A new image-from-source job builds both images from the pins and compares them with the published ones; a snapshot-service outage there is a warning, any other failure red. A push cancels an earlier push's proof; the weekly and by-hand runs are never cancelled.

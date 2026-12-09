@@ -41,11 +41,12 @@ on:
 permissions:
   contents: read
 
-# A push cancels the proof an earlier push started on the same branch; the
-# weekly run and a run by hand are never cancelled, and wait for nothing.
+# One proof at a time per branch and kind of run, none cancelled: a push
+# during a proof waits, and only the newest waiting push runs after it. The
+# weekly run and a run by hand have groups of their own.
 concurrency:
   group: dist-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  cancel-in-progress: false
 
 jobs:
   proof:

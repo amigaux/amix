@@ -133,12 +133,13 @@ only:
   other files (`docs/`, the rest of `tools/`, the READMEs at the top), does not
   start it. Other documents inside them do: the kit carries `kernel/dlm`'s, and a
   commit in a package's directory moves that package's time stamps. A push
-  cancels a proof an earlier push started on the same branch, so only the
-  newest runs;
+  during a proof waits for it, and only the newest waiting push runs after it
+  (no proof is cancelled; a newer pending one replaces an older);
 - by hand (workflow_dispatch) before every release, and whenever a maintainer
   wants one.
 
-The weekly run and a run by hand are never cancelled by a push.
+The weekly run and a run by hand each have a group of their own, so a push
+neither waits for them nor replaces them.
 
 Like `ci.yml` it is not required for a push: a red run starts an
 investigation, it does not block anything. It fetches amix-system at its pin, takes the build
