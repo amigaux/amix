@@ -28,7 +28,7 @@ finding to fix, not a gate.
 | tests | toolchain host tests (the distfile fetch, the m68k-gnu-bin shim, check-image, the image manifest) | `sh toolchain/test-tools` |
 | tests | userland/packages and userland/base/pkg: every package.sh; `INDEX.md` and `conf/` in userland/packages current; a published version's epoch has not moved (reads the full history); every published version the recipes no longer build has its `release/carried-*` line | `make -C build check-packages` |
 | kit | amix-system at its pin, checked | `system/fetch-amix-system DIR` |
-| kit | the build container (or the cached image) | `toolchain/container-build.sh DIR amix-toolchain:ci` |
+| kit | the published build container, when it is the checkout's pins; else built here (or the cached build) | `toolchain/image-pull --use dist toolchain/image.ref`, `toolchain/check-image`; else `toolchain/container-build.sh DIR amix-toolchain:ci` |
 | kit | the image's gcc14 is the pinned build (`toolchain/gcc14-cross-amix.tree`) | `toolchain/extract-g14.sh --check amix-toolchain:ci` |
 | kit | the dlm kit, its tests and every module, in the container | `toolchain/container-kit.sh amix-toolchain:ci` |
 | kit | the packaging harness selftests (68060 and gcc14 gates, one-version guard, the reproducible roll), in the container | `make -C build selftests` |
@@ -52,15 +52,20 @@ still runs the full check, local list included, from the pre-push hook.
 
 ## The kit job
 
-The kit job builds the build container of `toolchain/` from the two
-toolchain pins and the AMIX system files, then the dlm ABI kit for both
+The kit job takes the build container `toolchain/image.ref` names, by digest,
+as `make tools` gives it to every builder, when that image is this checkout's
+pins (`toolchain/check-image`, and its gcc14 against
+`toolchain/gcc14-cross-amix.tree`); so every push also tests the path an
+outside builder takes. A push that re-pins a toolchain or the system files,
+before the new images are published, builds the container here instead, from
+the two toolchain pins and the AMIX system files. Then it builds the dlm ABI kit for both
 kernel lines, its tests and both lines of every module in kernel/modules,
 all with the pinned compilers. The system files come from
 `amigaux/amix-system` at the commit in `system/amix-system.pin`, checked
 against `system/MANIFEST.sha256` and `system/SYMLINKS` before anything is
 built; the 68040/68060 port comes from `kernel/port/port.pin`.
 
-Building the container is most of the time, so the image is cached: a
+Building the container is most of the time, so a built image is cached: a
 `docker save` of it, compressed with zstd, under a key made from the files
 it is built from (`Containerfile`, the pins, `base-*.distfile`, `container-build.sh`
 and the `system/` pin, manifest and check). Any change to those builds a new image;

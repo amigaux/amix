@@ -668,7 +668,8 @@ with open(os.path.join(o, "catalog.md5"), "w") as f:
     # dist's order, through a stand-in dist.sh: a gap (exit 3) does not stop it
     stand = os.path.join(tmp, "standin", "build", "dist.sh")
     real = open(dist).read()
-    i, j = real.index("dist_loop() {"), real.index("# --- outside the container")
+    # from say() and took(), which the loop's lines use, to the loop's end
+    i, j = real.index("# say: one line"), real.index("# --- outside the container")
     write(stand, 'case $1 in dist) ;; *) echo "ran $1"; case " ${GAPS:-} " in *" $1 "*) exit 3 ;; esac\n'
           '[ "$1" != "${FAILS:-}" ] || exit 1; exit 0 ;; esac\n' + real[i:j] + 'dist_loop\n')
     rc, out = run("dist", where=stand, GAPS="release media")
@@ -677,6 +678,10 @@ with open(os.path.join(o, "catalog.md5"), "w") as f:
           and "make dist: done but for: release media" in out and "stopped at" not in out, out)
     rc, out = run("dist", where=stand)
     check("dist: no gap, exit 0", rc == 0 and "make dist: done; out/" in out, out)
+    check("dist: each step's line says which of the 12 it is, and its time when done",
+          "=== make dist: kit (1 of 12)\n" in out and "=== make dist: lock (12 of 12)\n" in out
+          and re.search(r"^=== make dist: kit done in \d+ s$", out, re.M) is not None
+          and "not found" not in out, out)
     rc, out = run("dist", where=stand, GAPS="media", FAILS="lock")
     check("dist: a refused lock is the end, even after a gap", rc == 1 and "stopped at lock" in out, out)
 

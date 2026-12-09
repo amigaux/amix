@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — ci.yml's kit job takes the published build image; test fixes (bd4d889f, e4aa1064)
+
+ci.yml's kit job takes the published build image when it is the checkout's pins, the path every builder takes, and builds the image only for a re-pin; it had built from source after a cache miss and failed while snapshot.ubuntu.com answered 5xx. test-check-distfiles needs no git identity or config of the machine (it failed on CI runners). test-dist's stand-in make dist has the progress lines.
+
 ## 2026-12-09 — host-setup: the measured host packages and a first check; progress lines (a0c425f4, 11ca1a8f, bbb59613, cb1c6854, 24200bce, cc54f2f5, bd1f6420, 56bae07f)
 
 tools/host-setup prints, checks or installs the host packages a build needs, measured on bare Debian 13, Ubuntu 24.04, Fedora 45 and Arch images (Debian 12 by package versions); docs/BUILDING.md "What you need" opens with them and the README points there. make tools, make dist, make recipes, amix-cc and the image tools stop at once, naming the package or the fix, when docker is missing, not running or not the user's, or git, curl or buildx is missing; a missing docker is no longer taken for a failed pull. make dist and make tools say a line as each step, kernel, driver, kernel-space directory and package starts and ends, naming its log; built bytes are unchanged. A source whose site does not answer is one line when our copy is taken. docs/BUILDING.md has "Watching a build". dist.yml's bare-host job builds with only host-setup's list on the four bare images, weekly (tools/bare-host-test).
