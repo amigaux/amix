@@ -199,8 +199,13 @@ try:
     os.remove(seen)
 
     rc, out = run("kspace", SYSTEM=os.path.join(tmp, "nothere"))
-    check("no system input: refused before any step",
-          rc == 1 and "no system input" in out and "MISSING" not in out, out)
+    check("no system input: refused before any step, naming the commands",
+          rc == 1 and "no amix-system checkout at %s" % os.path.join(tmp, "nothere") in out
+          and "system/fetch-amix-system ../amix-system\n" in out
+          and "make kspace SYSTEM=../amix-system\n" in out and "MISSING" not in out, out)
+    rc, out = run("dist", SYSTEM=os.path.join(tmp, "nothere"))
+    check("make dist with neither SYSTEM nor the lists: one command for both",
+          rc == 1 and "make dist SYSTEM=../amix-system RELEASE_PUBLIC=1\n" in out, out)
     write(os.path.join(top, "system", "MANIFEST.sha256"), "0" * 64 + "  usr/include/x.h\n")
     rc, out = run("kspace")
     check("a system input that does not match the manifest: refused",
@@ -577,6 +582,20 @@ with open(os.path.join(o, "catalog.md5"), "w") as f:
     shutil.rmtree(os.path.join(top, "out"))
 
     rc, out = run("dist")
+    check("dist without the content check's lists or RELEASE_PUBLIC: stops before any step, naming the command",
+          rc == 1 and "make dist SYSTEM=%s RELEASE_PUBLIC=1\n" % sysdir in out and "=== make dist" not in out, out)
+    lists = os.path.join(tmp, "a-list")
+    write(lists, "x\n")
+    rc, out = run("dist", ROM_MANIFEST=lists)
+    check("dist with one list of the two: stops before any step",
+          rc == 1 and "RELEASE_PUBLIC=1 for its public tests" in out and "=== make dist" not in out, out)
+    rc, out = run("dist", RELEASE_PUBLIC="1", PRIVACY_PATTERNS=os.path.join(tmp, "nosuch"))
+    check("dist with a list that is not there: stops before any step",
+          rc == 1 and "PRIVACY_PATTERNS=%s is not a file" % os.path.join(tmp, "nosuch") in out
+          and "=== make dist" not in out, out)
+    rc, out = run("dist", ROM_MANIFEST=lists, PRIVACY_PATTERNS=lists)
+    check("dist with both lists: the steps run", "=== make dist: kit" in out, out)
+    rc, out = run("dist", RELEASE_PUBLIC="1")
     check("dist: kit first, and stops at the first step that fails",
           rc != 0 and "=== make dist: kit" in out and "make dist: stopped at kit" in out
           and "=== make dist: kernel-k30" not in out, out)
@@ -988,6 +1007,8 @@ with open(os.path.join(o, "catalog.md5"), "w") as f:
     pt = os.path.join(tmp, "proved")
     write(os.path.join(pt, "build", "dist.sh"), '''mkdir -p out
 case $1 in
+kit) mkdir -p out/build/media/core out/kspace; echo kit > out/build/kit.log; echo staged > out/build/media/core/m.log
+	echo catalog > out/kspace/catalog ;;
 media) if [ "${GAP_SILENT:-}" != media ]; then echo "[MISSING] media: not yet"; fi; exit 3 ;;
 release) if [ -n "${GAP_RELEASE:-}" ]; then echo "[MISSING] release: stock package core-2.1.pkg"; exit 3; fi ;;
 lock)
@@ -1008,12 +1029,21 @@ esac
     rc, out = prove()
     check("dist-proof: the same lock twice, exit 0", rc == 0 and "the two locks are identical" in out, out)
     check("dist-proof: the summary names the machine", "machine: " in out and " CPUs" in out, out)
+    kd = os.path.join(tmp, "pw1", "kept", "a")
+    kept = sorted(os.listdir(kd)) if os.path.isdir(kd) else []
+    check("dist-proof: kept/<run> holds the step logs, the lock, out/build's logs and the catalogs",
+          "step-kit.log" in kept and "out-lock" in kept and "out-build-kit.log" in kept
+          and "out-kspace-catalog" in kept and os.path.isdir(os.path.join(tmp, "pw1", "kept", "b")), " ".join(kept))
+    check("dist-proof: and nothing from below out/build",
+          not [k for k in kept if "media" in k and not k.startswith("step-")], " ".join(kept))
     check("dist-proof: and that one filesystem compared no directory order",
           "directory order not compared" in out, out)
     check("dist-proof: and the gaps it did not compare, in both runs",
           "not compared, known gaps: a/media b/media" in out, out)
     rc, out = prove(GAP_SILENT="media")
     check("dist-proof: an exit 3 with no [MISSING] line stops it", rc == 1 and "with no [MISSING] line" in out, out)
+    check("dist-proof: a run that stops still keeps its logs",
+          os.path.isfile(os.path.join(tmp, "pw%d" % pn[0], "kept", "a", "step-media.log")), out)
     rc, out = prove(GAP_RELEASE="1")
     check("dist-proof: a gap in a step that is in make dist stops it, even in both runs alike",
           rc == 1 and "release FAILED" in out and "the two locks are identical" not in out, out)

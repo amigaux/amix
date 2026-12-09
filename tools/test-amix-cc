@@ -7,6 +7,12 @@
 # compiles a hello.c in the real image, which must be here already (docker
 # image inspect), and checks the program it writes.
 #
+#     tools/test-amix-cc [--fix]
+#
+# --fix writes image.ref's dist digest into amix-cc and docs/BUILDING.md (after
+# image.ref changes, or a merge from a line with another image) and says what
+# it changed; then run the test.
+#
 # MIT licence, see LICENSE at the top of the repository.
 set -u
 
@@ -30,11 +36,19 @@ cp "$t/stub" "$t/podman/podman"
 export STUB_LOG="$t/args"
 
 ref=$(awk '$1 == "dist" { print $2; exit }' "$top/toolchain/image.ref")
+if [ "${1:-}" = --fix ]; then
+	echo "$ref" | grep -Eqx '[a-z0-9./_:-]+@sha256:[0-9a-f]{64}' || { echo "test-amix-cc: image.ref's dist line is not a digest" >&2; exit 2; }
+	sed -i "s|^AMIX_CC_DEFAULT=.*|AMIX_CC_DEFAULT=$ref|" "$cc"
+	sed -i "s|^  [a-z0-9./_:-]*/amix-toolchain@sha256:[0-9a-f]\{64\} \\\\$|  $ref \\\\|" "$top/docs/BUILDING.md"
+	git -C "$top" diff --stat -- tools/amix-cc docs/BUILDING.md 2> /dev/null || :
+	echo "test-amix-cc: amix-cc and docs/BUILDING.md name $ref"
+	exit 0
+fi
 [ "$("$cc" --image)" = "$ref" ] && ok "--image is image.ref's dist line" || bad "--image: $("$cc" --image)"
 grep -qx "AMIX_CC_DEFAULT=$ref" "$cc" && ok "the built-in digest equals image.ref" ||
-	bad "AMIX_CC_DEFAULT in amix-cc differs from image.ref's dist line: update it"
+	bad "AMIX_CC_DEFAULT in amix-cc differs from image.ref's dist line: tools/test-amix-cc --fix"
 grep -q "^  $ref \\\\\$" "$top/docs/BUILDING.md" && ok "docs/BUILDING.md shows image.ref's digest" ||
-	bad "docs/BUILDING.md's docker run line names another image than image.ref: update it"
+	bad "docs/BUILDING.md's docker run line names another image than image.ref: tools/test-amix-cc --fix"
 
 # the flags are the userland packages' defaults
 env=$top/build/pkg/common/gcc14-env.sh
@@ -82,6 +96,25 @@ CONTAINER="$t/stub" "$cc" 2> /dev/null; [ $? -eq 2 ] && ok "no arguments: usage,
 # copied alone, without a checkout: the built-in digest
 cp "$cc" "$t/amix-cc"
 [ "$("$t/amix-cc" --image)" = "$ref" ] && ok "alone, it runs the built-in digest" || bad "alone: $("$t/amix-cc" --image)"
+
+# another image in image.ref (a re-pin, or a merge from the other line): the
+# test names --fix, and --fix makes it pass; in a copy of the files involved
+if [ -z "${AMIX_CC_NESTED:-}" ]; then
+	n=$t/nested
+	mkdir -p "$n/tools" "$n/toolchain" "$n/docs" "$n/build/pkg/common"
+	cp "$cc" "$here/test-amix-cc" "$n/tools/"
+	cp "$top/docs/BUILDING.md" "$n/docs/"
+	cp "$top/build/pkg/common/gcc14-env.sh" "$n/build/pkg/common/"
+	other=example.org/amix-toolchain@sha256:$(printf '%064d' 1)
+	sed "s|^dist .*|dist $other|" "$top/toolchain/image.ref" > "$n/toolchain/image.ref"
+	AMIX_CC_NESTED=1 sh "$n/tools/test-amix-cc" > "$t/nested.out" 2>&1
+	rc=$?
+	[ $rc = 1 ] && [ "$(grep -c 'tools/test-amix-cc --fix' "$t/nested.out")" = 2 ] &&
+		ok "another image in image.ref: the test fails, naming --fix" || bad "another image: rc $rc"
+	sh "$n/tools/test-amix-cc" --fix > /dev/null 2>&1 && AMIX_CC_NESTED=1 sh "$n/tools/test-amix-cc" > "$t/nested.out" 2>&1 &&
+		[ "$("$n/tools/amix-cc" --image)" = "$other" ] && grep -q "^  $other \\\\$" "$n/docs/BUILDING.md" &&
+		ok "--fix writes it into amix-cc and docs/BUILDING.md, and the test passes" || { bad "--fix"; cat "$t/nested.out"; }
+fi
 
 if [ "${AMIX_CC_LIVE:-}" = 1 ]; then
 	tool=${CONTAINER:-docker}

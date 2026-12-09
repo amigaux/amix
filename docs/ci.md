@@ -116,10 +116,14 @@ only:
 
 - weekly, on Mondays at 04:23 UTC;
 - on every push to `master` that touches the build: `build/`, `userland/`,
-  `kernel/`, `toolchain/`, `system/`, `release/`, `media/`, the workflow itself
-  or `docs/BUILDING.md`. A push that changes only `CHANGELOG.md` files or other
-  documents does not start it. Pushes during a run wait for it, and only the
-  newest waiting one runs;
+  `kernel/`, `toolchain/`, `system/`, `release/`, `media/`, the workflow
+  itself, or the content check the release and media steps run
+  (`tools/release-check`, `tools/privacy-check`, `tools/lib/`, its allow and
+  known-bad lists). A push that changes only `CHANGELOG.md` files, or only
+  other files (`docs/`, the rest of `tools/`, the READMEs at the top), does not
+  start it. Other documents inside them do: the kit carries `kernel/dlm`'s, and a
+  commit in a package's directory moves that package's time stamps. Pushes
+  during a run wait for it, and only the newest waiting one runs;
 - by hand (workflow_dispatch) before every release, and whenever a maintainer
   wants one.
 
@@ -141,7 +145,10 @@ versions. Only `media` may be a known gap, while an input it takes by sha256 is
 not to be had; a gap in any other step, or any other failure, fails the run. The summary lists each step and the lock's
 sha256, and after the proof the free space of both clones' filesystems, whatever the
 result. The locks, the step logs and the catalogs are kept as the run's `dist-proof`
-artifact. A cold image build reports its time in the summary. The job's
+artifact: `build/dist-proof` copies them into `proof/kept/<run>/`, and only
+that directory is uploaded, since `out/build` holds staging trees with
+directories only root may list. The step logs are also taken from the two run
+directories by name, in case the job is cut off before dist-proof copies them. A cold image build reports its time in the summary. The job's
 limit is 345 minutes (the image build 210, the two make dist runs 300).
 
 ### A red run
@@ -177,6 +184,12 @@ toolchains under `/opt`; this is how the rest of two images is compared. The
 dispatch's `cold_image` input builds the image from scratch even when the cache
 has it, leaves the cache as it is, keeps `image/cached-vs-cold.diff`, and runs
 make dist in the new image.
+
+The image is the runner's own: built here from `toolchain/Containerfile` and
+the pins, or loaded from the cache of such a build. It is never the published
+image `toolchain/image.ref` names, which is what `make tools` gives a builder.
+So a green run says nothing about that image: the two may have the same pins
+and still differ in what the snapshot service served when each was built.
 
 The container runs as the runner's uid, which has no name in the image:
 `build/dist.sh` mounts the image's passwd and group with the caller added,

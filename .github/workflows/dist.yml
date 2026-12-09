@@ -19,7 +19,11 @@ on:
       - 'release/**'
       - 'media/**'
       - '.github/workflows/dist.yml'
-      - 'docs/BUILDING.md'
+      - 'tools/release-check'       # the release and media steps' content check
+      - 'tools/privacy-check'
+      - 'tools/lib/**'
+      - 'tools/*-allow.txt'
+      - 'tools/known-bad-modules.txt'
       - '!**/CHANGELOG.md'
   workflow_dispatch:
     inputs:
@@ -159,16 +163,13 @@ jobs:
         with:
           name: dist-proof
           if-no-files-found: ignore
+          # dist-proof copies what is kept into proof/kept/<run>/; never a glob
+          # into the clones, whose out/build holds trees only root may list. The
+          # step logs also by their own non-recursive paths (dist-proof's two run
+          # directories), for a job cut off before dist-proof could copy them
           path: |
             ${{ runner.temp }}/proof/summary
-            ${{ runner.temp }}/proof/**/step-*.log
-            ${{ runner.temp }}/proof/**/amix/out/lock
-            ${{ runner.temp }}/proof/**/amix/out/build/*.log
-            ${{ runner.temp }}/proof/**/amix/out/*/catalog
-            ${{ runner.temp }}/proof/**/amix/out/*/catalog.md5
-            ${{ runner.temp }}/elsewhere/proof/**/step-*.log
-            ${{ runner.temp }}/elsewhere/proof/**/amix/out/lock
-            ${{ runner.temp }}/elsewhere/proof/**/amix/out/build/*.log
-            ${{ runner.temp }}/elsewhere/proof/**/amix/out/*/catalog
-            ${{ runner.temp }}/elsewhere/proof/**/amix/out/*/catalog.md5
+            ${{ runner.temp }}/proof/kept/
+            ${{ runner.temp }}/proof/a/step-*.log
+            ${{ runner.temp }}/elsewhere/proof/a/much/longer/path/b/step-*.log
             ${{ runner.temp }}/image/*
