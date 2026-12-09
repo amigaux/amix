@@ -13,8 +13,11 @@ class, C3-5 v18); `test-arnorm` the host test of `common/arnorm.py`, which
 gives a payload's static libraries the member headers `ar D` writes;
 `test-dlmsrc` the host test of `common/dlm-src.sh`'s inputs (the period
 toolchain from `AMIX_CROSS_ENV`, the port from `AMIX_PORT_REPO`, a pinned
-port commit fetched by hash), with stand-ins for the checkout and the
-toolchain; `test-fetch` the host test of `common/fetch.sh` (a source from
+port commit fetched by hash, a pinned amix commit a clone of one branch
+lacks fetched from its origin or `AMIX_URL` into `AMIX_FETCH_REPO`, or
+refused with the command that gets it), with stand-ins for the checkout and
+the toolchain; `test-amixpins` the host test of `check-amix-pins` (a pin on
+another branch a note, one in no branch of origin a failure); `test-fetch` the host test of `common/fetch.sh` (a source from
 `AMIX_DISTFILES` when it is the pinned bytes, else from the URL);
 `test-kfsmod` the host test of the kernel-space helpers' period toolchain
 (`AMIX_CROSS_ENV`, never the checkout's siblings); `test-kmroot` the host

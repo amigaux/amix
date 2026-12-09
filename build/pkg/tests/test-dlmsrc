@@ -5,7 +5,8 @@
 # amix_dlm_build and amix_dlm_kit must take the period toolchain from
 # AMIX_CROSS_ENV and the port from AMIX_PORT_REPO, never from the checkout's
 # siblings (a worktree, the build container), and fetch a pinned port commit
-# the repository lacks by hash from AMIX_PORT_URL. A stand-in amix checkout
+# the repository lacks by hash from AMIX_PORT_URL, and a pinned amix commit
+# a one-branch clone lacks from its origin or AMIX_URL. A stand-in amix checkout
 # (its Makefile records what it was given), a stand-in env.sh and a port
 # repository are made here; AMIX_SIBLINGS points at nothing. Prints "N/N
 # passed"; exits non-zero on any failure.
@@ -164,6 +165,79 @@ try:
                   AMIX_PORT_URL="file://" + port)
     check("amix_dlm_kit: a commit the URL does not have either: refused, naming both",
           rc != 0 and "or at file://%s" % port in out, out)
+
+    # a pinned amix commit on another line (next) than the clone's one
+    # branch (master): fetched by its hash from origin into AMIX_FETCH_REPO,
+    # the checkout untouched; from AMIX_URL when origin (a fork) lacks it;
+    # with neither reachable, refused with the command that gets it
+    up = os.path.join(tmp, "amix-public")
+    write(os.path.join(up, "kernel", "dlm", "Makefile"), MAKEFILE)
+    subprocess.run(["git", "init", "-q", "-b", "master", up], check=True)
+    git(up, "add", ".")
+    git(up, "commit", "-q", "-m", "master")
+    git(up, "config", "uploadpack.allowReachableSHA1InWant", "true")
+    git(up, "checkout", "-q", "-b", "next")
+    write(os.path.join(up, "kernel", "modules", "include", "sys", "monsw.h"), "/* next's monsw */\n")
+    write(os.path.join(up, "kernel", "dlm", "NEXT"), "next\n")
+    git(up, "add", ".")
+    git(up, "commit", "-q", "-m", "a kit commit of next")
+    nx = git(up, "rev-parse", "HEAD")
+    git(up, "checkout", "-q", "master")
+    sb = os.path.join(tmp, "amix-one-branch")
+    subprocess.run(["git", "clone", "-q", "--single-branch", "--branch", "master", "file://" + up, sb],
+                   check=True, stderr=subprocess.DEVNULL)
+    fetch = os.path.join(tmp, "out", "cache", "amix-repo")
+
+    def has(repo, commit):
+        return subprocess.run(["git", "-C", repo, "cat-file", "-e", commit + "^{commit}"],
+                              stderr=subprocess.DEVNULL).returncode == 0
+
+    check("the one-branch clone lacks the next commit", not has(sb, nx))
+    rc, out = run("amix_dlm_build %s boot1.img" % nx, AMIX_DLM=sb, AMIX_MODULES=sb,
+                  AMIX_FETCH_REPO=fetch, AMIX_URL="file:///nonexistent/amix.git")
+    ntree = os.path.join(tmp, "out", "kspace", "src", "amix-dlm-%s" % nx)
+    check("amix_dlm_build: a next commit a one-branch clone lacks is fetched from origin and built",
+          rc == 0 and has(fetch, nx) and os.path.isfile(os.path.join(ntree, "NEXT"))
+          and ("fetching it from file://%s" % up) in out, out)
+    check("amix_dlm_build: the fetch went to AMIX_FETCH_REPO, the checkout is untouched",
+          not has(sb, nx) and not os.path.exists(os.path.join(sb, ".git", "shallow")), out)
+    shutil.rmtree(ntree)
+    rc, out = run('amix_dlm_kit %s "" %s' % (nx, pc), AMIX_DLM=sb, AMIX_MODULES=sb,
+                  AMIX_FETCH_REPO=fetch, AMIX_URL="file:///nonexistent/amix.git",
+                  AMIX_PORT_REPO=cache, AMIX_PORT_URL="file://" + port)
+    mh = os.path.join(tmp, "out", "kspace", "src", "kitmods-%s" % nx, "amix-modules", "include", "sys", "monsw.h")
+    check("amix_dlm_kit: that commit's kit, its monsw.h from the fetched commit, nothing fetched twice",
+          rc == 0 and os.path.isfile(mh) and "fetching" not in out, out)
+
+    fork = os.path.join(tmp, "amix-fork")
+    subprocess.run(["git", "clone", "-q", "--single-branch", "--branch", "master", "file://" + up, fork],
+                   check=True, stderr=subprocess.DEVNULL)
+    fsb = os.path.join(tmp, "fork-clone")
+    subprocess.run(["git", "clone", "-q", "file://" + fork, fsb], check=True, stderr=subprocess.DEVNULL)
+    fetch2 = os.path.join(tmp, "out", "cache", "amix-repo-2")
+    shutil.rmtree(os.path.join(tmp, "out", "kspace", "src", "amix-dlm-%s" % nx))
+    rc, out = run("amix_dlm_build %s boot1.img" % nx, AMIX_DLM=fsb, AMIX_MODULES=fsb,
+                  AMIX_FETCH_REPO=fetch2, AMIX_URL="file://" + up)
+    check("amix_dlm_build: a fork's clone whose origin lacks the commit: fetched from AMIX_URL",
+          rc == 0 and has(fetch2, nx) and ("fetching it from file://%s" % fork) in out
+          and ("fetching it from file://%s" % up) in out, out)
+
+    fetch3 = os.path.join(tmp, "out", "cache", "amix-repo-3")
+    shutil.rmtree(os.path.join(tmp, "out", "kspace", "src", "amix-dlm-%s" % nx))
+    rc, out = run("amix_dlm_build %s boot1.img" % nx, AMIX_DLM=fsb, AMIX_MODULES=fsb,
+                  AMIX_FETCH_REPO=fetch3, AMIX_URL="file:///nonexistent/amix.git")
+    check("amix_dlm_build: no network (neither origin nor AMIX_URL has it): refused, naming the fetch",
+          rc != 0 and "[FAIL] amix has no commit %s" % nx in out
+          and "git fetch file:///nonexistent/amix.git %s" % nx in out, out)
+    rc, out = run("amix_dlm_build %s boot1.img" % nx[:7], AMIX_DLM=fsb, AMIX_MODULES=fsb,
+                  AMIX_FETCH_REPO=fetch3, AMIX_URL="file://" + up)
+    check("amix_dlm_build: a short hash the clone lacks: refused, not fetched, every branch named",
+          rc != 0 and "git cannot fetch a short hash" in out and "refs/heads/*" in out
+          and "fetching" not in out, out)
+    rc, out = run("amix_dlm_build %s boot1.img" % nx, AMIX_DLM=sb, AMIX_MODULES=sb,
+                  AMIX_FETCH_REPO=fetch, AMIX_URL="file:///nonexistent/amix.git")
+    check("amix_dlm_build: offline again, the commit already in AMIX_FETCH_REPO is used",
+          rc == 0 and "fetching" not in out, out)
 finally:
     shutil.rmtree(tmp)
 

@@ -12,7 +12,8 @@
 # index) and the catalog fragments in conf/ (pkgmeta fragments, the shared
 # variant's). Without arguments, the kernel-space recipes' prototypes under
 # kernel/ pass pkgmeta dirs too: every shared directory (/opt, /opt/amix and
-# its doc and man directories) is 0755 root sys in every package. A directory
+# its doc and man directories) is 0755 root sys in every package, and every
+# amix commit they pin is in a branch of origin (check-amix-pins). A directory
 # that does not exist, or no package.sh in any of them, is a failure: nothing
 # was checked.
 #
@@ -59,6 +60,9 @@ pkgmeta check "$@"
 pkgmeta build-order --variant shared "$@" >/dev/null
 pkgmeta build-order --variant static "$@" >/dev/null
 [ -z "$kspace" ] || pkgmeta dirs "$kspace"
+# every amix commit a kernel-space recipe pins is one a build can fetch: a
+# NOTE for one on another line, a failure for one in no branch of origin
+[ -z "$kspace" ] || python3 -I "$here/check-amix-pins" "$top"
 pkgmeta index "$@" -o "$out/INDEX.md" --check
 pkgmeta fragments "$@" -o "$out/conf" --check
 [ -z "$release" ] || pkgmeta epochs "$@" --release "$release"

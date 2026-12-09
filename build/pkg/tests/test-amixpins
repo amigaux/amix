@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+# test-amixpins: host test of build/pkg/check-amix-pins.
+#
+# MIT licence, see LICENSE at the top of the repository.
+# A stand-in amix "public" repository with master and next, cloned whole
+# and as one branch; recipes under kernel/ pin commits of HEAD, of next, of
+# a local-only branch, and next's by a short hash. Prints "N/N passed";
+# exits non-zero on any failure.
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+CHECK = os.path.join(os.path.dirname(HERE), "check-amix-pins")
+
+passed = failed = 0
+
+
+def check(what, ok, detail=""):
+    global passed, failed
+    if ok:
+        passed += 1
+    else:
+        failed += 1
+        print("FAIL %s%s" % (what, ("\n    " + detail.strip().replace(
+            "\n", "\n    ")) if detail else ""))
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fp:
+        fp.write(text)
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                           "-c", "commit.gpgsign=false"] + list(args), check=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode().strip()
+
+
+def commit(repo, path, text):
+    write(os.path.join(repo, path), text)
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", path)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def run(top):
+    # no repository above the scratch directory answers for it
+    env = dict(os.environ, GIT_CEILING_DIRECTORIES=tmp)
+    p = subprocess.run([sys.executable, "-I", CHECK, top], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       env=env)
+    return p.returncode, p.stdout.decode("utf-8", "replace")
+
+
+def pins(repo, **kv):
+    write(os.path.join(repo, "kernel", "drivers", "x", "pkg", "pin.sh"),
+          "".join("%s=%s\n" % (k, v) for k, v in kv.items()) + "DK_K46_PORT_COMMIT=%s\n" % ("e" * 40))
+
+
+tmp = tempfile.mkdtemp(prefix="test-amixpins.")
+try:
+    up = os.path.join(tmp, "public")
+    subprocess.run(["git", "init", "-q", "-b", "master", up], check=True)
+    m = commit(up, "README", "master\n")
+    git(up, "checkout", "-q", "-b", "next")
+    nx = commit(up, "NEXT", "next\n")
+    git(up, "checkout", "-q", "master")
+
+    full = os.path.join(tmp, "full")
+    subprocess.run(["git", "clone", "-q", "file://" + up, full], check=True, stderr=subprocess.DEVNULL)
+    pins(full, KM_KIT_COMMIT=m, DK_DLM_COMMIT=m[:7])
+    commit(full, "kernel/drivers/x/pkg/pin.sh", open(os.path.join(full, "kernel/drivers/x/pkg/pin.sh")).read())
+    rc, out = run(full)
+    check("pins in HEAD's history (full and short): silent, and the port's pins ignored",
+          rc == 0 and out == "", out)
+
+    pins(full, KM_KIT_COMMIT=nx)
+    rc, out = run(full)
+    check("a pin on next: a NOTE naming origin/next, not a failure",
+          rc == 0 and "NOTE kernel/drivers/x/pkg/pin.sh:1: KM_KIT_COMMIT=%s" % nx in out
+          and "origin/next" in out and "FAIL" not in out, out)
+
+    pins(full, KM_KIT_COMMIT=nx[:7])
+    rc, out = run(full)
+    check("a short pin on next: FAIL, git cannot fetch it",
+          rc == 1 and "git cannot fetch a short hash" in out, out)
+
+    git(full, "checkout", "-q", "-b", "prep")
+    lo = commit(full, "LOCAL", "local only\n")
+    git(full, "checkout", "-q", "master")
+    pins(full, K30M_DLM_COMMIT=lo)
+    rc, out = run(full)
+    check("a pin on a local-only branch: FAIL, in no branch of origin",
+          rc == 1 and "K30M_DLM_COMMIT=%s is in no branch of origin" % lo in out, out)
+
+    pins(full, KM_KIT_COMMIT="d" * 40)
+    rc, out = run(full)
+    check("a pin a clone of every branch does not have: FAIL",
+          rc == 1 and "no branch of origin holds it" in out, out)
+
+    one = os.path.join(tmp, "one")
+    subprocess.run(["git", "clone", "-q", "--single-branch", "--branch", "master", "file://" + up, one],
+                   check=True, stderr=subprocess.DEVNULL)
+    pins(one, KM_KIT_COMMIT=nx)
+    rc, out = run(one)
+    check("a one-branch clone lacking next's pin: a NOTE that it cannot tell, not a failure",
+          rc == 0 and "holds only part of origin" in out and "FAIL" not in out, out)
+
+    plain = os.path.join(tmp, "plain")
+    pins(plain, KM_KIT_COMMIT=nx)
+    rc, out = run(plain)
+    check("outside a git checkout: a note, exit 0", rc == 0 and "no git checkout" in out, out)
+finally:
+    shutil.rmtree(tmp)
+
+print("%d/%d passed" % (passed, passed + failed))
+sys.exit(1 if failed else 0)

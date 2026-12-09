@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09 — make dist fetches a pinned amix commit a clone lacks (ffe9fe76, 1359dbab)
+
+make dist fetches a pinned amix commit a clone lacks (one branch, a fork) by its hash, from origin or the public amix, into out/cache/amix-repo, and stops naming the git fetch when it cannot. check-packages notes pins on another line and fails one in no branch of origin. BUILDING.md says so. Before, a clone of master alone stopped in kspace at zz9knet ("amix-dlm has no commit 8ec3a8d6").
+
 ## 2026-12-08 — a hand-in store; the nightly keeps a green tree (90cd98cf, e4a1efe6)
 
 build/pkg/handin keeps the objects make dist does not build in a store outside the repository, by sha256 (put, get, check, key). With HANDIN_STORE set, the kspace step places the pins' hand-ins from it first; one the store lacks is a [MISSING] line naming the directory that hands it in. Without HANDIN_STORE nothing changes.

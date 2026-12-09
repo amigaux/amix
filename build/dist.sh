@@ -710,7 +710,11 @@ step_kspace() {
 	# this step's own out/build/kspace and is fetched once
 	AMIX_PAULA_REPO=$out/cache/paula-repo
 	[ -d "$AMIX_PAULA_REPO/.git" ] || git init -q "$AMIX_PAULA_REPO"
-	export AMIX_PORT_URL AMIX_PORT_REPO AMIX_PAULA_REPO
+	# a pinned amix commit the checkout lacks (another line's, in a clone of
+	# one branch) is fetched by its hash into a cache of its own, never into
+	# the checkout (dlm-src.sh amix_commit_repo)
+	AMIX_FETCH_REPO=$out/cache/amix-repo
+	export AMIX_PORT_URL AMIX_PORT_REPO AMIX_PAULA_REPO AMIX_FETCH_REPO
 	missing= waiting=
 	kdirs=$(kspace_dirs) || exit 1
 	for d in $kdirs; do

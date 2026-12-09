@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+# check-amix-pins: every amix commit a kernel-space recipe pins (the
+# *_DLM_COMMIT, *_KIT_COMMIT and *_MONSW_COMMIT lines of kernel/**/pin.sh)
+# must be one a build can get.
+#
+# MIT licence, see LICENSE at the top of the repository.
+#
+#     python3 -I build/pkg/check-amix-pins [<amix checkout>]
+#
+# A pin in HEAD's history is silent. A pin on another line (a master recipe
+# built against a kit commit of next) is legitimate: it prints a NOTE naming
+# the origin branches that hold it, since a clone of one branch lacks it and
+# make dist fetches it by its full hash (dlm-src.sh amix_commit_repo); a
+# short one cannot be fetched and fails. A pin in no branch of origin (a
+# local-only line, or, in a clone of every branch, a commit it does not
+# have) can be fetched by nobody: FAIL, exit 1. A clone of one branch or a
+# shallow one cannot tell what it lacks: a NOTE. Outside a git checkout
+# nothing can be told: a note, exit 0.
+
+import os
+import re
+import subprocess
+import sys
+
+PIN = re.compile(r"""^\s*(?:export\s+)?([A-Z][A-Z0-9_]*_(?:DLM|KIT|MONSW)_COMMIT)=["']?([0-9a-f]{7,40})\b""")
+
+
+def git(top, *args):
+    return subprocess.run(["git", "-C", top] + list(args), stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL)
+
+
+def main():
+    top = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else
+                          os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))
+    if git(top, "rev-parse", "--verify", "-q", "HEAD").returncode != 0:
+        print("check-amix-pins: %s is no git checkout: the amix pins were not checked" % top)
+        return 0
+    pins = []
+    for d, _, files in os.walk(os.path.join(top, "kernel")):
+        if "pin.sh" in files:
+            p = os.path.join(d, "pin.sh")
+            with open(p, encoding="utf-8", errors="replace") as fp:
+                for n, line in enumerate(fp, 1):
+                    m = PIN.match(line)
+                    if m:
+                        pins.append((os.path.relpath(p, top), n, m.group(1), m.group(2)))
+    # a clone of one branch, or a shallow one, sees only part of origin
+    fetch = git(top, "config", "--get-all", "remote.origin.fetch").stdout.decode().split()
+    shallow = git(top, "rev-parse", "--is-shallow-repository").stdout.decode().strip() == "true"
+    partial = shallow or "+refs/heads/*:refs/remotes/origin/*" not in fetch
+    remotes = "refs/remotes/origin" if git(top, "remote", "get-url", "origin").returncode == 0 else "refs/remotes"
+    bad = 0
+    for path, n, name, sha in sorted(pins):
+        where = "%s:%d: %s=%s" % (path, n, name, sha)
+        r = git(top, "rev-parse", "--verify", "-q", sha + "^{commit}")
+        if r.returncode != 0:
+            if partial:
+                print("NOTE %s: not in this clone, which holds only part of origin, so it cannot "
+                      "tell which branch has it; make dist fetches it by its hash" % where)
+                continue
+            print("[FAIL] %s: no branch of origin holds it (this clone has every one)" % where)
+            bad += 1
+            continue
+        full = r.stdout.decode().strip()
+        if git(top, "merge-base", "--is-ancestor", full, "HEAD").returncode == 0:
+            continue
+        if len(sha) < 40:
+            print("[FAIL] %s is not in HEAD's history, and git cannot fetch a short hash: "
+                  "pin the full one" % where)
+            bad += 1
+            continue
+        on = git(top, "for-each-ref", "--contains", full, "--format=%(refname:short)", remotes)
+        lines = [b for b in on.stdout.decode().split() if not b.endswith("/HEAD")]
+        if lines:
+            print("NOTE %s is not in HEAD's history; it is on %s: a clone of one branch lacks it, "
+                  "and make dist fetches it by its hash" % (where, ", ".join(lines)))
+        else:
+            print("[FAIL] %s is in no branch of origin: nobody else can fetch it" % where)
+            bad += 1
+    return 1 if bad else 0
+
+
+sys.exit(main())

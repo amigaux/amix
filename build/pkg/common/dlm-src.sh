@@ -25,6 +25,16 @@
 # self-check as TOOLCHAIN=gcc14 recipes).  Each recipe then verifies the
 # outputs against its own sha256 pins, so a commit that builds different
 # bytes fails rather than ships.
+#
+# A pinned amix commit may be on another line than the checkout's (a master
+# recipe pinned to a kit commit of next): a clone of one branch, a shallow
+# clone or a fork's lacks it.  amix_commit_repo then fetches that commit
+# alone, by its full hash, from the checkout's origin and then from AMIX_URL
+# (the public amix), into AMIX_FETCH_REPO, never into the checkout (in the
+# build container a worktree's git directory is read-only, and a shallow
+# fetch would mark a full clone shallow).  The fetch is public https: no
+# credentials, no prompt.  With neither reachable the build stops, naming
+# the one command that gets the commit.
 
 case "${0##*/}" in
 dlm-src.sh)
@@ -41,6 +51,44 @@ AMIX_CROSS_ENV="${AMIX_CROSS_ENV:-$AMIX_SIBLINGS/gcc-cross-amix/build/env.sh}"
 # pinned commit it lacks is fetched by hash from AMIX_PORT_URL (make dist
 # gives a cache repository and kernel/port/port.pin's URL)
 AMIX_PORT_REPO="${AMIX_PORT_REPO:-$AMIX_SIBLINGS/amix-040-060-port}"
+AMIX_URL="${AMIX_URL:-https://github.com/amigaux/amix.git}"
+AMIX_FETCH_REPO="${AMIX_FETCH_REPO:-$AMIX_BUILD_ROOT/cache/amix-repo}"
+
+# amix_commit_repo <checkout> <commit> -- the repository that holds the amix
+# <commit>: <checkout> when it does, else AMIX_FETCH_REPO, where a full hash
+# is fetched (--depth 1) from <checkout>'s origin, then from AMIX_URL.  Git
+# names the fetched commit by its hash, so the bytes are the pinned ones.
+# Prints the repository; else says why and how to get it, and returns 1.
+amix_commit_repo() {
+	if git -C "$1" cat-file -e "$2^{commit}" 2>/dev/null; then
+		echo "$1"; return 0
+	fi
+	if git -C "$AMIX_FETCH_REPO" cat-file -e "$2^{commit}" 2>/dev/null; then
+		echo "$AMIX_FETCH_REPO"; return 0
+	fi
+	if ! echo "$2" | grep -Eqx '[0-9a-f]{40}'; then
+		echo "[FAIL] amix has no commit $2 in $1, and git cannot fetch a short hash;" >&2
+		echo "       in the amix checkout, fetch every branch: git fetch $AMIX_URL '+refs/heads/*:refs/remotes/origin/*'" >&2
+		return 1
+	fi
+	[ -d "$AMIX_FETCH_REPO/.git" ] || git init -q "$AMIX_FETCH_REPO" >&2 || return 1
+	_cr_o=$(git -C "$1" remote get-url origin 2>/dev/null) || _cr_o=
+	_cr_d=
+	for _cr_u in "$_cr_o" "$AMIX_URL"; do
+		[ -n "$_cr_u" ] && [ "$_cr_u" != "$_cr_o" -o -z "$_cr_d" ] || continue
+		_cr_d="${_cr_d:+$_cr_d or }$_cr_u"
+		echo "  amix commit $2 is not in $1: fetching it from $_cr_u" >&2
+		if GIT_TERMINAL_PROMPT=0 git -C "$AMIX_FETCH_REPO" fetch -q --depth 1 "$_cr_u" "$2" >/dev/null 2>&1 &&
+			git -C "$AMIX_FETCH_REPO" cat-file -e "$2^{commit}" 2>/dev/null; then
+			unset _cr_o _cr_u _cr_d
+			echo "$AMIX_FETCH_REPO"; return 0
+		fi
+	done
+	echo "[FAIL] amix has no commit $2 in $1, and it could not be fetched from $_cr_d;" >&2
+	echo "       in the amix checkout, with the network: git fetch $AMIX_URL $2" >&2
+	unset _cr_o _cr_u _cr_d
+	return 1
+}
 
 # amix_src_treeish <checkout> <commit> <subdir> <probe> -- the tree-ish to
 # archive for a project at <commit>: <commit>:<subdir> when <probe> is under
@@ -59,18 +107,18 @@ amix_src_treeish() {
 }
 
 # amix_dlm_export <commit> -- the git archive of <commit> in
-# build/kspace/src/amix-dlm-<commit>/ (once); sets AMIX_DLM_TREE.
+# build/kspace/src/amix-dlm-<commit>/ (once); sets AMIX_DLM_TREE, and
+# AMIX_DLM_FROM, the repository that holds <commit> (amix_commit_repo).
 amix_dlm_export() {
 	git -C "$AMIX_DLM" rev-parse --git-dir >/dev/null 2>&1 || {
 		echo "[FAIL] no amix checkout at $AMIX_DLM" >&2; exit 1; }
-	git -C "$AMIX_DLM" cat-file -e "$1^{commit}" 2>/dev/null || {
-		echo "[FAIL] amix-dlm has no commit $1 in $AMIX_DLM" >&2; exit 1; }
-	_de_t=$(amix_src_treeish "$AMIX_DLM" "$1" kernel/dlm Makefile) || {
+	AMIX_DLM_FROM=$(amix_commit_repo "$AMIX_DLM" "$1") || exit 1
+	_de_t=$(amix_src_treeish "$AMIX_DLM_FROM" "$1" kernel/dlm Makefile) || {
 		echo "[FAIL] amix-dlm $1: no Makefile at the root or under kernel/dlm" >&2; exit 1; }
 	AMIX_DLM_TREE="$AMIX_BUILD_ROOT/kspace/src/amix-dlm-$1"
 	if [ ! -f "$AMIX_DLM_TREE/Makefile" ]; then
 		rm -rf "${AMIX_DLM_TREE:?}"; mkdir -p "${AMIX_DLM_TREE:?}"
-		git -C "$AMIX_DLM" archive "$_de_t" | tar -x -C "$AMIX_DLM_TREE"
+		git -C "$AMIX_DLM_FROM" archive "$_de_t" | tar -x -C "$AMIX_DLM_TREE"
 	fi
 	unset _de_t
 	export AMIX_DLM_TREE
@@ -181,18 +229,17 @@ amix_dlm_kit() {
 	# kernel/dlm: with no modules commit given, the kit takes sys/monsw.h
 	# from the same commit
 	_dk_mc="${2:-}"
-	if [ -z "$_dk_mc" ] && git -C "$AMIX_DLM" cat-file -e "$1:kernel/modules/include/sys/monsw.h" 2>/dev/null; then
+	if [ -z "$_dk_mc" ] && git -C "$AMIX_DLM_FROM" cat-file -e "$1:kernel/modules/include/sys/monsw.h" 2>/dev/null; then
 		_dk_mc=$1
 	fi
 	if [ -n "$_dk_mc" ]; then
 		_dk_mr="$AMIX_BUILD_ROOT/kspace/src/kitmods-$_dk_mc/amix-modules"
-		git -C "$AMIX_MODULES" cat-file -e "$_dk_mc^{commit}" 2>/dev/null || {
-			echo "[FAIL] amix-modules has no commit $_dk_mc in $AMIX_MODULES" >&2; exit 1; }
-		_dk_mt=$(amix_src_treeish "$AMIX_MODULES" "$_dk_mc" kernel/modules include/sys/monsw.h) || {
+		_dk_mf=$(amix_commit_repo "$AMIX_MODULES" "$_dk_mc") || exit 1
+		_dk_mt=$(amix_src_treeish "$_dk_mf" "$_dk_mc" kernel/modules include/sys/monsw.h) || {
 			echo "[FAIL] amix-modules $_dk_mc: no include/sys/monsw.h at the root or under kernel/modules" >&2; exit 1; }
 		if [ ! -f "$_dk_mr/include/sys/monsw.h" ]; then
 			rm -rf "${_dk_mr:?}"; mkdir -p "${_dk_mr:?}"
-			git -C "$AMIX_MODULES" archive "$_dk_mt" | tar -x -C "$_dk_mr"
+			git -C "$_dk_mf" archive "$_dk_mt" | tar -x -C "$_dk_mr"
 		fi
 		_dk_mh="$_dk_mr/include/sys/monsw.h"
 	fi
@@ -237,5 +284,5 @@ amix_dlm_kit() {
 			echo "[FAIL] amix-dlm $1: the k46 kit is not labelled PORT_REV=$_dk_pc" >&2; exit 1; }
 	fi
 	echo "  amix-dlm $1 built: kit k30 k46, KIT_REV=$1${_dk_pc:+ PORT_REV=$_dk_pc} (log $AMIX_DLM_TREE.kit.log)"
-	unset _dk_shim _dk_l _dk_port _dk_git _dk_mr _dk_mh _dk_mt _dk_pc _dk_pt _dk_pf _dk_mc
+	unset _dk_shim _dk_l _dk_port _dk_git _dk_mr _dk_mh _dk_mt _dk_pc _dk_pt _dk_pf _dk_mc _dk_mf
 }

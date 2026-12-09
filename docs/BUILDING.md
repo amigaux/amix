@@ -29,7 +29,11 @@ out/` and exits 0.
   you, not as root.
 - **A full clone**, not a shallow one (no `--depth`). A package's epoch, the time
   of every time stamp in it, is the last commit that changed its directory, so
-  make dist reads the history and refuses a shallow clone.
+  make dist reads the history and refuses a shallow clone. A kernel-space
+  recipe may pin an amix commit of another branch (a kit commit of `next`); a
+  clone of one branch, or a fork's, lacks it, and make dist then fetches that
+  one commit by its hash from `origin` or the public amix into `out/cache`,
+  and stops, naming the `git fetch` that gets it, when neither can be reached.
 - **Disk**: about 7 GB once built: the two images 3 GB (the media image shares
   all but 30 MB with the build container), `out/` 3.2 GB, the checkout and
   amix-system 0.5 GB. Docker's build cache needs room on top while `make tools`
