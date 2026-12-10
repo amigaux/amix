@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-10 — in-short workflow: the kernel-space packages in a fork's clone (f7e1b1ab)
+
+A second job builds the kernel-space packages in a clone of a fork that has master alone, where a pinned commit of another branch has to be fetched from the public repository (tools/fork-clone-test). It fails when a pin names a commit nobody published or the build does not fetch it; with no such pin it passes with a warning that the fetch was not tested.
+
 ## 2026-12-10 — in-short workflow: the build guide's commands run as written (8a234deb)
 
 The "In short" commands of docs/BUILDING.md run as written on a GitHub runner, weekly and on pushes that touch the build or the guide. tools/in-short takes them from the guide between its markers, for the workflow and for tools/vm-test, and fails when the markers are missing or malformed. docs/ci.md describes the job.

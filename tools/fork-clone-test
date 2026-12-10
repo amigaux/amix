@@ -1,0 +1,85 @@
+#!/bin/sh
+# fork-clone-test: do the kernel-space packages build in a clone of a fork?
+#
+# MIT licence, see LICENSE at the top of the repository.
+#
+#     tools/fork-clone-test [WORKDIR]     default: a new directory under TMPDIR
+#
+# A kernel-space recipe may pin an amix commit of another branch (a kit commit
+# of next). A fork made of master alone has no such commit, nor has a clone of
+# it, and the build has to fetch it by its hash from the public amix
+# (build/pkg/common/dlm-src.sh). This makes that fork of this checkout's HEAD,
+# one branch, master, and no tag, clones it as its owner would, and runs make
+# dist's kernel-space steps there. It names the pins the clone lacks, and
+# checks that the fork lacks them too and that the build fetched them. With no
+# such pin, nothing was fetched and nothing is proven: a [WARN] line says so.
+# Exit 0 when every step built, 1 when one failed or nothing was fetched
+# although a pin is missing, 2 on a set-up error. Needs git, docker, the network
+# and a full clone; about 10 minutes.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+top=$(dirname "$here")
+steps="kit kernel-k30 kernel-k46 modules drivers kspace"
+die() { echo "[FAIL] fork-clone-test: $*" >&2; exit 2; }
+
+[ $# -le 1 ] || die "usage: fork-clone-test [WORKDIR]"
+work=${1:-}
+[ -n "$work" ] || work=$(mktemp -d "${TMPDIR:-/tmp}/fork-clone-test.XXXXXX") || exit 2
+mkdir -p "$work" && work=$(cd "$work" && pwd) || exit 2
+[ -z "$(ls -A "$work")" ] || die "$work is not empty"
+commit=$(git -C "$top" rev-parse --verify -q 'HEAD^{commit}') || die "$top is no git checkout"
+[ "$(git -C "$top" rev-parse --is-shallow-repository)" = false ] || die "$top is a shallow clone; the build needs the history"
+
+# over file://, so git copies what master needs and nothing else
+git init -q --bare "$work/fork.git" &&
+	git -C "$work/fork.git" symbolic-ref HEAD refs/heads/master &&
+	git -C "$work/fork.git" fetch -q --no-tags "file://$top" "$commit:refs/heads/master" &&
+	git clone -q "file://$work/fork.git" "$work/amix" || die "cannot make the fork and its clone"
+# The build's container sees the checkout and its git directory only: the fork
+# goes in there, so that the build can ask it and is told no.
+fork=$work/amix/.git/fork.git
+mv "$work/fork.git" "$fork" && git -C "$work/amix" remote set-url origin "file://$fork" || die "cannot move the fork"
+cd "$work/amix" || exit 2
+echo "fork-clone-test: $commit as a fork's master, cloned in $work/amix"
+
+# the pins build/pkg/check-amix-pins reads
+has() { git -C "$1" cat-file -e "$2^{commit}" 2> /dev/null; }
+grep -rE --include=pin.sh "^[[:space:]]*(export[[:space:]]+)?[A-Z][A-Z0-9_]*_(DLM|KIT|MONSW)_COMMIT=[\"']?[0-9a-f]{7,40}" kernel |
+	sed -E "s/^([^:]*):[[:space:]]*(export[[:space:]]+)?([A-Z0-9_]*)=[\"']?([0-9a-f]*).*/\4 \3 \1/" | sort > "$work/pins"
+[ -s "$work/pins" ] || die "no amix pin in any kernel/**/pin.sh: the pattern no longer fits"
+while read -r c n f; do
+	has . "$c" || echo "$c $n $f"
+done < "$work/pins" > "$work/absent"
+echo "fork-clone-test: $(wc -l < "$work/pins") amix pins, $(wc -l < "$work/absent") of a commit this clone lacks"
+while read -r c n f; do
+	echo "  $f: $n=$c"
+	! has "$fork" "$c" || die "the fork has $c, so it is not master alone"
+done < "$work/absent"
+
+system/fetch-amix-system "$work/amix-system" || die "no amix-system"
+for s in $steps; do
+	echo "=== $s"
+	t=$(date +%s)
+	SYSTEM=$work/amix-system sh build/dist.sh "$s"; rc=$?
+	echo "=== $s: rc $rc in $(( $(date +%s) - t )) s"
+	[ $rc = 0 ] || { echo "[FAIL] fork-clone-test: $s failed in a fork's clone (exit $rc)" >&2; exit 1; }
+done
+
+if [ ! -s "$work/absent" ]; then
+	echo "[WARN] fork-clone-test: every pin is in master's history: the steps built, and the fetch was not tested"
+	exit 0
+fi
+# A recipe that needs a commit it cannot get has failed its step above. One
+# that did not roll leaves its commit unfetched, which is no fault; none
+# fetched at all means that the build did not go the way this tests.
+got=0
+while read -r c n f; do
+	if has out/cache/amix-repo "$c"; then
+		echo "fetched by the build: $c ($f)"; got=$((got + 1))
+	else
+		echo "not fetched: $c ($f)"
+	fi
+done < "$work/absent"
+[ $got -gt 0 ] || { echo "[FAIL] fork-clone-test: the build fetched none of the commits the clone lacks" >&2; exit 1; }
+echo "fork-clone-test: PASS"

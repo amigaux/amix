@@ -2,7 +2,8 @@
 # not ours: tools/in-short takes them from docs/BUILDING.md by its markers, so
 # the guide and this test cannot drift. Weekly, on a push to master that touches
 # the build or the guide, and by hand before a release; not required for a
-# push. See docs/ci.md.
+# push. Beside it, the kernel-space packages in a clone of a fork that has
+# master alone (tools/fork-clone-test). See docs/ci.md.
 name: in-short
 
 on:
@@ -22,6 +23,7 @@ on:
       - '.github/workflows/in-short.yml'
       - 'Makefile'
       - 'tools/in-short'
+      - 'tools/fork-clone-test'
       - 'tools/release-check'       # the release and media steps' content check
       - 'tools/privacy-check'
       - 'tools/lib/**'
@@ -92,3 +94,28 @@ jobs:
           name: in-short
           if-no-files-found: ignore
           path: ${{ runner.temp }}/kept/
+
+  # A fork of this commit that has master alone, cloned, and the kernel-space
+  # packages built there: a recipe's pin of a commit on another branch has to
+  # be fetched by its hash from the public amix.
+  fork:
+    name: the kernel-space packages in a fork's clone
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0   # the build reads the history
+          persist-credentials: false
+      - name: the fork, its clone, and the kernel-space steps
+        run: |
+          rc=0
+          tools/fork-clone-test "$RUNNER_TEMP/fork" > "$RUNNER_TEMP/fork.log" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/fork.log"
+          { echo "### the kernel-space packages in a fork's clone"; echo '```'
+            grep -E '^(=== .* rc |fork-clone-test:|  kernel/|fetched by|not fetched|\[(FAIL|WARN|MISSING)\])' "$RUNNER_TEMP/fork.log" || true
+            echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if grep -q '^\[WARN\] fork-clone-test' "$RUNNER_TEMP/fork.log"; then
+            echo "::warning title=no pin to fetch::every pinned amix commit is in master's history, so this run did not test the fetch"
+          fi
+          exit $rc

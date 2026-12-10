@@ -16,6 +16,7 @@ finding to fix, not a gate.
 | tests | check-distfiles' self-test (a stub in place of curl) | `tools/test-check-distfiles` |
 | tests | host-setup's self-test (stub os-release files and a stub docker; the install lines in docs/BUILDING.md are the script's) | `tools/test-host-setup` |
 | tests | in-short's self-test (exactly the guide's marked block; refused when a marker is missing; the in-short workflow and vm-test hold no copy) | `tools/test-in-short` |
+| tests | fork-clone-test's self-test, with a stand-in public repository (a pin on another branch fetched; red when neither the fork nor the public repository has it) | `tools/test-fork-clone-test` |
 | tests | vm-test's self-test, no machine booted (arguments, the guide's in-short block, the seed, checksum signatures with a test key, the kept keys, the result) | `tools/test-vm-test` |
 | tests | kernel/dlm host tests | `make -C kernel/dlm test` |
 | tests | kernel/modules monsw host test | `make -C kernel/modules/monsw/module test` |
@@ -249,9 +250,9 @@ It runs on `master` only, and is not required for a push:
 - weekly, on Mondays at 05:23 UTC;
 - on every push to `master` that touches the build, as the dist workflow (not
   for that workflow's own files), and one that touches `docs/BUILDING.md`, the
-  top `Makefile`, `tools/in-short` or the workflow itself. `CHANGELOG.md` files
-  alone do not start it. A push during a run waits for it, and only the newest
-  waiting push runs after it;
+  top `Makefile`, `tools/in-short`, `tools/fork-clone-test` or the workflow
+  itself. `CHANGELOG.md` files alone do not start it. A push during a run
+  waits for it, and only the newest waiting push runs after it;
 - by hand (workflow_dispatch) before every release.
 
 It has a queue of its own: it neither holds up the dist workflow nor is
@@ -259,6 +260,18 @@ replaced by it. It builds once, so it proves the guide, not the bytes; the
 summary gives the catalog's md5 and the lock's sha256, and the `in-short`
 artifact holds the lock, the catalog and the build logs. The lock is to be the
 dist workflow's for the same commit. A red run is classed as above (A red run).
+
+The workflow's second job, `fork`, builds as the owner of a fork does. A
+kernel-space recipe may pin an amix commit of another branch (a kit commit of
+`next`), which a fork made of `master` alone lacks, and so does its clone: the
+build has to fetch it by its hash from the public repository.
+`tools/fork-clone-test` makes such a fork of the pushed commit (one branch, no
+tag), clones it, and runs make dist's kernel-space steps there (`kit` to
+`kspace`). It names each pin the clone lacks and checks that the build fetched
+it. A commit that neither the fork nor the public repository has, or a build
+that does not fetch, fails the `kspace` step, and the job is red. When every pin
+is in `master`'s history there is nothing to fetch: the job is green with a
+"no pin to fetch" warning, since it then proves only that the steps build.
 
 ## The fresh-install test
 

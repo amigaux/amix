@@ -1,0 +1,96 @@
+#!/bin/sh
+# test-fork-clone-test: fork-clone-test's self-test. A stand-in public amix
+# with master and next, whose build/dist.sh does one thing: get each pinned
+# commit as the recipes do, with the real build/pkg/common/dlm-src.sh. No
+# network, no docker.
+#
+# MIT licence, see LICENSE at the top of the repository.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+top=$(dirname "$here")
+fails=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fails=$((fails + 1)); }
+
+t=$(mktemp -d "${TMPDIR:-/tmp}/test-fork-clone-test.XXXXXX")
+trap 'rm -rf "$t"' EXIT
+g() { git -C "$t/public" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+commit() { g add -A && g commit -q --allow-empty -m "$1" && g rev-parse HEAD; }	# commit MESSAGE: prints it
+pin() {	# pin COMMIT: the recipe's pin, and a port pin, which is no amix commit
+	printf 'KM_NAME=x\nKM_KIT_COMMIT=%s\t# a kit\nK46_PORT_COMMIT=%s\n' "$1" "$(printf 'e%.0s' $(seq 40))" \
+		> "$t/public/kernel/drivers/x/pkg/pin.sh"
+}
+
+mkdir -p "$t/public/tools" "$t/public/system" "$t/public/build/pkg/common" "$t/public/kernel/drivers/x/pkg"
+git init -q -b master "$t/public"
+cp "$here/fork-clone-test" "$t/public/tools/"
+cp "$top/build/pkg/common/dlm-src.sh" "$t/public/build/pkg/common/"
+printf '#!/bin/sh\nmkdir -p "$1"\n' > "$t/public/system/fetch-amix-system"; chmod +x "$t/public/system/fetch-amix-system"
+cat > "$t/public/build/dist.sh" <<'EOF'
+echo "$1" >> "$SYSTEM/steps"
+[ "$1" = kspace ] || exit 0
+AMIX_SIBLINGS=/nonexistent AMIX_BUILD_ROOT=$PWD/out AMIX_FETCH_REPO=$PWD/out/cache/amix-repo
+mkdir -p out/cache
+. build/pkg/common/dlm-src.sh
+. kernel/drivers/x/pkg/pin.sh
+case ${STUB:-} in
+no-fetch) git cat-file -e "$KM_KIT_COMMIT^{commit}" || exit 1 ;;	# a build that only looks in the checkout
+silent) ;;							# a build that uses no pin
+*) r=$(amix_commit_repo "$PWD" "$KM_KIT_COMMIT") || exit 1; git -C "$r" cat-file -e "$KM_KIT_COMMIT^{commit}" ;;
+esac
+EOF
+pin 0000000; m=$(commit one)
+pin "$m"; commit two > /dev/null
+g checkout -q -b next
+nx=$(commit 'a kit commit of next')
+g update-ref refs/tags/a-tag "$nx"
+g checkout -q master
+
+run() {	# run [VAR=VALUE]...: fork-clone-test of the public checkout's HEAD; rc, output in $t/out
+	rm -rf "$t/w"
+	env AMIX_URL="file://$t/public" "$@" sh "$t/public/tools/fork-clone-test" "$t/w" > "$t/out" 2>&1; rc=$?
+}
+expect() {	# expect RC NAME TEXT...: the exit status, and each TEXT in the output
+	want=$1 name=$2; shift 2; hit=1
+	for x; do grep -qF -- "$x" "$t/out" || { hit=; echo "  not said: $x"; }; done
+	[ $rc = "$want" ] && [ -n "$hit" ] && ok "$name" || { bad "$name (rc $rc, not $want)"; cat "$t/out"; }
+}
+
+run
+expect 0 "every pin in master: the steps build, and it warns that no fetch was tested" "0 of a commit this clone lacks" "[WARN]"
+[ "$(tr '\n' ' ' < "$t/w/amix-system/steps")" = "kit kernel-k30 kernel-k46 modules drivers kspace " ] &&
+	ok "the kernel-space steps, in order, and no other" || bad "steps: $(cat "$t/w/amix-system/steps")"
+
+pin "$nx"; commit 'pin next' > /dev/null
+run
+expect 0 "a pin on next: fetched from the public amix, green" "1 of a commit this clone lacks" "kernel/drivers/x/pkg/pin.sh: KM_KIT_COMMIT=$nx" \
+	"fetching it from file://$t/w/amix/.git/fork.git" "fetching it from file://$t/public" "fetched by the build: $nx" "PASS"
+[ "$(git -C "$t/w/amix/.git/fork.git" for-each-ref --format='%(refname)')" = refs/heads/master ] &&
+	[ "$(git -C "$t/w/amix" remote get-url origin)" = "file://$t/w/amix/.git/fork.git" ] &&
+	! git -C "$t/w/amix/.git/fork.git" cat-file -e "$nx" 2> /dev/null && ! git -C "$t/w/amix" cat-file -e "$nx" 2> /dev/null &&
+	ok "the fork is master alone: no next, no tag, and neither it nor the clone has the commit" || bad "the fork holds more than master"
+run AMIX_URL=file:///nonexistent/amix.git
+expect 1 "a pin on next that the fork cannot give, and no public amix: red" "[FAIL] amix has no commit $nx" "kspace failed in a fork's clone"
+run STUB=no-fetch
+expect 1 "a build that does not fetch the pin: red" "kspace failed in a fork's clone"
+run STUB=silent
+expect 1 "a build that fetched none of the missing pins: red" "not fetched: $nx" "fetched none of the commits"
+
+g checkout -q -b local; lo=$(commit 'a commit nobody published'); g checkout -q master
+pin "$lo"; commit 'pin local' > /dev/null
+git clone -q --single-branch --branch master "file://$t/public" "$t/published"
+run AMIX_URL="file://$t/published"
+expect 1 "a pin neither the fork nor the public amix has: red, the commit named" "[FAIL] amix has no commit $lo"
+pin "$(echo "$nx" | cut -c1-8)"; commit 'pin short' > /dev/null
+run
+expect 1 "a short pin the clone lacks: red" "git cannot fetch a short hash"
+
+sh "$t/public/tools/fork-clone-test" "$t" > "$t/out" 2>&1; rc=$?
+expect 2 "a WORKDIR with something in it: exit 2" "is not empty"
+git clone -q --depth 1 "file://$t/public" "$t/shallow"
+sh "$t/shallow/tools/fork-clone-test" "$t/w2" > "$t/out" 2>&1; rc=$?
+expect 2 "a shallow checkout: exit 2" "shallow clone"
+
+[ $fails = 0 ] && { echo "test-fork-clone-test: all passed"; exit 0; }
+echo "test-fork-clone-test: $fails failed"; exit 1

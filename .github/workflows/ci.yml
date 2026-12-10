@@ -79,6 +79,8 @@ jobs:
         run: tools/test-host-setup
       - name: in-short self-test
         run: tools/test-in-short
+      - name: fork-clone-test self-test
+        run: tools/test-fork-clone-test
       - name: vm-test self-test
         run: tools/test-vm-test
       - name: kernel/dlm host tests

@@ -50,6 +50,15 @@ workflow runs it for Debian, Ubuntu, Fedora and Arch). The lists are in
 in-short workflow and `vm-test` run what it prints, so the guide is the only
 copy. `test-in-short` tests it.
 
+## fork-clone-test
+
+`fork-clone-test` makes a fork of this checkout's commit with `master` alone,
+clones it, and runs make dist's kernel-space steps in the clone, where a
+recipe's pinned commit of another branch has to be fetched from the public
+repository. The in-short workflow runs it
+([docs/ci.md](../docs/ci.md#the-in-short-workflow)); it needs docker and the
+network, about 10 minutes. `test-fork-clone-test` tests it with neither.
+
 ## vm-test
 
 `vm-test DISTRO` builds amix on a fresh install of `debian13`, `ubuntu22` or
