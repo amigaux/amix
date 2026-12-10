@@ -12,6 +12,9 @@ packages at <http://pkg.amigaux.org/1.1>. Installing it:
 
 ## Just want to build one package, or a program of your own?
 
+You need Linux on x86-64 with git, make and docker; `tools/host-setup` prints
+the packages for your machine ([What you need](docs/BUILDING.md#what-you-need)).
+
 You need no cross compiler of your own, and you need not clone or build
 gcc14-cross-amix. `make tools` pulls the build container, which holds both
 cross toolchains and the Amix sysroot, and `make recipes/<name>` builds one

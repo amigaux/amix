@@ -18,7 +18,8 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 if [ $# -gt 0 ]; then
-	exec "${CONTAINER:-docker}" run --rm -v "$here:/check:ro" "$1" sh /check/check-image
+	# label=disable: SELinux hosts deny the mount otherwise (build/dist.sh)
+	exec "${CONTAINER:-docker}" run --rm --security-opt label=disable -v "$here:/check:ro" "$1" sh /check/check-image
 fi
 stamp=${AMIX_PINS:-/opt/amix/PINS}
 [ -d "$stamp" ] || {

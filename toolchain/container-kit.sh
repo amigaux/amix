@@ -34,7 +34,7 @@ git -C "$work/port" -c advice.detachedHead=false checkout -q "$commit"
 echo "port: $url $commit"
 
 incontainer() {
-	"$tool" run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+	"$tool" run --rm --security-opt label=disable --user "$(id -u):$(id -g)" -e HOME=/tmp \
 		-v "$top:/src" -v "$work/port:/port:ro" -w /src "$image" \
 		sh -ec ". \"\$GCA/env.sh\"; $1"
 }

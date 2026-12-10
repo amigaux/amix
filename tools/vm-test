@@ -10,7 +10,9 @@
 #       --podman          fedora only: the distribution's podman (CONTAINER=podman), not docker
 #       --dir DIR         results in DIR/<date>-<distro>-<cores>c[-podman]/, images cached
 #                         in DIR/images (default out/vm-test)
-#       --against LOCK    a lock of the same commit (e.g. the dist workflow's) to compare with
+#       --against LOCK    a lock to compare with: the same commit's (e.g. the dist workflow's),
+#                         or another's, when only the commit's own lines (amix, kit,
+#                         media-epoch, media) may differ
 #       --until STEP      stop after a step of the guide: clone, tools (default: the whole path)
 #       --wait-for CMD    before starting, run CMD every minute until it exits 0
 #       --hours H         give up on the build after H hours (default 8)
@@ -30,7 +32,8 @@
 # block (the lines between its in-short markers), with the clone made from
 # the bundle and its origin set to the public URL, and tools/host-setup
 # --check after the clone. Each step's rc and seconds, the catalog's md5 and
-# the lock's sha256 go to the run directory's `result`, with the run's log; on
+# the lock's sha256 go to the run directory's `result`, with the run's log and
+# the lock itself; on
 # a failure, the console and make dist's logs too. The machine is then powered
 # off and the overlay deleted, always. One run at a time per DIR.
 # Needs qemu-system-x86_64 and /dev/kvm, qemu-img, genisoimage or xorriso,
@@ -235,6 +238,9 @@ mkiso() {	# mkiso DIR ISO
 }
 
 # --- the result ----------------------------------------------------------------------
+# a lock's lines that follow the commit: its hash (amix, the kits' KIT_REV) and its
+# time (media-epoch, when SOURCE_DATE_EPOCH is not set, and the media built with it)
+own='^amix \|^kit \|^media-epoch \|^media '
 # write_result RUN: RUN/meta, RUN/steps, RUN/facts -> RUN/result
 write_result() {
 	{
@@ -245,6 +251,8 @@ write_result() {
 		if [ -n "$against" ]; then
 			if [ -z "$l" ]; then echo "against: - (no lock) $against"
 			elif [ "$l" = "$(sha256sum < "$against" | cut -d' ' -f1)" ]; then echo "against: same $against"
+			elif [ -f "$1/lock" ] && [ "$(grep -v "$own" "$1/lock")" = "$(grep -v "$own" "$against")" ]
+			then echo "against: same but the commit's own lines (amix, kit, media-epoch, media) $against"
 			else echo "against: differs $against"; fi
 		fi
 		f=$(awk '$2 != 0 { print $1; exit }' "$1/steps" 2>/dev/null)
@@ -437,8 +445,11 @@ done
 vm 'cat vm-test/steps' >> "$run/steps"
 vm 'cat vm-test/facts 2> /dev/null' > "$run/facts"
 vm 'cat vm-test/log' > "$run/log"
+# the lock itself, to compare line by line with one of another commit
+c=$(sed -n 's/^clone: //p' "$run/facts")
+[ -z "$c" ] || vm "cat '$c/out/lock' 2> /dev/null" > "$run/lock" || rm -f "$run/lock"
+[ -s "$run/lock" ] || rm -f "$run/lock"
 if [ "$d" != PASS ]; then
-	c=$(sed -n 's/^clone: //p' "$run/facts")
 	[ -z "$c" ] || vm "cd '$c' 2> /dev/null && tar cf - out/build/*.log 2> /dev/null" | tar xf - -C "$run" 2> /dev/null
 	fail "a step of the guide"
 fi

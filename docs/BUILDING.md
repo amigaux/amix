@@ -38,7 +38,7 @@ The script also works copied on its own. Without a checkout it is this one
 `docker run`:
 
 ```sh
-docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/work -w /work \
+docker run --rm --security-opt label=disable --user "$(id -u):$(id -g)" -v "$PWD":/work -w /work \
   ghcr.io/amigaux/amix-toolchain@sha256:8ca7424454144d7fe261944eb34b69bcfcf71f9f1e52986de092b2bbc03d4f44 \
   m68k-elf-gcc -Dunix -D__unix -D__unix__ -D__svr4__ -DAMIX -D__AMIX -D__AMIX__ -Dm68k -D__m68k \
   -m68020-60 -mno-strict-align -O2 -Wall -o hello hello.c
@@ -90,6 +90,13 @@ tools, that docker answers and you may use it, the disk, a full clone, and
 GitHub. make tools, make dist, make recipes/<name> and tools/amix-cc make the
 same check in their first second, and stop, naming the package, when docker is
 missing, its daemon is not running, or you are not in the docker group.
+
+Fedora runs SELinux, which keeps a container from reading a mounted directory
+that is not labelled for it ("Permission denied" on the first file). The
+build's own containers run with `--security-opt label=disable`, which leaves
+your files' labels as they are; a `docker run` of your own that mounts the
+checkout needs the same option (`:z` on the mount works too, but relabels
+the files).
 
 The lists are measured, not guessed: each started from the distribution's bare
 container image and gained one package at a time until a clone, make tools,

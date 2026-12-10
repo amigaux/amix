@@ -267,7 +267,7 @@ The 68040/68060 kit also needs `PORT`, a git checkout of the port at
 mounted at `/src`:
 
 ```sh
-docker run --rm -v "$PWD":/src amix-toolchain:<tag> sh -c '
+docker run --rm --security-opt label=disable -v "$PWD":/src amix-toolchain:<tag> sh -c '
   . "$GCA/env.sh" &&
   make -C kernel/dlm kit GCA="$GCA" PORT=/path/to/port'
 ```

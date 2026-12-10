@@ -39,6 +39,12 @@ For that rule alone, one instruction may sit between the table load and the
 jmp (between_insn), when it changes no control flow, writes neither the
 index nor the jmp's register, and no branch lands on it or on the jmp.
 Any other table it cannot size stays untrustworthy.
+Those rules that follow the index back from its load (a bit field, a byte
+or a word, a bias, a constant) read a `movew %pc@(T,...)' load first.  A
+dispatch they cannot size whose offsets come through an address register
+(`movew %aN@(0,%dI:l)') gets a second try with that load, kept only when
+%aN is shown to hold T (base_holds_table, as for a compare's bound): the
+words after the jmp are the table only if the offsets are read from them.
 
 Then, like scan060.py, it re-disassembles only the code BETWEEN tables, so the
 stream re-synchronises after each one, and scans that listing by ENCODING:
@@ -557,11 +563,20 @@ def bound_for(insns, idx, got=None):
 
 def index_register(insns, idx):
     """The data register the dispatch at insns[idx] indexes its table with:
-    the `movew %pc@(T,%dI:l),...' just before it."""
+    the `movew %pc@(T,%dI:l),...' just before it; while BASE_LOADS is set
+    (find_tables' second try, which then proves the base: base_holds_table),
+    also `movew %aN@(0,%dI:l),...'."""
+    if BASE_LOADS[0]:
+        li = load_index(insns, idx)
+        return li[0] if li is not None and insns[idx - 1][2] == "movew" else None
     if idx < 1 or insns[idx - 1][2] != "movew":
         return None
     m = re.match(r"^%pc@\([0-9a-f]+\b[^,)]*,%(d[0-7]):l\)", insns[idx - 1][3])
     return m.group(1) if m else None
+
+
+# set only inside find_tables' second try at a table read through %aN
+BASE_LOADS = [False]
 
 
 def load_index(insns, idx):
@@ -655,6 +670,17 @@ def interleaved_ok(insns, k, idx, ea, n, got=None):
             return False
     if base is None:
         return True
+    return base_holds_table(insns, idx, base, n, got)
+
+
+def base_holds_table(insns, idx, base, n, got=None):
+    """Whether %base (objdump's name; fp is %a6) holds T, the n-entry table
+    after the dispatch at insns[idx], when the table load reads through it:
+    `moveal #T,%aN' within LOOKBACK, or in a shared object `moveal
+    %a5@(d),%aN' with %a5 the GOT and its slot relocated to T (got:
+    interleaved_ok's), no branch from before that into the code that
+    reaches the dispatch from it, and nothing in that code writing %aN
+    (the restore before an rts aside, and the table's own words)."""
     base = "a6" if base == "fp" else base
     t = int(DISPATCH.match(insns[idx][3]).group(1), 16)
     mv = None
@@ -971,56 +997,75 @@ def find_tables(insns, labels, data, secs, pts, gotc=None):
                 problems.append("dispatch at 0x%08x: offsets loaded from 0x%08x, not the table at 0x%08x "
                                 "after the jmp (a two-level dispatch)" % (a, int(m.group(1), 16) & 0xffffffff, t))
                 continue
-        n = bound_for(insns, idx, (data, secs, gotc, enclosing(pts, a)[0] or 0) if gotc else None)
-        k = constant_index(insns, idx) if n is None else None
-        if k is not None and k >= 0:
-            fstart, fend = enclosing(pts, a)
-            n = entries_bound(data, secs, t, fstart, fend)
-            if n <= k:
-                problems.append("dispatch at 0x%08x: constant index #%d, but its table at 0x%08x "
-                                "has only %d entr%s landing on code" % (a, k, t, n, "y" if n == 1 else "ies"))
-                continue
-            notes.append("dispatch at 0x%08x: constant index #%d; table at 0x%08x sized from its own "
-                         "entries (%d), a known limit" % (a, k, t, n))
-        fstart, fend = enclosing(pts, a)
-        bad = landing(data, secs, t, n, fstart, fend) if n is not None and 0 < n <= 4096 else None
-        if bad is None or bad:
-            # the index only provably a byte or a word: sized from its own
-            # entries, when the run ends on a word that cannot be an entry
-            # (never over a compare's bound: there every index can be taken)
-            hm = width_bound(insns, idx, max(0, idx - LOOKBACK))
-            via = ""
-            mid = between_insn(insns, idx) if hm is None else None
-            if mid is not None:
-                # the index read as if that instruction were not there
-                view = insns[:mid] + insns[mid + 1:]
-                hm = width_bound(view, idx - 1, max(0, idx - 1 - LOOKBACK))
-                via = "; `%s %s' between the table load and the jmp" % (insns[mid][2], insns[mid][3])
-            if hm is not None and n in (None, hm):
-                ne, why = entries_run(data, secs, t, fstart, fend, cap=hm)
-                if why == "cap" and not landing(data, secs, t, ne, fstart, fend):
-                    n, bad = ne, []                  # every index the width allows lands
-                elif why != "cap" and ne > 0 and not landing(data, secs, t, ne, fstart, fend):
-                    notes.append("dispatch at 0x%08x: no bound check, the index at most %d; table at "
-                                 "0x%08x sized from its own entries (%d, the run ending %s), trusted by shape%s"
-                                 % (a, hm, t, ne, RUN_END[why], via))
-                    n, bad = ne, []
-                else:
-                    problems.append("dispatch at 0x%08x: the index at most %d, but table 0x%08x is no run "
-                                    "of entries ending on a word that cannot be one (%d, %s)"
-                                    % (a, hm, t, ne, why))
-                    continue
-        if bad is None:
-            problems.append("dispatch at 0x%08x: no bound check found, table at 0x%08x unsized" % (a, t))
+        got = (data, secs, gotc, enclosing(pts, a)[0] or 0) if gotc else None
+        n, problem, more = size_dispatch(insns, idx, a, t, data, secs, pts, got)
+        li = load_index(insns, idx) if problem is not None else None
+        if li is not None and li[1] is not None:
+            # the offsets read through %aN: the rules that follow the index
+            # back from its load once more, kept only when %aN holds T
+            BASE_LOADS[0] = True
+            try:
+                n2, problem2, more2 = size_dispatch(insns, idx, a, t, data, secs, pts, got)
+            finally:
+                BASE_LOADS[0] = False
+            if problem2 is None and base_holds_table(insns, idx, li[1], n2, got):
+                n, problem, more = n2, None, more2
+        notes.extend(more)
+        if problem is not None:
+            problems.append(problem)
             continue
-        end = t + 2 * n
-        if bad:
-            problems.append("dispatch at 0x%08x: table 0x%08x x%d has %d entr%s not landing on code "
-                            "in the function (first: #%d)" % (a, t, n, len(bad),
-                                                               "y" if len(bad) == 1 else "ies", bad[0]))
-            continue
-        tables.add((a + 4, end))                      # dispatch tail + table
+        tables.add((a + 4, t + 2 * n))                # dispatch tail + table
     return tables, problems, notes
+
+
+def size_dispatch(insns, idx, a, t, data, secs, pts, got):
+    """The entry count of the table at t after the dispatch at insns[idx]
+    (address a): -> (n, None, [notes]), or (None, the problem, [notes])."""
+    notes = []
+    n = bound_for(insns, idx, got)
+    k = constant_index(insns, idx) if n is None else None
+    if k is not None and k >= 0:
+        fstart, fend = enclosing(pts, a)
+        n = entries_bound(data, secs, t, fstart, fend)
+        if n <= k:
+            return None, ("dispatch at 0x%08x: constant index #%d, but its table at 0x%08x "
+                          "has only %d entr%s landing on code" % (a, k, t, n, "y" if n == 1 else "ies")), notes
+        notes.append("dispatch at 0x%08x: constant index #%d; table at 0x%08x sized from its own "
+                     "entries (%d), a known limit" % (a, k, t, n))
+    fstart, fend = enclosing(pts, a)
+    bad = landing(data, secs, t, n, fstart, fend) if n is not None and 0 < n <= 4096 else None
+    if bad is None or bad:
+        # the index only provably a byte or a word: sized from its own
+        # entries, when the run ends on a word that cannot be an entry
+        # (never over a compare's bound: there every index can be taken)
+        hm = width_bound(insns, idx, max(0, idx - LOOKBACK))
+        via = ""
+        mid = between_insn(insns, idx) if hm is None else None
+        if mid is not None:
+            # the index read as if that instruction were not there
+            view = insns[:mid] + insns[mid + 1:]
+            hm = width_bound(view, idx - 1, max(0, idx - 1 - LOOKBACK))
+            via = "; `%s %s' between the table load and the jmp" % (insns[mid][2], insns[mid][3])
+        if hm is not None and n in (None, hm):
+            ne, why = entries_run(data, secs, t, fstart, fend, cap=hm)
+            if why == "cap" and not landing(data, secs, t, ne, fstart, fend):
+                n, bad = ne, []                  # every index the width allows lands
+            elif why != "cap" and ne > 0 and not landing(data, secs, t, ne, fstart, fend):
+                notes.append("dispatch at 0x%08x: no bound check, the index at most %d; table at "
+                             "0x%08x sized from its own entries (%d, the run ending %s), trusted by shape%s"
+                             % (a, hm, t, ne, RUN_END[why], via))
+                n, bad = ne, []
+            else:
+                return None, ("dispatch at 0x%08x: the index at most %d, but table 0x%08x is no run "
+                              "of entries ending on a word that cannot be one (%d, %s)"
+                              % (a, hm, t, ne, why)), notes
+    if bad is None:
+        return None, "dispatch at 0x%08x: no bound check found, table at 0x%08x unsized" % (a, t), notes
+    if bad:
+        return None, ("dispatch at 0x%08x: table 0x%08x x%d has %d entr%s not landing on code "
+                      "in the function (first: #%d)" % (a, t, n, len(bad),
+                                                         "y" if len(bad) == 1 else "ies", bad[0])), notes
+    return n, None, notes
 
 
 RUN_END = dict(case="at the first case", odd="on an odd word", outside="on a word leading outside the function",

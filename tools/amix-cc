@@ -70,5 +70,7 @@ podman) user="--userns=keep-id" ;;
 esac
 
 # shellcheck disable=SC2086 # PREDEFS and FLAGS are word lists
-exec "$tool" run --rm --network=none "$user" -v "$PWD:/work" -w /work "$img" \
+# label=disable: under SELinux (Fedora) the mounted directory is not readable
+# otherwise, and this leaves its labels as they are
+exec "$tool" run --rm --network=none --security-opt label=disable "$user" -v "$PWD:/work" -w /work "$img" \
 	m68k-elf-gcc $PREDEFS $FLAGS "$@"

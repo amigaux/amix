@@ -146,6 +146,22 @@ rm "$r/passed"; echo 'dist 2 3600 make dist' >> "$r/steps"
 sh "$vt" --against "$t/lock.other" --write-result "$r"
 grep -qx "against: differs $t/lock.other" "$r/result" && grep -qx 'verdict: FAIL at dist' "$r/result" &&
 	ok "result: a failed step named, a lock that differs" || { bad "result fail"; cat "$r/result"; }
+# another commit's lock: the same but for the commit's own lines (amix, kit), or not
+touch "$r/passed"; sed -i '$d' "$r/steps"
+printf '#amix-lock 1\namix aaaa\nmedia-tools 77\nmedia-epoch 1\nkit k30 k30.1.5 11 22 KIT_REV=aaaa\nmedia sd.img 66\npkg grep 1 33\n' > "$r/lock"
+printf '#amix-lock 1\namix bbbb\nmedia-tools 77\nmedia-epoch 2\nkit k30 k30.1.5 44 55 KIT_REV=bbbb\nmedia sd.img 88\npkg grep 1 33\n' > "$t/lock.commit"
+sed -i "s/^lock: .*/lock: $(sha256sum < "$r/lock" | cut -d' ' -f1)/" "$r/facts"
+sh "$vt" --against "$t/lock.commit" --write-result "$r"
+grep -qx "against: same but the commit's own lines (amix, kit, media-epoch, media) $t/lock.commit" "$r/result" &&
+	ok "result: another commit's lock, the same but for its amix, kit and media lines" || { bad "result commit lines"; cat "$r/result"; }
+sed -i 's/^media-tools 77$/media-tools 78/' "$t/lock.commit"
+sh "$vt" --against "$t/lock.commit" --write-result "$r"
+grep -qx "against: differs $t/lock.commit" "$r/result" &&
+	ok "result: another commit's lock with the media tools apart: differs" || { bad "result commit media-tools"; cat "$r/result"; }
+sed -i -e 's/^media-tools 78$/media-tools 77/' -e 's/^pkg grep 1 33$/pkg grep 1 34/' "$t/lock.commit"
+sh "$vt" --against "$t/lock.commit" --write-result "$r"
+grep -qx "against: differs $t/lock.commit" "$r/result" &&
+	ok "result: another commit's lock with a package line apart: differs" || { bad "result commit pkg"; cat "$r/result"; }
 
 [ $fails = 0 ] && { echo "test-vm-test: all passed"; exit 0; }
 echo "test-vm-test: $fails failed"; exit 1

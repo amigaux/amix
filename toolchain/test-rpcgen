@@ -24,7 +24,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 top=$(dirname "$here")
 if [ $# -gt 0 ]; then
 	img=$1 out=${2:-}
-	set -- --rm -u "$(id -u):$(id -g)" -v "$top:/src:ro"
+	set -- --rm --security-opt label=disable -u "$(id -u):$(id -g)" -v "$top:/src:ro"
 	if [ -n "$out" ]; then
 		mkdir -p "$out"
 		set -- "$@" -v "$(cd "$out" && pwd):/out" -e TEST_RPCGEN_OUT=/out

@@ -65,6 +65,8 @@ CONTAINER="$t/stub" "$cc" hello.c -o hello; rc=$?
 want="run
 --rm
 --network=none
+--security-opt
+label=disable
 --user=$(id -u):$(id -g)
 -v
 $t/w:/work
@@ -72,7 +74,7 @@ $t/w:/work
 /work
 $ref
 m68k-elf-gcc"
-[ $rc -eq 0 ] && [ "$(head -10 "$t/args")" = "$want" ] && ok "docker run as the caller, here, by digest" ||
+[ $rc -eq 0 ] && [ "$(head -12 "$t/args")" = "$want" ] && ok "docker run as the caller, here, by digest" ||
 	{ bad "the run command (rc $rc):"; cat "$t/args"; }
 [ "$(tail -3 "$t/args" | tr '\n' ' ')" = "hello.c -o hello " ] && grep -qx -- -m68020-60 "$t/args" &&
 	grep -qx -- -mno-strict-align "$t/args" && ok "flags first, the caller's arguments last" || bad "argument order"
@@ -123,7 +125,7 @@ if [ "${AMIX_CC_LIVE:-}" = 1 ]; then
 	if "$tool" image inspect "$ref" > /dev/null 2>&1; then
 		printf '#include <stdio.h>\nint main(void) { char b[16]; snprintf(b, sizeof b, "%%d", 4); printf("%%s\\n", b); return 0; }\n' > hello.c
 		"$cc" hello.c -o hello && [ -O hello ] && ok "live: hello compiled, owned by the caller" || bad "live compile"
-		n=$("$tool" run --rm --network=none -v "$t/w:/work" -w /work "$ref" m68k-elf-readelf -d hello |
+		n=$("$tool" run --rm --network=none --security-opt label=disable -v "$t/w:/work" -w /work "$ref" m68k-elf-readelf -d hello |
 			sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p')
 		[ "$n" = /usr/lib/libc.so.1 ] && ok "live: it needs only /usr/lib/libc.so.1" || bad "live: NEEDED $n"
 	else

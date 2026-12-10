@@ -31,7 +31,7 @@ git -C "$top" bundle create "$work/amix.bundle" HEAD 2>/dev/null
 cp "$here/host-setup" "$work/host-setup"
 
 echo "bare-host-test: $img, in $work"
-exec docker run --rm -v "$sock:/var/run/docker.sock" -v "$work:$work" \
+exec docker run --rm --security-opt label=disable -v "$sock:/var/run/docker.sock" -v "$work:$work" \
 	-e W="$work" -e HUID="$(id -u)" -e SGID="$(stat -c %g "$sock")" "$img" sh -c '
 set -eu
 osr=/etc/os-release; [ -r $osr ] || osr=/usr/lib/os-release

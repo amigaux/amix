@@ -169,7 +169,7 @@ mkdir -p "$T/ck/bin"
 printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s"\n' "$T/ck/args" > "$T/ck/bin/docker"; chmod +x "$T/ck/bin/docker"
 check "check-image IMAGE: runs itself in the image, the toolchain directory read-only" \
 	sh -c 'PATH=$1/bin:$PATH sh "$1/tc/check-image" amix-toolchain:test &&
-		[ "$(tr "\n" " " < "$1/args")" = "run --rm -v $1/tc:/check:ro amix-toolchain:test sh /check/check-image " ]' sh "$T/ck"
+		[ "$(tr "\n" " " < "$1/args")" = "run --rm --security-opt label=disable -v $1/tc:/check:ro amix-toolchain:test sh /check/check-image " ]' sh "$T/ck"
 
 # --- image-manifest -------------------------------------------------------------
 mkdir -p "$T/im/one/usr/bin" "$T/im/one/etc" "$T/bin"

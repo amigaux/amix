@@ -32,6 +32,9 @@
 #     the shared libstdc++.so.6 (the table's address from a GOT slot
 #     relocated to it, %a5 the GOT), and refuses it with no bound, a slot to
 #     another address, %a5 not the GOT, or the base rewritten;
+#   - scan060-g14.py sizes byte-, bit-field-, bias- and constant-indexed
+#     tables read through an address register set to them, and refuses one
+#     whose register holds another address, is written after, or has no bound;
 #   - scan060-g14.py sizes a table with one instruction between its load and
 #     the jmp by the trusted-by-shape rule, and refuses one that writes the
 #     index, two, a call, and a branch landing there;
@@ -551,6 +554,50 @@ echo "$d4" | grep "D4 note $T/sw-w-load -- 1 switch table(s) sized from their ow
 	echo "$d4" | grep "  sw-w-load: dispatch at .*trusted by shape" >/dev/null ||
 	fail "amix_gate_d4 did not list the trusted-by-shape table: $d4"
 ok "scan060-g14.py sizes a bfextu-indexed table exactly, a byte-indexed one from its own entries (a NOTE), catches a movep after each; a register width, an unextended byte, a run of no entries, a compare's bound and a two-level dispatch stay untrustworthy; the D4 gate lists the NOTE"
+
+# The same tables read through an address register set to them (GCC 14
+# keeps the table's address in %aN, `moveal #T,%a3 ; ... ; movew
+# %a3@(0,%d0:l),%d0 ; jmp %pc@(T,%d0:w)'): the rules that follow the index
+# back from its load (a zero-extended byte, a bit field, a bias, a constant)
+# size them when %a3 is shown to hold T, and refuse them when it is not:
+# loaded with another address (bad), or written after (wr).
+sw_base() {	# sw_base <probe> <ok|bad|wr>: sw_probe's source, its table read through %a3
+	case $2 in
+	ok) set -- "$1" '\tmovea.l #8f,%a3\n' ;;
+	bad) set -- "$1" '\tmovea.l #8f+2,%a3\n' ;;
+	wr) set -- "$1" '\tmovea.l #8f,%a3\n\taddq.l #2,%a3\n' ;;
+	esac
+	ins=$(printf '%s' "$2" | sed 's/\\/\\\\/g')	# sed's replacement reads \t and \n
+	sed -e "s|move.l %a6,-(%sp)\\\\n|&$ins|" -e 's|\.word 0x303b,0x0806|.word 0x3033,0x0800|' \
+		-e 's|\(\.word 0x4efb,0x0002\\n\)"|\18:"|' "$T/$1.c" > "$T/$1-a.c"
+	grep -c 'movea.l #8f\|0x3033,0x0800\|0x0002\\n8:' "$T/$1-a.c" | grep -qx 3 || fail "sw_base did not rewrite $1"
+	$CC $AMIX_CFLAGS -o "$T/$1-a" "$T/$1-a.c" || fail "the switch probe $1-a did not build"
+}
+for shape in load bf const bias; do
+	case $shape in load|bf) p=sw-w-$shape ;; *) p=sw-$shape ;; esac
+	sw_base "$p" ok
+	sw_base "$p-movep" ok
+	out=$(python3 "$G14S" --objdump "$OBJDUMP" "$T/$p-a") || fail "scan060-g14.py on the $shape switch read through %a3: $out"
+	echo "$out" | grep ' 1 switch tables sized' >/dev/null || fail "scan060-g14.py did not size the $shape table read through %a3: $out"
+	if out=$(python3 "$G14S" --objdump "$OBJDUMP" "$T/$p-movep-a"); then
+		fail "scan060-g14.py passed a real movep after the $shape table read through %a3: $out"
+	fi
+	echo "$out" | grep 'HITS 1 .*1 switch tables sized' >/dev/null || fail "scan060-g14.py on the $shape movep probe read through %a3: $out"
+done
+for base in bad wr; do
+	sw_base sw-w-load "$base"
+	if out=$(python3 "$G14S" --objdump "$OBJDUMP" "$T/sw-w-load-a"); then
+		fail "scan060-g14.py sized the byte-indexed table read through %a3 ($base base): $out"
+	fi
+	echo "$out" | grep 'UNTRUSTWORTHY' >/dev/null && echo "$out" | grep 'no bound check found' >/dev/null ||
+		fail "scan060-g14.py on the byte-indexed table read through %a3 ($base base): $out"
+done
+sw_base sw-w-sload ok
+if out=$(python3 "$G14S" --objdump "$OBJDUMP" "$T/sw-w-sload-a"); then
+	fail "scan060-g14.py sized the unextended-byte table read through %a3: $out"
+fi
+echo "$out" | grep 'no bound check found' >/dev/null || fail "scan060-g14.py on the unextended-byte table read through %a3: $out"
+ok "scan060-g14.py sizes byte-, bit-field-, bias- and constant-indexed tables read through %a3 set to them, catches a movep after each; another base, a base written after, or no bound stay untrustworthy"
 
 # Two dispatches back to back (diffutils 2.8.1 groups_letter_value,
 # 2026-10-29), bytes and table words copied from the real binary: the linear

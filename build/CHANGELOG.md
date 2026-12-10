@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-10 — containers run with SELinux labels off; scan060-g14 tables; vm-test locks (a83dd077, 12c08491, 39a51462, decf46fe, fe509834)
+
+- build, toolchain, tools: the build's containers run with --security-opt label=disable, so on Fedora (SELinux enforcing) they can read the mounted checkout without relabelling it. Before, check-image failed, make tools rebuilt the published images from source and make dist stopped at its first step. docs/BUILDING.md says so under What you need. Shown by a full make dist on a fresh Fedora 45.
+- build/pkg: scan060-g14.py sizes a switch table whose offsets are read through an address register (`movew %aN@(0,%dI:l)`) by its byte, bit-field, bias or constant-index rule, when %aN is shown to hold the table. Before, such a dispatch was refused as unbounded. Verdicts over the published 1.1 packages are unchanged.
+- tools/vm-test keeps each run's lock beside its sha256, and against another commit's lock says when only that commit's own lines differ (amix, kit, media-epoch, media).
+- The top README names what you need before the one-package commands too.
+
 ## 2026-12-10 — tools/vm-test: the guide's path on a fresh install; README order (0709bf18, 7b92662e)
 
 tools/vm-test runs the build guide (host-setup, clone, make tools, make dist) on a fresh Debian, Ubuntu or Fedora cloud image in a throw-away virtual machine and compares the lock with a reference; tools/test-vm-test checks it on the host, and docs/ci.md says when it is run. The top README names what you need before the build commands.
