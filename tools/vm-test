@@ -455,7 +455,8 @@ if [ "$d" != PASS ]; then
 fi
 touch "$run/passed"
 write_result "$run"
-rm -f "$run/console.log" "$run/qemu.log" "$run/passed" "$run/run.sh" "$run/host-setup" "$run/guide.md"
+# the pass marker stays: --write-result reads it when the run is compared later
+rm -f "$run/console.log" "$run/qemu.log" "$run/run.sh" "$run/host-setup" "$run/guide.md"
 say "PASS; $run/result"
 cat "$run/result"
 exit 0

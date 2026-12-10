@@ -385,9 +385,16 @@ if [ -z "${AMIX_IN_CONTAINER:-}" ]; then
 	[ -z "${DIST_OUT:-}" ] || set -- -v "$out:/src/out" "$@"
 	# DIST_NETWORK, the container's network (none: every input from the caches)
 	[ -z "${DIST_NETWORK:-}" ] || set -- --network "$DIST_NETWORK" "$@"
+	# the calling user's ids, so what the build writes is yours; rootless
+	# podman maps them itself (with --user its container user owns nothing
+	# of the mounted checkout)
+	case ${tool##*/} in
+	podman) who=--userns=keep-id ;;
+	*) who=--user=$(id -u):$(id -g) ;;
+	esac
 	# label=disable: under SELinux (Fedora) a container may not read the mounted
 	# checkout unless its files are relabelled; this leaves the host's labels alone
-	exec "$tool" run --rm --security-opt label=disable --user "$(id -u):$(id -g)" -e HOME=/tmp -e AMIX_IN_CONTAINER=1 \
+	exec "$tool" run --rm --security-opt label=disable "$who" -e HOME=/tmp -e AMIX_IN_CONTAINER=1 \
 		-e AMIX_SYSTEM=/system -v "$top:/src" -v "$gitdir:$gitdir:ro" -v "$sys:/system:ro" "$@"
 fi
 if [ "$AMIX_IN_CONTAINER" = 1 ]; then

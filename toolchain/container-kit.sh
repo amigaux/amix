@@ -33,8 +33,13 @@ git -C "$work/port" fetch -q --depth 1 "${PORT_REPO:-$url}" "$commit"
 git -C "$work/port" -c advice.detachedHead=false checkout -q "$commit"
 echo "port: $url $commit"
 
+# the calling user's ids; rootless podman maps them itself
+case ${tool##*/} in
+podman) who=--userns=keep-id ;;
+*) who=--user=$(id -u):$(id -g) ;;
+esac
 incontainer() {
-	"$tool" run --rm --security-opt label=disable --user "$(id -u):$(id -g)" -e HOME=/tmp \
+	"$tool" run --rm --security-opt label=disable "$who" -e HOME=/tmp \
 		-v "$top:/src" -v "$work/port:/port:ro" -w /src "$image" \
 		sh -ec ". \"\$GCA/env.sh\"; $1"
 }

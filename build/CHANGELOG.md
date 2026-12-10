@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-10 — make dist under rootless podman; vm-test keeps a pass (e2afd07c, 47830c69)
+
+- build, toolchain: make dist and the kernel kit build work under rootless podman: the user's ids are mapped with --userns=keep-id. Before, the container's user owned nothing of the mounted checkout and the build stopped at its first write. Docker is unchanged. Shown by a full make dist on a fresh Fedora 45 with podman.
+- tools/vm-test: a later --write-result keeps the verdict of a run that passed.
+
 ## 2026-12-10 — scan060-g14: far-set table bases, long masks, known limits (a536d628, 04a5da32, 77c978fa)
 
 - scan060-g14 keeps a switch table read through an address register set to it outside the 16-instruction window when every path to the load sets the register to the table (reaching definitions over the final listing). Before, such a dispatch was refused as unbounded.
