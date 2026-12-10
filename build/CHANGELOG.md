@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-10 — BUILDING: "Permission denied" in a container; test-dist follows the ids option (b0232759, f925719a)
+
+- docs/BUILDING.md: what "Permission denied" inside the container means under SELinux and rootless podman, how to use podman (CONTAINER=podman), and which distributions were tested on a fresh install.
+- test-dist checks the ids option as dist.sh passes it for docker, and for podman. Since 47830c69 the test looked for the old two-word form and failed; the build itself was not affected.
+
 ## 2026-12-10 — make dist under rootless podman; vm-test keeps a pass (e2afd07c, 47830c69)
 
 - build, toolchain: make dist and the kernel kit build work under rootless podman: the user's ids are mapped with --userns=keep-id. Before, the container's user owned nothing of the mounted checkout and the build stopped at its first write. Docker is unchanged. Shown by a full make dist on a fresh Fedora 45 with podman.

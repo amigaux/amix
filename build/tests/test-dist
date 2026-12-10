@@ -899,12 +899,21 @@ with open(os.path.join(o, "catalog.md5"), "w") as f:
     args = open(argf).read().split("\n") if os.path.exists(argf) else []
     gitdir = os.path.join(os.path.realpath(top), ".git")
     check("outside the container: dist.sh runs itself in it, as the calling user",
-          rc == 0 and args[:2] == ["run", "--rm"] and "--user" in args
-          and args[args.index("--user") + 1] == "%d:%d" % (os.getuid(), os.getgid()), " ".join(args))
+          rc == 0 and args[:2] == ["run", "--rm"]
+          and "--user=%d:%d" % (os.getuid(), os.getgid()) in args, " ".join(args))
     check("the container gets the checkout at /src, its git directory, the system read-only",
           "%s:/src" % os.path.realpath(top) in args and "%s:%s:ro" % (gitdir, gitdir) in args
           and "%s:/system:ro" % os.path.realpath(sysdir) in args
           and "AMIX_SYSTEM=/system" in args and "AMIX_IN_CONTAINER=1" in args, " ".join(args))
+    # rootless podman maps the ids itself: --user there owns nothing of the checkout
+    podman, argp = os.path.join(tmp, "bin", "podman"), os.path.join(tmp, "podman.args")
+    write(podman, open(fake).read().replace('"$1" != version', '"$1" != info'), 0o755)
+    rc, out = run("kspace", DIST_HOST=None, PATH=os.path.dirname(fake) + ":" + base["PATH"],
+                  CONTAINER="podman", DOCKER_ARGS=argp, AMIX_IMAGE="amix-toolchain:test")
+    pargs = open(argp).read().split("\n") if os.path.exists(argp) else []
+    check("with podman: the caller's ids by --userns=keep-id, and no --user",
+          rc == 0 and pargs[:2] == ["run", "--rm"] and "--userns=keep-id" in pargs
+          and not [x for x in pargs if x == "--user" or x.startswith("--user=")], out + " ".join(pargs))
     ids = os.path.join(os.path.realpath(top), "out", ".ids")
     passwd = open(os.path.join(ids, "passwd")).read() if os.path.exists(os.path.join(ids, "passwd")) else ""
     group = open(os.path.join(ids, "group")).read() if os.path.exists(os.path.join(ids, "group")) else ""

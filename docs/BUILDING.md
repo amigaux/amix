@@ -91,22 +91,21 @@ GitHub. make tools, make dist, make recipes/<name> and tools/amix-cc make the
 same check in their first second, and stop, naming the package, when docker is
 missing, its daemon is not running, or you are not in the docker group.
 
-Fedora runs SELinux, which keeps a container from reading a mounted directory
-that is not labelled for it ("Permission denied" on the first file). The
-build's own containers run with `--security-opt label=disable`, which leaves
-your files' labels as they are; a `docker run` of your own that mounts the
-checkout needs the same option (`:z` on the mount works too, but relabels
-the files).
+podman works in docker's place: install it instead of docker, and give
+`CONTAINER=podman` to each command (`export CONTAINER=podman`). It has no daemon
+and no group, so the `systemctl` and `usermod` lines fall away.
 
 The lists are measured, not guessed: each started from the distribution's bare
 container image and gained one package at a time until a clone, make tools,
 tools/amix-cc, make recipes/grep and make dist ran; `tools/bare-host-test
 <image>` installs exactly a list in a bare image and runs them again, and the
-weekly dist workflow does so for all four. `tools/vm-test <distro>` runs the
-whole path on a fresh install of Debian 13, Ubuntu 22.04 or Fedora in a
-throw-away virtual machine: `tools/host-setup --run`, then "In short". Those runs drive the machine's own
+weekly dist workflow does so for all four. Those runs drive the machine's own
 docker, so a distribution's docker service itself (the systemctl line) is
-not part of them; Debian 12's line is from its package versions alone. curl and docker-buildx are
+not part of them; Debian 12's line is from its package versions alone.
+`tools/vm-test <distro>` runs the whole path, the docker service included, on a
+fresh install in a throw-away virtual machine: `tools/host-setup --run`, then
+"In short". It has passed on Debian 13, Ubuntu 22.04 and Fedora 45 with docker,
+and on Fedora 45 with rootless podman. curl and docker-buildx are
 only for building the images here (`TOOLS_FROM_SOURCE=1`, or when the
 published ones cannot be pulled); a bare system has no CA certificates, so
 git cannot use https without ca-certificates; Debian 13's docker.io holds the
@@ -117,8 +116,9 @@ runs in the containers.
 Beyond that:
 
 - **Other hosts.** The build runs in an Ubuntu container, so the host's Linux
-  distribution matters only for these packages. podman (`CONTAINER=podman`),
-  rootless docker and other hosts, macOS included, are untested.
+  distribution matters only for these packages. Rootless docker, podman on
+  another distribution than Fedora, building the images here with podman
+  (`TOOLS_FROM_SOURCE=1`), and other hosts, macOS included, are untested.
 - **A full clone**, not a shallow one (no `--depth`). A package's epoch, the time
   of every time stamp in it, is the last commit that changed its directory, so
   make dist reads the history and refuses a shallow clone. A kernel-space
@@ -150,6 +150,30 @@ Beyond that:
   and running it again later goes on. Docker's layer cache keeps a built step,
   so after the first `make tools` on a machine apt is rarely run again.
 - Nothing else: no cross compiler, no Amiga, no Kickstart.
+
+### "Permission denied" inside the container
+
+Two faults of older checkouts, the releases up to 1.1.4 included, stop a build
+this way. Both are fixed in the build itself: update the checkout and run the
+same command again. There is nothing to set up, and no file to relabel or chown.
+A release's tag keeps its own scripts: build 1.1 to 1.1.4 with docker, on a host
+without SELinux.
+
+- **SELinux (Fedora).** `make tools` says `cannot open /check/check-image:
+  Permission denied` and starts building the images from source; `make dist`
+  stops at its first step with `cannot open build/dist.sh: Permission denied`.
+  SELinux keeps a container from reading a mounted directory that is not
+  labelled for it. The build now passes `--security-opt label=disable` to its
+  containers, which leaves your files' labels alone. A `docker run` of your own
+  that mounts the checkout needs the same option.
+- **Rootless podman.** `make dist` stops at its first step with `cannot mkdir
+  /src/out/cache/port: Permission denied`. With docker the build passes your ids
+  as `--user`; rootless podman maps those to ids that own nothing in the
+  checkout. The build now passes `--userns=keep-id` to podman instead. Do the
+  same in a `podman run` of your own.
+
+"Permission denied" from docker itself, before any container starts, is the
+docker group: `tools/host-setup --check` says so.
 
 ## The system files: amix-system
 
