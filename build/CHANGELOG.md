@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-10 — scan060-g14: tables whose cases lie before them; dist image job shows its build (c95e8036, ea0a1342)
+
+- scan060-g14 sizes a constant-index switch table whose cases all lie before the dispatch (ncdu 1.19). Every entry must land on an instruction start inside the function, and nothing the scanner finds may lead into the table's words; each accepted table gets a NOTE. Before, such a table counted as empty and the file was refused. Verdicts over the published 1.1 packages are unchanged.
+- dist workflow: the from-source image build shows its output as it runs, and its step ends after 150 minutes, so a hang names its step.
+
 ## 2026-12-10 — in-short workflow: the kernel-space packages in a fork's clone (f7e1b1ab)
 
 A second job builds the kernel-space packages in a clone of a fork that has master alone, where a pinned commit of another branch has to be fetched from the public repository (tools/fork-clone-test). It fails when a pin names a commit nobody published or the build does not fetch it; with no such pin it passes with a warning that the fetch was not tested.

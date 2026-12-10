@@ -32,6 +32,9 @@
 #     the shared libstdc++.so.6 (the table's address from a GOT slot
 #     relocated to it, %a5 the GOT), and refuses it with no bound, a slot to
 #     another address, %a5 not the GOT, or the base rewritten;
+#   - scan060-g14.py sizes a constant-index table whose cases all lie before
+#     the dispatch, still catches a movep just after it, and refuses an entry
+#     inside an instruction or outside the function;
 #   - scan060-g14.py sizes byte-, bit-field-, bias- and constant-indexed
 #     tables read through an address register set to them, and refuses one
 #     whose register holds another address, is written after, or has no bound;
@@ -522,6 +525,55 @@ if out=$(python3 "$G14S" --objdump "$OBJDUMP" "$T/sw-badbias"); then
 fi
 echo "$out" | grep 'UNTRUSTWORTHY.*' >/dev/null || fail "scan060-g14.py on the badbias probe: $out"
 ok "scan060-g14.py sizes %fp-indexed, memory-bounded, biased and constant-index switch tables (a NOTE), still catches a real movep after each; a bias on another register stays unsized"
+
+# A constant index whose cases all lie before the dispatch (ncdu 1.19's
+# browse_key, GCC 14): no case follows to end the table, and the word after it
+# reads as an entry too (an even offset into the function), but a branch goes
+# there, so the table ends there and a movep in that place is caught.  Refused:
+#   off   an entry into the middle of an instruction;
+#   out   the entries from #0, or only #2, the one taken, in the function before;
+#   held  the address of the table's second word taken by the code.
+sw_back() {	# sw_back <name> <entry 0> <entry 2> <asm at the branch's target>
+	{
+		printf '%s\n' '__asm__(".text\n.globl swq\n.type swq,@function\nswq:\n\t.fill 64,2,0x4e71\n\trts\n.size swq,.-swq\n"'
+		printf '%s\n' '	".globl swp\n.type swp,@function\nswp:\n\ttst.l 4(%sp)\n\tbne.w 5f\n\tbra.w 4f\n"'
+		printf '%s\n' '	"1:\tmove.l #0x4e714e71,%d0\n\trts\n2:\tmoveq #1,%d0\n\trts\n3:\tmoveq #2,%d0\n\trts\n"'
+		printf '%s\n' '	"4:\tmoveq #2,%d0\n\tadd.l %d0,%d0\n"'
+		printf '%s\n' '	"\t.word 0x303b,0x0806\n\t.word 0x4efb,0x0002\n"'	# movew %pc@(T,%d0:l),%d0 ; jmp %pc@(T,%d0:w)
+		printf '	"8:\\t.word %s-8b,2b-8b,%s-8b\\n"\n' "$2" "$3"
+		printf '	"5:\\t%s\\n"\n' "$4"
+		printf '%s\n' '	"\t.fill 0x400,2,0x4e71\n\trts\n.size swp,.-swp\n");'
+		printf '%s\n' 'int swp(int);' 'int main(int c, char **v) { return swp(c); }'
+	} > "$T/$1.c"
+	$CC $AMIX_CFLAGS -o "$T/$1" "$T/$1.c" || fail "the switch probe $1 did not build"
+}
+sw_back sw-back 1b 3b 'andi.l #255,%d0'		# 0280: entry-like, +640
+out=$(python3 "$G14S" --objdump "$OBJDUMP" "$T/sw-back") || fail "scan060-g14.py on the switch whose cases lie before it: $out"
+echo "$out" | grep ' 1 switch tables sized' >/dev/null &&
+	echo "$out" | grep 'NOTE dispatch at .*constant index #2; .*sized from its own entries (3, 3 of them leading back)' >/dev/null ||
+	fail "scan060-g14.py did not size the table whose cases lie before it, with its NOTE: $out"
+sw_back sw-back-movep 1b 3b '.word 0x074c,0x0056'	# +1868
+if out=$(python3 "$G14S" --objdump "$OBJDUMP" "$T/sw-back-movep"); then
+	fail "scan060-g14.py passed a real movep after the table whose cases lie before it: $out"
+fi
+echo "$out" | grep 'HITS 1 .*1 switch tables sized' >/dev/null || fail "scan060-g14.py on the movep after the table whose cases lie before it: $out"
+sw_back sw-back-off '(1b+2)' 3b 'andi.l #255,%d0'
+sw_back sw-back-out0 '(swq+4)' 3b 'andi.l #255,%d0'
+sw_back sw-back-out2 1b '(swq+4)' 'andi.l #255,%d0'
+sw_back sw-back-held 1b 3b 'movea.l #8b+2,%a0'
+for shape in off out0 out2 held; do
+	case $shape in
+	off) want='entry #0 of table .* lands inside an instruction' ;;
+	held) want='in table .* x3, can be reached as code' ;;
+	*) want='constant index #2, but its table .* has only 0 entries landing on code' ;;
+	esac
+	if out=$(python3 "$G14S" --objdump "$OBJDUMP" "$T/sw-back-$shape"); then
+		fail "scan060-g14.py sized the table whose cases lie before it ($shape): $out"
+	fi
+	echo "$out" | grep UNTRUSTWORTHY >/dev/null && echo "$out" | grep "$want" >/dev/null ||
+		fail "scan060-g14.py on the $shape table whose cases lie before it, not '$want': $out"
+done
+ok "scan060-g14.py sizes a constant-index table whose cases all lie before the dispatch, up to where a branch goes (a NOTE), and catches a movep there; an entry inside an instruction or in another function, and a table the code holds an address into, stay untrustworthy"
 
 # tables without a bound check: a bit field's width sizes one exactly; an
 # index provably a byte (mask, zero-extended load) sizes one from its own

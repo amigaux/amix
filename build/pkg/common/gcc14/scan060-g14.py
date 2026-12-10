@@ -28,6 +28,14 @@ outside the table, and refuses to give a verdict on any table it cannot size
 One shape has no bound to read: a constant index (`moveq #K', a switch whose
 value GCC knew), which can only take entry K.  That table is sized from its
 own entries, up to the nearest case, and named in a NOTE as a known limit.
+When that leaves out entry K because an entry leads back before the dispatch
+(every case of ncdu 1.19's browse_key does), no case may follow to end the
+table, and it is sized over entries in both directions, up to the first
+word that cannot be an entry or that a branch or a call goes to
+(either_way_run).  The jmp does not fall through, so a word nothing goes to
+is never run as code: the size is kept only when, over the final listing,
+every entry lands on an instruction and nothing found goes into the table's
+words (either_way_proofs).
 An index from `bfextu <ea>,<off>,<width>,%dI' takes 2^width entries, exactly.
 And a table whose index is only provably a byte or a word (an and-mask, or a
 zero-extended byte or word load: 2^k entries at most) but whose 2^k words do
@@ -1171,6 +1179,76 @@ def entries_bound(data, secs, t, fstart, fend):
     return entries_run(data, secs, t, fstart, fend)[0]
 
 
+def direct_targets(insns):
+    """Every address a direct branch or call in the listing goes to."""
+    out = set()
+    for _a, _w, mn, ops in insns:
+        if is_branch(mn, ops) or CALL.match(mn):
+            m = TARGET.search(ops)
+            if m:
+                out.add(int(m.group(1), 16))
+    return out
+
+
+def either_way_run(insns, data, secs, t, a, fstart, fend, cap=4096):
+    """Entry count of the table at t after the dispatch at a, its entries
+    leading back before the jmp as well as past the table: the words up to
+    the first that is no entry (odd, outside the function, into the jmp or
+    the table so far), that an entry before it leads to, or that a direct
+    branch or call goes to.  0 when nothing ends the run."""
+    reached = direct_targets(insns)
+    for n in range(cap):
+        here = t + 2 * n
+        w = word_at(data, secs, here)
+        if here in reached or w is None:
+            return n
+        tgt = t + w
+        if tgt & 1 or not (fstart <= tgt < fend) or a < tgt <= here:
+            return n
+        reached.add(tgt)
+    return 0
+
+
+def either_way_proofs(insns, labels, data, secs, gotc, tables, either):
+    """-> the problems of the tables either_way_run sized (either: {dispatch
+    address: t}), over the final listing and all its tables: each
+    entry must land on an instruction's start, and nothing may lead into
+    the table's words: no direct branch or call, no entry of any sized table,
+    no label past its first word, no address past it that the code or the
+    data holds (code_addresses).  Words nothing leads to, after a jmp, are
+    never run, so none of them can be an instruction taken for data.  (A C++
+    landing pad just after the table is not seen, as in base_proofs.)"""
+    problems = []
+    if not either:
+        return problems
+    starts = {i[0]: k for k, i in enumerate(insns)}
+    reached = direct_targets(insns)
+    for s, e in tables:
+        j = starts.get(s - 4)
+        m = DISPATCH.match(insns[j][3]) if j is not None else None
+        if m:
+            t = int(m.group(1), 16)
+            reached |= {(t + (word_at(data, secs, x) or 0)) & 0xffffffff for x in range(t, e, 2)}
+    held = set(labels)
+    for _a, _w, mn, ops in insns:
+        if not is_branch(mn, ops):
+            held |= {int(m.group(1)) & 0xffffffff if m.group(1) else int(m.group(2), 16)
+                     for m in ADDRS.finditer(ops)}
+    for a, t in sorted(either.items()):
+        # the longest any round took: all of it is kept as data
+        n = max([(e - t) // 2 for s, e in tables if s == a + 4] or [0])
+        off = [k for k in range(n) if t + word_at(data, secs, t + 2 * k) not in starts]
+        if off:
+            problems.append("dispatch at 0x%08x: entry #%d of table 0x%08x lands inside an instruction"
+                            % (a, off[0], t))
+        words = set(range(t, t + 2 * n, 2))
+        into = words & reached | (words - {t}) & (held | code_addresses(data, secs, words, gotc))
+        if into:
+            problems.append("dispatch at 0x%08x: 0x%08x, in table 0x%08x x%d, can be reached as code"
+                            % (a, min(into), t, n))
+    return problems
+
+
 def mask_bound(insns, j):
     """Entry count M+1 when insns[j] masks a data register with M = 2^k - 1:
     `andil #M,%dX', or `andl %dA,%dB' after a moveq #M into either --
@@ -1236,12 +1314,14 @@ def entry_bound(insns, start, idx):
     return found.pop() if len(found) == 1 else None
 
 
-def find_tables(insns, labels, data, secs, pts, gotc=None, pending=None):
+def find_tables(insns, labels, data, secs, pts, gotc=None, pending=None, either=None):
     """-> ({(start, end)}, [problems], [notes]); gotc: got_context.
     pending: {dispatch address: its problem} of the tables read through an
     address register that the second try sized but the window
-    (base_holds_table) did not prove: kept only if base_proofs does."""
+    (base_holds_table) did not prove: kept only if base_proofs does.
+    either: size_dispatch's, kept only if either_way_proofs does."""
     tables, problems, notes = set(), [], []
+    either = {} if either is None else either
     for idx, (a, words, mn, ops) in enumerate(insns):
         if mn != "jmp" or not words or words[0] != "4efb":
             continue
@@ -1264,7 +1344,7 @@ def find_tables(insns, labels, data, secs, pts, gotc=None, pending=None):
                                 "after the jmp (a two-level dispatch)" % (a, int(m.group(1), 16) & 0xffffffff, t))
                 continue
         got = (data, secs, gotc, enclosing(pts, a)[0] or 0) if gotc else None
-        n, problem, more = size_dispatch(insns, idx, a, t, data, secs, pts, got)
+        n, problem, more = size_dispatch(insns, idx, a, t, data, secs, pts, got, either)
         li = load_index(insns, idx) if problem is not None else None
         if li is not None and li[1] is not None:
             # the offsets read through %aN: the rules that follow the index
@@ -1272,7 +1352,7 @@ def find_tables(insns, labels, data, secs, pts, gotc=None, pending=None):
             # the window, or else on every path (base_proofs, at the end)
             BASE_LOADS[0] = True
             try:
-                n2, problem2, more2 = size_dispatch(insns, idx, a, t, data, secs, pts, got)
+                n2, problem2, more2 = size_dispatch(insns, idx, a, t, data, secs, pts, got, either)
             finally:
                 BASE_LOADS[0] = False
             if problem2 is None and base_holds_table(insns, idx, li[1], n2, got):
@@ -1292,9 +1372,10 @@ def find_tables(insns, labels, data, secs, pts, gotc=None, pending=None):
     return tables, problems, notes
 
 
-def size_dispatch(insns, idx, a, t, data, secs, pts, got):
+def size_dispatch(insns, idx, a, t, data, secs, pts, got, either):
     """The entry count of the table at t after the dispatch at insns[idx]
-    (address a): -> (n, None, [notes]), or (None, the problem, [notes])."""
+    (address a): -> (n, None, [notes]), or (None, the problem, [notes]).
+    either: {a: t}, filled in for a table either_way_run sized."""
     notes = []
     n = bound_for(insns, idx, got)
     k = constant_index(insns, idx) if n is None else None
@@ -1302,6 +1383,16 @@ def size_dispatch(insns, idx, a, t, data, secs, pts, got):
         fstart, fend = enclosing(pts, a)
         n = entries_bound(data, secs, t, fstart, fend)
         if n <= k:
+            # an entry leading back ends that run: both ways, then, kept
+            # only if either_way_proofs holds over the final listing
+            n2 = either_way_run(insns, data, secs, t, a, fstart, fend)
+            if n2 > k:
+                either[a] = t
+                notes.append("dispatch at 0x%08x: constant index #%d; table at 0x%08x sized from its own "
+                             "entries (%d, %d of them leading back), up to the first word that is none or "
+                             "that a branch goes to" % (a, k, t, n2, sum(
+                                 1 for x in range(n2) if word_at(data, secs, t + 2 * x) < 0)))
+                return n2, None, notes
             return None, ("dispatch at 0x%08x: constant index #%d, but its table at 0x%08x "
                           "has only %d entr%s landing on code" % (a, k, t, n, "y" if n == 1 else "ies")), notes
         notes.append("dispatch at 0x%08x: constant index #%d; table at 0x%08x sized from its own "
@@ -1395,8 +1486,8 @@ def scan(tool, path):
     knotes += ["data object in .text at 0x%08x: %s, %d bytes" % (s, objs[(s, e)], e - s)
                for s, e in sorted(objs)]
     gotc = got_context(data)
-    pending = {}
-    skip, problems, notes = find_tables(insns, labels, data, secs, pts, gotc, pending)
+    pending, either = {}, {}
+    skip, problems, notes = find_tables(insns, labels, data, secs, pts, gotc, pending, either)
     skip |= known
     problems += kproblems
     for _round in range(6):
@@ -1404,7 +1495,7 @@ def scan(tool, path):
             break
         listing = resync_listing(tool, path, secs, names, skip)
         insns, _l = parse(listing)
-        new, more, more_notes = find_tables(insns, labels, data, secs, pts, gotc, pending)
+        new, more, more_notes = find_tables(insns, labels, data, secs, pts, gotc, pending, either)
         problems = sorted(set(problems) | set(more))
         notes = sorted(set(notes) | set(more_notes))
         if not (new - skip):
@@ -1421,6 +1512,7 @@ def scan(tool, path):
     bproblems, bnote = base_proofs(insns, labels, data, secs, pts,
                                    (gotc[0], gotc[1]) if gotc else None, skip, pending)
     problems += [p for p in bproblems if p not in problems]
+    problems += either_way_proofs(insns, labels, data, secs, gotc, skip, either)
     # sync: every label inside a code region (not a table) must start an insn
     starts = {i[0] for i in insns}
     desync = []

@@ -209,7 +209,9 @@ jobs:
   # their toolchain files compared with the published ones (make tools
   # TOOLS_FROM_SOURCE=1): the recipe still builds what is published. The
   # Ubuntu snapshot service the image's apt reads answers 5xx at times; a
-  # build stopped by that alone ends with a warning, not red.
+  # build stopped by that alone ends with a warning, not red. The build's
+  # output is shown as it runs and the step has its own limit (a build takes
+  # about 75 minutes), so one that hangs names the step it hung in.
   image-from-source:
     name: the build images from source, against the published ones
     runs-on: ubuntu-24.04
@@ -221,6 +223,8 @@ jobs:
       - name: amix-system at its pin, checked
         run: system/fetch-amix-system "$RUNNER_TEMP/amix-system"
       - name: build both images, compare them with toolchain/image.ref's
+        timeout-minutes: 150
+        shell: bash   # -eo pipefail
         run: |
           if ! toolchain/image-pull --use dist toolchain/image.ref > /dev/null ||
              ! toolchain/check-image "$(awk '$1 == "dist" { print $2 }' toolchain/image.ref)"; then
@@ -229,8 +233,7 @@ jobs:
           fi
           rc=0 start=$(date +%s)
           TOOLS_FROM_SOURCE=1 AMIX_IMAGE=amix-toolchain:src AMIX_MEDIA_IMAGE=amix-toolchain:src-media \
-            make tools SYSTEM="$RUNNER_TEMP/amix-system" > "$RUNNER_TEMP/tools.log" 2>&1 || rc=$?
-          tail -60 "$RUNNER_TEMP/tools.log"
+            make tools SYSTEM="$RUNNER_TEMP/amix-system" 2>&1 | tee "$RUNNER_TEMP/tools.log" || rc=$?
           if [ "$rc" = 0 ]; then
             echo "### built from source in $(( $(date +%s) - start )) s; its toolchain files are the published images'" >> "$GITHUB_STEP_SUMMARY"
             exit 0
