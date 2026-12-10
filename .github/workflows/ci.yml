@@ -77,6 +77,8 @@ jobs:
         run: tools/test-check-distfiles
       - name: host-setup self-test
         run: tools/test-host-setup
+      - name: in-short self-test
+        run: tools/test-in-short
       - name: vm-test self-test
         run: tools/test-vm-test
       - name: kernel/dlm host tests

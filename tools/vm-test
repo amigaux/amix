@@ -158,16 +158,15 @@ get_image() {
 }
 
 # --- what runs inside ----------------------------------------------------------------
-# in_short: the guide's block, one command a line
+# in_short: the guide's block (tools/in-short), one command a line
 in_short() {
-	sed -n '/^<!-- in-short -->$/,/^<!-- \/in-short -->$/p' "$guide" |
-		sed '1d;$d' | sed '/^```/d; /^[[:space:]]*$/d; /^[[:space:]]*#/d'
+	b=$(sh "$here/in-short" "$guide") || return 1
+	printf '%s\n' "$b" | sed '/^[[:space:]]*$/d; /^[[:space:]]*#/d'
 }
 
 # steps: the in-VM steps, "NAME<TAB>COMMAND" a line
 steps() {
-	b=$(in_short)
-	[ -n "$b" ] || die "no in-short block in docs/BUILDING.md"
+	b=$(in_short) || die "no in-short block in docs/BUILDING.md"
 	printf '%s\n' "$b" | grep -q '^git clone https://[^ ]*\.git' ||
 		die "the guide's In short block does not start with git clone <url>.git"
 	printf '%s\n' "$b" | awk -v until="$until" '

@@ -1,0 +1,58 @@
+#!/bin/sh
+# test-in-short: in-short's self-test, and that what runs the guide's commands
+# takes them from it. No network, no docker.
+#
+# MIT licence, see LICENSE at the top of the repository.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+top=$(dirname "$here")
+wf=$top/.github/workflows/in-short.yml
+fails=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fails=$((fails + 1)); }
+
+t=$(mktemp -d "${TMPDIR:-/tmp}/test-in-short.XXXXXX")
+trap 'rm -rf "$t"' EXIT
+o='<!-- in-short -->' c='<!-- /in-short -->'
+
+# exactly the block: comments, blank lines, indents, backslashes, a trailing space
+printf '%s\n' 'git clone https://example.invalid/a.git && cd a' '# a comment' '' 'make x \' '	Y=1 ' 'printf "%s\n" "$HOME"' > "$t/want"
+{ printf '%s\n' '# A guide' '```sh' 'not this' '```' "$o" '```sh'; cat "$t/want"
+  printf '%s\n' '```' "$c" '```sh' 'nor this' '```'; } > "$t/good.md"
+sh "$here/in-short" "$t/good.md" > "$t/out" 2> "$t/err"; rc=$?
+[ $rc = 0 ] && cmp -s "$t/want" "$t/out" && [ ! -s "$t/err" ] && ok "the marked block, byte for byte, and no other" ||
+	{ bad "the marked block (rc $rc)"; diff "$t/want" "$t/out"; cat "$t/err"; }
+
+refuse() {	# refuse NAME TEXT: stdin is a guide; exit 1, TEXT said, nothing printed
+	cat > "$t/g.md"
+	sh "$here/in-short" "$t/g.md" > "$t/out" 2> "$t/err"; rc=$?
+	[ $rc = 1 ] && [ ! -s "$t/out" ] && grep -qF -- "$2" "$t/err" && ok "$1: exit 1, nothing printed" ||
+		{ bad "$1 (rc $rc)"; cat "$t/out" "$t/err"; }
+}
+grep -vxF -e "$o" -e "$c" "$t/good.md" | refuse "no markers" "no <!-- in-short --> line"
+grep -vxF -e "$o" "$t/good.md" | refuse "no opening marker" "with no <!-- in-short --> before it"
+grep -vxF -e "$c" "$t/good.md" | refuse "no closing marker" "outside the"
+sed "/^<!-- \/in-short/,\$d" "$t/good.md" | refuse "the guide ends before the closing marker" "no <!-- /in-short --> line"
+cat "$t/good.md" "$t/good.md" | refuse "two marked blocks" "a second <!-- in-short --> line"
+printf '%s\n' "$c" '```sh' 'make x' '```' "$o" | refuse "the markers swapped" "with no <!-- in-short --> before it"
+printf '%s\n' "$o" 'make x' "$c" | refuse "commands in no block" "outside the"
+printf '%s\n' "$o" '```sh' 'make x' "$c" | refuse "a block not closed" "no whole"
+printf '%s\n' "$o" '```sh' 'make x' '```' '```sh' 'make y' '```' "$c" | refuse "two blocks in the markers" "outside the"
+printf '%s\n' "$o" '```sh' '# nothing' '' '```' "$c" | refuse "a block with no command" "holds no command"
+sh "$here/in-short" "$t/none.md" > "$t/out" 2>&1; [ $? = 2 ] && ok "no such guide: exit 2" || bad "no such guide"
+
+# the guide itself
+sh "$here/in-short" > "$t/block" 2> "$t/err"; rc=$?
+[ $rc = 0 ] && sh -n "$t/block" && ok "docs/BUILDING.md has its block, and sh reads it" || { bad "docs/BUILDING.md (rc $rc)"; cat "$t/err"; }
+n=$(grep -nxF "$o" "$top/docs/BUILDING.md" | cut -d: -f1)
+sed -n "$((n + 2)),$((n + 1 + $(wc -l < "$t/block")))p" "$top/docs/BUILDING.md" | cmp -s - "$t/block" &&
+	ok "those are the guide's own lines" || bad "not the guide's own lines"
+
+# what runs them has no copy of its own
+grep -q 'tools/in-short > ' "$wf" && ok "the workflow takes the block from in-short" || bad "in-short.yml does not run tools/in-short"
+[ -s "$t/block" ] && ! grep -F -f "$t/block" "$wf" && ok "the workflow holds no line of the block" || bad "in-short.yml has a copy of the guide's lines"
+grep -q '"\$here/in-short" "\$guide"' "$here/vm-test" && ok "vm-test takes the block from in-short" || bad "vm-test does not run in-short"
+
+[ $fails = 0 ] && { echo "test-in-short: all passed"; exit 0; }
+echo "test-in-short: $fails failed"; exit 1

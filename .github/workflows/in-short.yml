@@ -1,0 +1,94 @@
+# The build guide's "In short" commands, run as written on a machine that is
+# not ours: tools/in-short takes them from docs/BUILDING.md by its markers, so
+# the guide and this test cannot drift. Weekly, on a push to master that touches
+# the build or the guide, and by hand before a release; not required for a
+# push. See docs/ci.md.
+name: in-short
+
+on:
+  schedule:
+    - cron: '23 5 * * 1'   # Mondays 05:23 UTC, on master (the default branch)
+  push:
+    branches: [master]
+    paths:
+      - 'build/**'
+      - 'userland/**'
+      - 'kernel/**'
+      - 'toolchain/**'
+      - 'system/**'
+      - 'release/**'
+      - 'media/**'
+      - 'docs/BUILDING.md'          # the commands themselves
+      - '.github/workflows/in-short.yml'
+      - 'Makefile'
+      - 'tools/in-short'
+      - 'tools/release-check'       # the release and media steps' content check
+      - 'tools/privacy-check'
+      - 'tools/lib/**'
+      - 'tools/*-allow.txt'
+      - 'tools/known-bad-modules.txt'
+      - 'tools/host-setup'          # the build's first check
+      - '!**/CHANGELOG.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time per kind of run, none cancelled; of the waiting pushes only
+# the newest runs. A group of its own: the dist workflow neither waits for this
+# nor is replaced by it.
+concurrency:
+  group: in-short-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  guide:
+    name: the guide's In short, as written
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      # for the guide and tools/in-short only: the build's clone is the block's own
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: the commands, from docs/BUILDING.md
+        run: |
+          mkdir "$RUNNER_TEMP/in-short"
+          tools/in-short > "$RUNNER_TEMP/in-short.sh"
+          { echo '### the commands'; echo '```sh'; cat "$RUNNER_TEMP/in-short.sh"; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+      # An empty directory and no setting of ours. -e stops at the first command
+      # that fails, -x shows each one in the log.
+      - name: run them
+        run: |
+          cd "$RUNNER_TEMP/in-short"
+          start=$(date +%s)
+          sh -ex "$RUNNER_TEMP/in-short.sh"
+          echo "they ended with exit 0 after $(( $(date +%s) - start )) s" >> "$GITHUB_STEP_SUMMARY"
+      # The clone is the public master's tip, as for any reader: after a later
+      # push that is not the commit this run was started for.
+      - name: what was built
+        run: |
+          cd "$RUNNER_TEMP/in-short/amix"
+          [ -s out/lock ]
+          [ -s out/release/1.1/catalog ]
+          { echo '### what was built'; echo '```'
+            echo "commit   $(git rev-parse HEAD) (this run's: $GITHUB_SHA)"
+            echo "catalog  $(md5sum < out/release/1.1/catalog | cut -d' ' -f1) (md5)"
+            echo "lock     $(sha256sum < out/lock | cut -d' ' -f1) (sha256)"
+            echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+      # Copied by name first: out/build holds trees only root may list.
+      - name: collect the lock and the logs
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/kept/userland"
+          cd "$RUNNER_TEMP/in-short/amix/out" || exit 0
+          cp lock release/1.1/catalog build/*.log "$RUNNER_TEMP/kept/" || true
+          cp build/userland/*.log "$RUNNER_TEMP/kept/userland/" || true
+          df -h "$RUNNER_TEMP"
+      - name: keep them
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: in-short
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/kept/

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-10 — in-short workflow: the build guide's commands run as written (8a234deb)
+
+The "In short" commands of docs/BUILDING.md run as written on a GitHub runner, weekly and on pushes that touch the build or the guide. tools/in-short takes them from the guide between its markers, for the workflow and for tools/vm-test, and fails when the markers are missing or malformed. docs/ci.md describes the job.
+
 ## 2026-12-10 — BUILDING: "Permission denied" in a container; test-dist follows the ids option (b0232759, f925719a)
 
 - docs/BUILDING.md: what "Permission denied" inside the container means under SELinux and rootless podman, how to use podman (CONTAINER=podman), and which distributions were tested on a fresh install.

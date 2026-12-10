@@ -42,6 +42,14 @@ a distribution's bare container image and builds there (the weekly dist
 workflow runs it for Debian, Ubuntu, Fedora and Arch). The lists are in
 [docs/BUILDING.md](../docs/BUILDING.md#what-you-need).
 
+## in-short
+
+`in-short` prints the commands of the "In short" block of
+[docs/BUILDING.md](../docs/BUILDING.md#in-short), the one between its
+`in-short` markers, byte for byte, and fails when the markers are missing. The
+in-short workflow and `vm-test` run what it prints, so the guide is the only
+copy. `test-in-short` tests it.
+
 ## vm-test
 
 `vm-test DISTRO` builds amix on a fresh install of `debian13`, `ubuntu22` or

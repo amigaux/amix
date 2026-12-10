@@ -15,6 +15,7 @@ finding to fix, not a gate.
 | tests | amix-cc's self-test (a stub in place of docker) | `tools/test-amix-cc` |
 | tests | check-distfiles' self-test (a stub in place of curl) | `tools/test-check-distfiles` |
 | tests | host-setup's self-test (stub os-release files and a stub docker; the install lines in docs/BUILDING.md are the script's) | `tools/test-host-setup` |
+| tests | in-short's self-test (exactly the guide's marked block; refused when a marker is missing; the in-short workflow and vm-test hold no copy) | `tools/test-in-short` |
 | tests | vm-test's self-test, no machine booted (arguments, the guide's in-short block, the seed, checksum signatures with a test key, the kept keys, the result) | `tools/test-vm-test` |
 | tests | kernel/dlm host tests | `make -C kernel/dlm test` |
 | tests | kernel/modules monsw host test | `make -C kernel/modules/monsw/module test` |
@@ -232,6 +233,33 @@ The container runs as the runner's uid, which has no name in the image:
 `build/dist.sh` mounts the image's passwd and group with the caller added,
 since the host pkgtools' smoke tests ask `id`.
 
+## The in-short workflow
+
+`.github/workflows/in-short.yml` runs the commands of `docs/BUILDING.md`'s
+"In short", as written, on a GitHub runner: what a reader who follows the
+guide gets. `tools/in-short` prints the block between the guide's `in-short`
+markers, and the job runs that in an empty directory, with none of our settings,
+stopping at the first command that fails. It fails as well when the markers are
+missing. So the clone is the guide's own, a plain `git clone` of the public
+repository, and builds `master`'s tip: the pushed commit, unless another push
+came first. The summary names the commit built.
+
+It runs on `master` only, and is not required for a push:
+
+- weekly, on Mondays at 05:23 UTC;
+- on every push to `master` that touches the build, as the dist workflow (not
+  for that workflow's own files), and one that touches `docs/BUILDING.md`, the
+  top `Makefile`, `tools/in-short` or the workflow itself. `CHANGELOG.md` files
+  alone do not start it. A push during a run waits for it, and only the newest
+  waiting push runs after it;
+- by hand (workflow_dispatch) before every release.
+
+It has a queue of its own: it neither holds up the dist workflow nor is
+replaced by it. It builds once, so it proves the guide, not the bytes; the
+summary gives the catalog's md5 and the lock's sha256, and the `in-short`
+artifact holds the lock, the catalog and the build logs. The lock is to be the
+dist workflow's for the same commit. A red run is classed as above (A red run).
+
 ## The fresh-install test
 
 The runner always has docker and git, and it is one Ubuntu. What it cannot
@@ -243,7 +271,7 @@ after checking it against the vendor's signed checksums (the keys are in
 `tools/vm-test.keys/`), with nothing of the host inside but a git bundle of
 the commit. There, as a user with sudo, it runs `tools/host-setup --run`, then
 in a new login the `docs/BUILDING.md` "In short" block, the lines between its
-`in-short` markers, with the clone made from the bundle, so the guide and the
+`in-short` markers (`tools/in-short`), with the clone made from the bundle, so the guide and the
 test cannot drift. Each run writes `result`: the image and its sum, the
 machine, the commit, each step's rc and seconds, the catalog's md5, the lock's
 sha256 (with `--against`, compared with the dist workflow's lock of the same

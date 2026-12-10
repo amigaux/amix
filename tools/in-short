@@ -1,0 +1,38 @@
+#!/bin/sh
+# in-short: print the build guide's "In short" commands, as the guide has them.
+#
+# MIT licence, see LICENSE at the top of the repository.
+#
+#     tools/in-short [GUIDE]      GUIDE: default docs/BUILDING.md of this checkout
+#
+# The commands are the one ```sh block between the guide's two marker lines,
+# <!-- in-short --> and <!-- /in-short -->, byte for byte. What runs them (the
+# in-short workflow, tools/vm-test) takes them from here, so the guide is the
+# only copy. Exit 1, with nothing printed, when the markers are not there once
+# each and in order, or hold anything but one block of commands; 2 when GUIDE
+# cannot be read.
+set -u
+
+guide=${1:-$(cd "$(dirname "$0")/.." && pwd)/docs/BUILDING.md}
+[ -f "$guide" ] && [ -r "$guide" ] || { echo "[FAIL] in-short: cannot read $guide" >&2; exit 2; }
+exec awk -v guide="$guide" '
+	function no(why) { if (bad == "") bad = why }
+	# at: 0 before the markers, 1 in them, 2 in the block, 3 after the block, 4 past the markers
+	$0 == "<!-- in-short -->" { if (at) no("a second <!-- in-short --> line, or one out of order"); else at = 1; next }
+	$0 == "<!-- /in-short -->" {
+		if (at == 3) at = 4
+		else if (at == 0 || at == 4) no("a <!-- /in-short --> line with no <!-- in-short --> before it")
+		else no("no whole ```sh block between the markers")
+		next
+	}
+	at == 1 && $0 == "```sh" { at = 2; next }
+	at == 2 && $0 == "```" { at = 3; next }
+	at == 2 { block = block $0 "\n"; if ($0 !~ /^[ \t]*(#.*)?$/) n++; next }
+	(at == 1 || at == 3) && $0 !~ /^[ \t]*$/ { no("between the markers, outside the ```sh block: " $0) }
+	END {
+		if (bad == "" && at == 0) no("no <!-- in-short --> line")
+		if (bad == "" && at != 4) no("no <!-- /in-short --> line after the block")
+		if (bad == "" && !n) no("the block holds no command")
+		if (bad != "") { print "[FAIL] in-short: " guide ": " bad > "/dev/stderr"; exit 1 }
+		printf "%s", block
+	}' "$guide"
