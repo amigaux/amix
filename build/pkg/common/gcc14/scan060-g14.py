@@ -43,8 +43,38 @@ Those rules that follow the index back from its load (a bit field, a byte
 or a word, a bias, a constant) read a `movew %pc@(T,...)' load first.  A
 dispatch they cannot size whose offsets come through an address register
 (`movew %aN@(0,%dI:l)') gets a second try with that load, kept only when
-%aN is shown to hold T (base_holds_table, as for a compare's bound): the
-words after the jmp are the table only if the offsets are read from them.
+%aN is shown to hold T: the words after the jmp are the table only if the
+offsets are read from them.  It is shown when %aN is set to T within the
+window (base_holds_table, as for a compare between the load and the jmp)
+or, failing that, on every path to the load (base_proofs: reaching
+definitions over the final listing, every sized table's entries taken as
+edges; a call keeps %a2-%a6, and exit, abort and the longjmps do not
+return; a function entry, a taken address, or a start nothing known
+reaches ends a path unproven).
+
+A KNOWN LIMIT.  A table bounded by a plain compare before the load and read
+through %aN is kept without that proof.  Where neither the window nor
+base_proofs shows %aN holding T, one NOTE per file counts such tables by
+the shape that stopped the proof.  Over the published 1.1 packages
+(2026-12-10), 210 tables in 82 files:
+  swapped base/index (130): `moveal %dX,%aN' puts the doubled index in %aN
+    and %dX holds T; a proof must follow %dX back and tie the bound to
+    %aN's chain;
+  spilled base (35): %aN reloaded from the stack or from memory; a proof
+    needs memory tracking;
+  other address on a path (33, 16 of them a GOT slot of another table):
+    another address or a write on a path, most likely one that cannot run
+    (a local function that never returns, branches that depend on each
+    other); a no-return analysis would clear part of it;
+  entry on a path (12): a function entry, a taken address or a start
+    nothing known reaches on the way.
+C++ landing pads, which the unwinder enters, are not counted as entries
+either: their addresses are offsets in .gcc_except_table.  A path proof
+that walks past one is not sound, in C++ code only.  For a table to hide
+an instruction, %aN would have to hold another address while the N+1
+words after the jmp all read as offsets to even addresses in the
+function, and those words be code with a 68060-unimplemented instruction
+in them.  None is known in the published packages.
 
 Then, like scan060.py, it re-disassembles only the code BETWEEN tables, so the
 stream re-synchronises after each one, and scans that listing by ENCODING:
@@ -564,7 +594,8 @@ def bound_for(insns, idx, got=None):
 def index_register(insns, idx):
     """The data register the dispatch at insns[idx] indexes its table with:
     the `movew %pc@(T,%dI:l),...' just before it; while BASE_LOADS is set
-    (find_tables' second try, which then proves the base: base_holds_table),
+    (find_tables' second try, which then proves the base: base_holds_table
+    or base_proofs),
     also `movew %aN@(0,%dI:l),...'."""
     if BASE_LOADS[0]:
         li = load_index(insns, idx)
@@ -732,6 +763,236 @@ def base_holds_table(insns, idx, base, n, got=None):
                                               and insns[p + 1][2] == "rts"):
             return False
     return True
+
+
+# a register's names in objdump's listing, normalised: %fp is %a6, %sp %a7
+REGNAME = re.compile(r"%(fp|sp)(?![0-9a-z])")
+UNCOND = re.compile(r"^(bra[bswl]?|jmp|rt[sedrm]|illegal|stop)$")
+CALL = re.compile(r"^(jsr|bsr[bswl]?|trap)$")
+TARGET = re.compile(r"(?:^|,)([0-9a-f]+) <")
+# the C library's functions that never return, by their PLT entry's own
+# name (an entry objdump names by another's, `<free@plt+0x14>', returns)
+NORETURN = re.compile(r"<(exit|_exit|abort|longjmp|_longjmp|siglongjmp)@plt>\)?$")
+# an instruction's words past the third, which objdump lists on a line of
+# their own: parse() reads `8000 c1b0' as words 8000, mnemonic c1b0
+CONTINUED = re.compile(r"^[0-9a-f]{4}$")
+ADDRS = re.compile(r"(?:#(-?\d+)|\b([0-9a-f]+) <)")
+
+
+def norm_ops(ops):
+    return REGNAME.sub(lambda m: "%a6" if m.group(1) == "fp" else "%a7", ops)
+
+
+def is_branch(mn, ops):
+    """A direct branch within the code: Bcc, BRA, DBcc, FBcc, FDBcc, or a
+    jmp to an absolute address."""
+    return bool(COND_BRANCH.match(mn) or mn.startswith(("bra", "db", "fb", "fdb"))
+                or (mn == "jmp" and TARGET.match(ops)))
+
+
+def got_slot(data, gotc, slot):
+    """The value the GOT slot at address slot holds at run time, when that
+    is known: an R_68K_RELATIVE's addend, or the word the link left there
+    when no relocation targets it; else None."""
+    gaddr, slots = gotc
+    if slot in slots:
+        return slots[slot]
+    shoff = struct.unpack(">I", data[32:36])[0]
+    shentsize, shnum = struct.unpack(">HH", data[46:50])
+    hit = None
+    for i in range(shnum):
+        sh = data[shoff + i * shentsize: shoff + (i + 1) * shentsize]
+        _n, typ, flags, addr, off, size, _l, _i, _al, ent = struct.unpack(">IIIIIIIIII", sh[:40])
+        if typ == 4 and ent == 12:
+            for k in range(0, size - 11, 12):
+                if struct.unpack(">I", data[off + k: off + k + 4])[0] == slot:
+                    return None                         # relocated: not the link's word
+        elif typ == 1 and flags & 2 and addr <= slot and slot + 4 <= addr + size:
+            hit = struct.unpack(">I", data[off + slot - addr: off + slot - addr + 4])[0]
+    return hit
+
+
+def code_addresses(data, secs, starts, gotc):
+    """The instruction starts among starts that the file's data can reach
+    other than by falling through or branching: every big-endian long at an
+    even offset of an allocated data section (PROGBITS, DYNAMIC, the init
+    and fini arrays) outside the executable ones, every relocation's addend,
+    and every function symbol's start.  base_proofs adds the addresses the
+    code itself takes."""
+    out = set()
+    shoff = struct.unpack(">I", data[32:36])[0]
+    shentsize, shnum = struct.unpack(">HH", data[46:50])
+    ex = [(sa, sa + sz) for sa, _o, sz in secs]
+    for i in range(shnum):
+        sh = data[shoff + i * shentsize: shoff + (i + 1) * shentsize]
+        _n, typ, flags, addr, off, size, _l, _i, _al, ent = struct.unpack(">IIIIIIIIII", sh[:40])
+        if typ == 4 and ent == 12:                      # SHT_RELA: every addend
+            for k in range(0, size - 11, 12):
+                out.add(struct.unpack(">i", data[off + k + 8: off + k + 12])[0] & 0xffffffff)
+        elif flags & 2 and typ in (1, 6, 14, 15, 16) and not any(lo <= addr < hi for lo, hi in ex):
+            # SHF_ALLOC data: PROGBITS, DYNAMIC (DT_INIT, DT_FINI) and the
+            # init/fini arrays; every long at an even offset
+            for k in range(0, size - 3, 2):
+                out.add(struct.unpack(">I", data[off + k: off + k + 4])[0])
+    out |= {lo for lo, _hi in func_symbols(data)}
+    return out & starts
+
+
+def base_proofs(insns, labels, data, secs, pts, gotc, tables, pending):
+    """The reaching-definitions proof for every sized table whose offsets
+    are read through an address register: -> ([problems], note or None).
+    A table the second try sized (pending, find_tables) is kept only when
+    it holds: else its first problem stands.  A table a compare bounds,
+    which needs no proof of its base to be kept (a known limit), is counted
+    in one NOTE when neither this proof nor the window (base_holds_table)
+    holds, by the shape that stopped it.  For the load
+    `movew %aN@(0,%dI:l)' before the jmp, every path that reaches it must
+    last have set %aN to T, the table: `moveal #T,%aN', `lea T,%aN', in a
+    position-independent code `moveal %a5@(d),%aN' with %a5 the GOT
+    (a5_is_got) and its slot holding T (got_slot), or a copy `moveal %aM,%aN' from a register
+    that holds T the same way.  The paths are walked back over the
+    listing: falling through (an instruction that ends where the next
+    starts and does not end the flow), every direct branch, and every
+    entry of every sized table (a table's own entries included: the first
+    arrival at a dispatch comes before its jmp).  A path fails on a write
+    to the register, on a call or trap when it is %a0 or %a1 (the others
+    survive a call; a call to exit, _exit, abort or a longjmp does not
+    return), and at an instruction that can be reached otherwise:
+    a function's entry, a call's target, an address the code or the data
+    takes, or a start nothing is known to reach."""
+    starts = {i[0]: k for k, i in enumerate(insns)}
+    cuts = sorted(tables) + [(sa + sz, sa + sz) for sa, _o, sz in secs]
+    real = [k for k, i in enumerate(insns) if not (CONTINUED.match(i[2]) and not i[3])]
+    preds = {}
+    for x, k in enumerate(real):
+        a, w, mn, ops = insns[k]
+        # falling through: the next instruction starts where this one ends
+        # -- objdump puts a long one's words past the third on lines of
+        # their own, so up to 22 bytes on, with no table, data range or
+        # section end in between
+        nk = real[x + 1] if x + 1 < len(real) else None
+        nxt = insns[nk][0] if nk is not None else None
+        if nxt is not None and not UNCOND.match(mn) and not (CALL.match(mn) and NORETURN.search(ops)) and (
+                a + 2 * len(w) == nxt or (len(w) == 3 and a + 6 < nxt <= a + 22
+                                          and not any(a < ce and cs < nxt for cs, ce in cuts))):
+            preds.setdefault(nk, []).append(k)
+        if is_branch(mn, ops):
+            m = TARGET.search(ops)
+            if m and int(m.group(1), 16) in starts:
+                preds.setdefault(starts[int(m.group(1), 16)], []).append(k)
+    for s, e in tables:
+        j = starts.get(s - 4)
+        m = DISPATCH.match(insns[j][3]) if j is not None else None
+        if not m:
+            continue                                    # known data, not a table
+        t = int(m.group(1), 16)
+        for k in range((e - t) // 2):
+            w = word_at(data, secs, t + 2 * k)
+            if w is not None and (t + w) & 0xffffffff in starts:
+                preds.setdefault(starts[(t + w) & 0xffffffff], []).append(j)
+    entries = code_addresses(data, secs, set(starts), gotc)
+    entries |= {a for a in labels if a in starts}
+    for a, _w, mn, ops in insns:
+        if is_branch(mn, ops):
+            continue                                    # a known edge, walked as one
+        for m in ADDRS.finditer(ops):
+            if m.group(1) and not re.match(r"^(movel|moveal|pea)$", mn):
+                continue                                # a compare's or arithmetic's constant
+            v = int(m.group(1)) & 0xffffffff if m.group(1) else int(m.group(2), 16)
+            if v in starts:
+                entries.add(v)
+    entries = {starts[a] for a in entries}
+    problems, shapes = [], {}
+    for s, e in sorted(tables):
+        j = starts.get(s - 4)
+        m = DISPATCH.match(insns[j][3]) if j is not None else None
+        li = load_index(insns, j) if m else None
+        if li is None or li[1] is None:
+            continue
+        t = int(m.group(1), 16)
+        why = reaches_table(insns, j - 1, "a6" if li[1] == "fp" else li[1], t, preds, entries,
+                            data, secs, pts, gotc)
+        if why is None:
+            continue
+        if insns[j][0] in pending:
+            problems.append(pending[insns[j][0]])
+            continue
+        got = (data, secs, gotc, enclosing(pts, insns[j][0])[0] or 0) if gotc else None
+        if base_holds_table(insns, j, li[1], (e - t) // 2, got):
+            continue
+        shape = base_shape(why)
+        shapes[shape] = shapes.get(shape, 0) + 1
+    if not shapes:
+        return problems, None
+    n = sum(shapes.values())
+    return problems, ("%d switch table%s bounded by a compare and read through an address register "
+                      "not shown to hold %s, a known limit: %s"
+                      % (n, "" if n == 1 else "s", "it" if n == 1 else "them",
+                         ", ".join("%d %s" % (shapes[k], k) for k in BASE_SHAPES if k in shapes)))
+
+
+BASE_SHAPES = ("swapped base/index", "spilled base", "other address on a path", "entry on a path")
+
+
+def base_shape(why):
+    """The class of reaches_table's reason, for base_proofs' NOTE."""
+    if re.search(r"by `moveal %d[0-7],", why):
+        return BASE_SHAPES[0]                           # the index in %aN, the table in %dX
+    if re.search(r"by `moveal (%(fp|sp|a[0-46])@|[0-9a-f]+ <)", why):
+        return BASE_SHAPES[1]                           # reloaded from the stack or memory
+    if "reached from elsewhere" in why or "nothing known reaches" in why:
+        return BASE_SHAPES[3]
+    return BASE_SHAPES[2]
+
+
+def reaches_table(insns, load, reg, t, preds, entries, data, secs, pts, gotc, budget=200000):
+    """None when every path into insns[load] last sets %reg to t; else why
+    not (base_proofs)."""
+    todo, seen = [(q, reg) for q in preds.get(load, [])], set()
+    if not todo:
+        return "nothing known reaches the load"
+    while todo:
+        q, r = todo.pop()
+        if (q, r) in seen:
+            continue
+        seen.add((q, r))
+        if len(seen) > budget:
+            return "more than %d steps back" % budget
+        a, _w, mn, ops = insns[q]
+        o = norm_ops(ops)
+        if mn == "moveal" and o.endswith(",%" + r):
+            src = o[:-len(r) - 2]
+            m = re.match(r"^#(-?\d+)$", src)
+            if m:
+                if int(m.group(1)) & 0xffffffff == t:
+                    continue
+                return "set to 0x%08x at 0x%08x" % (int(m.group(1)) & 0xffffffff, a)
+            if re.match(r"^%a[0-6]$", src):
+                todo.append((q, src[1:]))               # a copy: follow the source from here
+                seen.discard((q, src[1:]))
+                continue
+            if src.startswith("%a5@(") and gotc:
+                gl = got_load(data, secs, a)
+                if gl is not None and "a%d" % gl[0] == r and got_slot(data, gotc, (gotc[0] + gl[1]) & 0xffffffff) == t \
+                        and a5_is_got(insns, q, gotc[0], enclosing(pts, a)[0] or 0):
+                    continue
+            return "set at 0x%08x by `%s %s'" % (a, mn, ops)
+        if mn == "lea" and o.endswith(",%" + r):
+            m = re.match(r"^(?:%pc@\()?([0-9a-f]+) <[^>]*>\)?,", o)
+            if m and int(m.group(1), 16) == t:
+                continue
+            return "set at 0x%08x by `%s %s'" % (a, mn, ops)
+        if writes_reg(mn, o, r) or (mn == "link" and o.startswith("%" + r + ",")):
+            return "written at 0x%08x by `%s %s'" % (a, mn, ops)
+        if r in ("a0", "a1") and CALL.match(mn):
+            return "%%%s across the call at 0x%08x" % (r, a)
+        if q in entries:
+            return "0x%08x can be reached from elsewhere" % a
+        ps = preds.get(q, [])
+        if not ps:
+            return "nothing known reaches 0x%08x" % a
+        todo.extend((p, r) for p in ps)
+    return None
 
 
 def masked_entry_bound(insns, block, idx, mask):
@@ -912,10 +1173,12 @@ def entries_bound(data, secs, t, fstart, fend):
 
 def mask_bound(insns, j):
     """Entry count M+1 when insns[j] masks a data register with M = 2^k - 1:
-    `andi{b,w,l} #M,%dX', or `andl %dA,%dB' after a moveq #M into either --
-    switch (x & 7), e.g. Duff's device (perl 5.8.9's sdbm, Perl_ck_fun)."""
+    `andil #M,%dX', or `andl %dA,%dB' after a moveq #M into either --
+    switch (x & 7), e.g. Duff's device (perl 5.8.9's sdbm, Perl_ck_fun).
+    Only a long and: a byte or word one leaves the register's upper bits as
+    they were, and the dispatch indexes with all 32 (`%dI:l')."""
     mn, ops = insns[j][2], insns[j][3]
-    if not re.match(r"^andi?[bwl]$", mn):
+    if not re.match(r"^andi?l$", mn):
         return None
     m = re.match(r"^#(\d+),%d[0-7]$", ops)
     if m:
@@ -973,8 +1236,11 @@ def entry_bound(insns, start, idx):
     return found.pop() if len(found) == 1 else None
 
 
-def find_tables(insns, labels, data, secs, pts, gotc=None):
-    """-> ({(start, end)}, [problems], [notes]); gotc: got_context"""
+def find_tables(insns, labels, data, secs, pts, gotc=None, pending=None):
+    """-> ({(start, end)}, [problems], [notes]); gotc: got_context.
+    pending: {dispatch address: its problem} of the tables read through an
+    address register that the second try sized but the window
+    (base_holds_table) did not prove: kept only if base_proofs does."""
     tables, problems, notes = set(), [], []
     for idx, (a, words, mn, ops) in enumerate(insns):
         if mn != "jmp" or not words or words[0] != "4efb":
@@ -1002,7 +1268,8 @@ def find_tables(insns, labels, data, secs, pts, gotc=None):
         li = load_index(insns, idx) if problem is not None else None
         if li is not None and li[1] is not None:
             # the offsets read through %aN: the rules that follow the index
-            # back from its load once more, kept only when %aN holds T
+            # back from its load once more, kept when %aN holds T: within
+            # the window, or else on every path (base_proofs, at the end)
             BASE_LOADS[0] = True
             try:
                 n2, problem2, more2 = size_dispatch(insns, idx, a, t, data, secs, pts, got)
@@ -1010,6 +1277,13 @@ def find_tables(insns, labels, data, secs, pts, gotc=None):
                 BASE_LOADS[0] = False
             if problem2 is None and base_holds_table(insns, idx, li[1], n2, got):
                 n, problem, more = n2, None, more2
+                if pending is not None:
+                    pending.pop(a, None)
+            elif problem2 is None and pending is not None:
+                pending.setdefault(a, problem)
+                n, problem, more = n2, None, more2
+        elif pending is not None and problem is None:
+            pending.pop(a, None)
         notes.extend(more)
         if problem is not None:
             problems.append(problem)
@@ -1121,7 +1395,8 @@ def scan(tool, path):
     knotes += ["data object in .text at 0x%08x: %s, %d bytes" % (s, objs[(s, e)], e - s)
                for s, e in sorted(objs)]
     gotc = got_context(data)
-    skip, problems, notes = find_tables(insns, labels, data, secs, pts, gotc)
+    pending = {}
+    skip, problems, notes = find_tables(insns, labels, data, secs, pts, gotc, pending)
     skip |= known
     problems += kproblems
     for _round in range(6):
@@ -1129,7 +1404,7 @@ def scan(tool, path):
             break
         listing = resync_listing(tool, path, secs, names, skip)
         insns, _l = parse(listing)
-        new, more, more_notes = find_tables(insns, labels, data, secs, pts, gotc)
+        new, more, more_notes = find_tables(insns, labels, data, secs, pts, gotc, pending)
         problems = sorted(set(problems) | set(more))
         notes = sorted(set(notes) | set(more_notes))
         if not (new - skip):
@@ -1141,6 +1416,11 @@ def scan(tool, path):
     # back-to-back switches, 2026-10-29).
     sized = {s - 4 for s, _e in skip}
     problems = [p for p in problems if dispatch_of(p) not in sized]
+    # every table read through an address register: the register shown to
+    # hold it on every path, over the final listing and all its tables
+    bproblems, bnote = base_proofs(insns, labels, data, secs, pts,
+                                   (gotc[0], gotc[1]) if gotc else None, skip, pending)
+    problems += [p for p in bproblems if p not in problems]
     # sync: every label inside a code region (not a table) must start an insn
     starts = {i[0] for i in insns}
     desync = []
@@ -1162,6 +1442,8 @@ def scan(tool, path):
             hits.append("0x%08x %s %s -- not implemented on the 68060" % (a, mn, ops))
     sized = {s for s, _e in skip}
     notes = [n for n in notes if int(re.match(r"^dispatch at 0x([0-9a-f]+)", n).group(1), 16) + 4 in sized]
+    if bnote:
+        notes.append(bnote)
     return dict(insns=len(insns), tables=sorted(skip), starts=sorted(starts), problems=problems,
                 desync=desync, hits=hits, total_long=total_long, notes=notes + knotes,
                 known=len(known))

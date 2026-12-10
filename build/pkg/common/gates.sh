@@ -237,7 +237,7 @@ amix_gate_d4() {
 			_g4_bad=1
 		fi
 		if [ -n "$_g4_notes" ]; then
-			echo "  D4 note $_g4_f -- $(echo "$_g4_notes" | wc -l | tr -d ' ') switch table(s) sized from their own entries, not from a bound check:"
+			echo "  D4 note $_g4_f -- $(echo "$_g4_notes" | wc -l | tr -d ' ') note(s) of scan060-g14.py (switch tables trusted without a full proof, data in .text):"
 			echo "$_g4_notes" | sed 's/^/          /'
 		fi
 	done
@@ -415,6 +415,12 @@ D4EOF
 # refuses a verdict on one it cannot size; and scan060.py still runs as an
 # independent decoder: any hit it reports must be explained by scan060-g14.py
 # (inside a sized table, or at an odd address), or the gate fails.
+# A known limit: a table bounded by a compare and read through an address
+# register is kept without proof that the register holds the table.  It
+# could hide an instruction only if the register held another address and
+# the words after the jmp were code that also read as offsets into the
+# function; none is known in the published packages.  Where the proof
+# fails, scan060-g14.py says so in a NOTE (its docstring has the shapes).
 amix_g14_scan3() {
 	_g3_s="$AMIX_PKG_COMMON/gcc14/scan060-g14.py"
 	if ! _g3_out=$(OBJDUMP="$OBJDUMP" python3 "$_g3_s" "$1" 2>&1); then

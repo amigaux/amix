@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-10 — scan060-g14: far-set table bases, long masks, known limits (a536d628, 04a5da32, 77c978fa)
+
+- scan060-g14 keeps a switch table read through an address register set to it outside the 16-instruction window when every path to the load sets the register to the table (reaching definitions over the final listing). Before, such a dispatch was refused as unbounded.
+- A compare-bounded table without that proof keeps its verdict and is counted in a NOTE by shape (swapped base and index, spilled base, another address on a path, an entry on a path): 210 tables in 82 published files. The scanner's text names these limits, and that C++ landing pads are not counted as entries.
+- Only a long and (`andil`, `andl`) is taken as a bound on a table's long index.
+- Verdicts over the published 1.1 packages are unchanged; the D4 gate's note heading covers every scanner NOTE.
+
 ## 2026-12-10 — containers run with SELinux labels off; scan060-g14 tables; vm-test locks (a83dd077, 12c08491, 39a51462, decf46fe, fe509834)
 
 - build, toolchain, tools: the build's containers run with --security-opt label=disable, so on Fedora (SELinux enforcing) they can read the mounted checkout without relabelling it. Before, check-image failed, make tools rebuilt the published images from source and make dist stopped at its first step. docs/BUILDING.md says so under What you need. Shown by a full make dist on a fresh Fedora 45.
