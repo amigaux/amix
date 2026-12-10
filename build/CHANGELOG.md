@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-10 — tools/vm-test: the guide's path on a fresh install; README order (0709bf18, 7b92662e)
+
+tools/vm-test runs the build guide (host-setup, clone, make tools, make dist) on a fresh Debian, Ubuntu or Fedora cloud image in a throw-away virtual machine and compares the lock with a reference; tools/test-vm-test checks it on the host, and docs/ci.md says when it is run. The top README names what you need before the build commands.
+
 ## 2026-12-09 — check-packages: published versions are carried, and their epoch may not move (678fbeea, d3cb9151)
 
 Every published version the recipes no longer build has its carried-1.1 line (build/pkg/check-carried, in make test), and a published version's epoch may not move (pkgmeta epochs). The same checks as on the development line.

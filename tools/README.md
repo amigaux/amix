@@ -42,6 +42,19 @@ a distribution's bare container image and builds there (the weekly dist
 workflow runs it for Debian, Ubuntu, Fedora and Arch). The lists are in
 [docs/BUILDING.md](../docs/BUILDING.md#what-you-need).
 
+## vm-test
+
+`vm-test DISTRO` builds amix on a fresh install of `debian13`, `ubuntu22` or
+`fedora` (its current release), in a virtual machine thrown away after the
+run: the distribution's cloud image, checked against the vendor's signed
+checksums (the keys and where they came from are in `vm-test.keys/`), with a
+cloud-init seed that makes one user. Inside it runs `host-setup --run`, then
+the "In short" block of [docs/BUILDING.md](../docs/BUILDING.md#in-short),
+with the clone made from a git bundle of the commit. It writes a `result`
+with each step's rc and time, the catalog's md5 and the lock's sha256. It
+needs KVM, qemu and no root. `test-vm-test` tests it without booting a
+machine. [docs/ci.md](../docs/ci.md#the-fresh-install-test) says when it runs.
+
 ## privacy-check
 
 `privacy-check` is the gate before anything reaches the public repository: it

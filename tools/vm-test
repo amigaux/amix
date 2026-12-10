@@ -1,0 +1,450 @@
+#!/bin/sh
+# vm-test: build amix on a fresh install of a distribution, in a throw-away virtual machine.
+#
+# MIT licence, see LICENSE at the top of the repository.
+#
+#     tools/vm-test [OPTIONS] DISTRO      DISTRO: debian13, ubuntu22 or fedora (the current release)
+#       --cores N         the machine's cores (default 4)
+#       --mem GB          its memory in GB (default 8)
+#       --ref REV         the commit to build (default HEAD)
+#       --podman          fedora only: the distribution's podman (CONTAINER=podman), not docker
+#       --dir DIR         results in DIR/<date>-<distro>-<cores>c[-podman]/, images cached
+#                         in DIR/images (default out/vm-test)
+#       --against LOCK    a lock of the same commit (e.g. the dist workflow's) to compare with
+#       --until STEP      stop after a step of the guide: clone, tools (default: the whole path)
+#       --wait-for CMD    before starting, run CMD every minute until it exits 0
+#       --hours H         give up on the build after H hours (default 8)
+#       --print-steps     print what runs inside the machine, and exit
+#       --print-seed DIR  write the cloud-init seed files to DIR, and exit
+#       --fetch-only      fetch and check the image, and exit
+#
+# One run takes the distribution's current cloud image into the cache, after
+# checking its checksum file's signature with the vendor key in
+# tools/vm-test.keys/ and then the image's own sum. It boots a fresh overlay of
+# it with KVM, 40 GB thin, with a cloud-init seed that makes one user, builder,
+# with an ssh key made for this run. The network is qemu's user network, and
+# ssh is forwarded on 127.0.0.1 only. Nothing of this machine goes in but a git
+# bundle of the commit and tools/host-setup: no mounts, no docker of the host.
+# Inside, as builder, it runs the guide's path and nothing else:
+# tools/host-setup --run, then in a new login the docs/BUILDING.md "In short"
+# block (the lines between its in-short markers), with the clone made from
+# the bundle and its origin set to the public URL, and tools/host-setup
+# --check after the clone. Each step's rc and seconds, the catalog's md5 and
+# the lock's sha256 go to the run directory's `result`, with the run's log; on
+# a failure, the console and make dist's logs too. The machine is then powered
+# off and the overlay deleted, always. One run at a time per DIR.
+# Needs qemu-system-x86_64 and /dev/kvm, qemu-img, genisoimage or xorriso,
+# gpg and gpgv, curl, ssh, ssh-keygen and git; no root.
+# Exit 0 when every step ran, 1 when one failed, 2 on a usage or set-up error.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+top=$(dirname "$here")
+keys=${VM_TEST_KEYS:-$here/vm-test.keys}
+guide=$top/docs/BUILDING.md
+curl=${VM_TEST_CURL:-curl}
+qemu=${VM_TEST_QEMU:-qemu-system-x86_64}
+ssh_opts="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
+	-o ControlMaster=no -o ControlPath=none -o BatchMode=yes -o ConnectTimeout=5
+	-o ServerAliveInterval=30 -o ServerAliveCountMax=6"
+
+die() { echo "[FAIL] vm-test: $*" >&2; exit 2; }
+usage() { sed -n '3,20s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+say() { echo "vm-test: $*"; }
+
+# --- the distributions -------------------------------------------------------------
+# distro_set NAME: base, file (a pattern for fedora), sums, sig, key, algo, label
+distro_set() {
+	case $1 in
+	debian13) base=https://cloud.debian.org/images/cloud/trixie/latest
+		file=debian-13-genericcloud-amd64.qcow2 sums=SHA512SUMS sig= key= algo=sha512
+		label="Debian 13" ;;
+	ubuntu22) base=https://cloud-images.ubuntu.com/jammy/current
+		file=jammy-server-cloudimg-amd64.img sums=SHA256SUMS sig=SHA256SUMS.gpg key=ubuntu algo=sha256
+		label="Ubuntu 22.04" ;;
+	fedora) base= file= sums= sig=clear key=fedora algo=sha256 label=Fedora ;;
+	*) return 1 ;;
+	esac
+}
+
+fetch() {	# fetch URL OUT
+	"$curl" -fsSL --retry 3 --retry-delay 5 -o "$2" "$1"
+}
+
+# fedora_find: the newest release that has a generic cloud image; sets base, file, sums
+fedora_find() {
+	rel=${VM_TEST_FEDORA_MIRROR:-https://dl.fedoraproject.org/pub/fedora/linux/releases}
+	fetch "$rel/" "$cache/releases.html" || die "fedora: the release list does not answer ($rel/)"
+	for r in $(grep -o 'href="[0-9][0-9]*/"' "$cache/releases.html" | tr -dc '0-9\n' | sort -rn); do
+		b=$rel/$r/Cloud/x86_64/images
+		fetch "$b/" "$cache/images.html" 2>/dev/null || continue
+		f=$(grep -o "Fedora-Cloud-Base-Generic-$r-[0-9.]*\.x86_64\.qcow2" "$cache/images.html" | sort -u | tail -1)
+		s=$(grep -o "Fedora-Cloud-$r-[0-9.]*-x86_64-CHECKSUM" "$cache/images.html" | sort -u | tail -1)
+		[ -n "$f" ] && [ -n "$s" ] || continue
+		base=$b file=$f sums=$s label="Fedora $r"
+		return 0
+	done
+	die "fedora: no release under $rel has a generic x86_64 cloud image"
+}
+
+# check_sums: the checksum file's signature; leaves the signed lines in $cache/sums.ok
+check_sums() {
+	sigfpr=
+	if [ -z "$sig" ]; then
+		cp "$cache/$sums" "$cache/sums.ok"
+		sigfpr="none: $label publishes no signature; the checksum file came over https"
+		return 0
+	fi
+	[ -r "$keys/$key.asc" ] || die "no key $keys/$key.asc"
+	g=$(mktemp -d "${TMPDIR:-/tmp}/vm-test-gpg.XXXXXX")
+	GNUPGHOME=$g gpg -q --batch --dearmor < "$keys/$key.asc" > "$g/keyring.gpg" 2>/dev/null ||
+		{ rm -rf "$g"; die "$keys/$key.asc does not read as a key"; }
+	if [ "$sig" = clear ]; then
+		st=$(GNUPGHOME=$g gpgv --status-fd 1 --keyring "$g/keyring.gpg" --output "$cache/sums.ok" \
+			"$cache/$sums" 2> "$g/err") && r=0 || r=$?
+	else
+		cp "$cache/$sums" "$cache/sums.ok"
+		st=$(GNUPGHOME=$g gpgv --status-fd 1 --keyring "$g/keyring.gpg" \
+			"$cache/$sig" "$cache/$sums" 2> "$g/err") && r=0 || r=$?
+	fi
+	rm -rf "$g"
+	if [ $r != 0 ] || ! printf '%s\n' "$st" | grep -q '^\[GNUPG:\] VALIDSIG '; then
+		rm -f "$cache/sums.ok"
+		k=$(printf '%s\n' "$st" | sed -n 's/^\[GNUPG:\] \(NO_PUBKEY\|ERRSIG\) \([0-9A-F]*\).*/\2/p' | head -1)
+		if printf '%s\n' "$st" | grep -q '^\[GNUPG:\] NO_PUBKEY'; then
+			echo "[FAIL] vm-test: $sums is signed by a key not in tools/vm-test.keys (key $k): see tools/vm-test.keys/README.md" >&2
+		else
+			echo "[FAIL] vm-test: $sums: its signature does not check with $key.asc${k:+ (key $k)}" >&2
+		fi
+		return 1
+	fi
+	sigfpr=$(printf '%s\n' "$st" | sed -n 's/^\[GNUPG:\] VALIDSIG \([0-9A-F]*\).*/\1/p' | head -1)
+}
+
+# want: the image's sum, from the checked lines (both "SUM  FILE" and "ALGO (FILE) = SUM")
+want() {
+	awk -v f="$file" '
+		$2 == f || $2 == "*" f { print $1; exit }
+		$2 == "(" f ")" && $3 == "=" { print $4; exit }' "$cache/sums.ok"
+}
+
+# get_image: the cached image, checked; sets img, imgsum
+get_image() {
+	cache=$dir/images/$distro
+	mkdir -p "$cache" || die "cannot make $cache"
+	[ "$distro" != fedora ] || fedora_find
+	fetch "$base/$sums" "$cache/$sums" || die "$label: no $base/$sums"
+	case $sig in ''|clear) ;; *) fetch "$base/$sig" "$cache/$sig" || die "$label: no $base/$sig" ;; esac
+	check_sums || exit 1
+	w=$(want)
+	[ -n "$w" ] || die "$label: $sums has no line for $file"
+	img=$cache/$file
+	if [ -f "$img" ] && [ "$("${algo}sum" < "$img" | cut -d' ' -f1)" = "$w" ]; then
+		say "$file in the cache, its $algo checked"
+	else
+		say "fetching $base/$file"
+		fetch "$base/$file" "$img.part" || { rm -f "$img.part"; die "$label: $base/$file did not come"; }
+		got=$("${algo}sum" < "$img.part" | cut -d' ' -f1)
+		[ "$got" = "$w" ] || { rm -f "$img.part"; echo "[FAIL] vm-test: $file: $algo $got, $sums says $w" >&2; exit 1; }
+		mv "$img.part" "$img"
+		for o in "$cache"/*; do	# older images of this distribution
+			case $o in "$img"|*SUMS*|*CHECKSUM*|*.gpg|*.html|*/sums.ok) ;; *) rm -f "$o" ;; esac
+		done
+	fi
+	imgsum=$w
+}
+
+# --- what runs inside ----------------------------------------------------------------
+# in_short: the guide's block, one command a line
+in_short() {
+	sed -n '/^<!-- in-short -->$/,/^<!-- \/in-short -->$/p' "$guide" |
+		sed '1d;$d' | sed '/^```/d; /^[[:space:]]*$/d; /^[[:space:]]*#/d'
+}
+
+# steps: the in-VM steps, "NAME<TAB>COMMAND" a line
+steps() {
+	b=$(in_short)
+	[ -n "$b" ] || die "no in-short block in docs/BUILDING.md"
+	printf '%s\n' "$b" | grep -q '^git clone https://[^ ]*\.git' ||
+		die "the guide's In short block does not start with git clone <url>.git"
+	printf '%s\n' "$b" | awk -v until="$until" '
+		NR == 1 {
+			url = $3; name = url; sub(/.*\//, "", name); sub(/\.git$/, "", name)
+			rest = $0; sub(/^git clone [^ ]*/, "", rest)
+			printf "clone\tgit clone -q \"$HOME/vm-test/amix.bundle\" %s && git -C %s remote set-url origin %s%s\n", name, name, url, rest
+			print "check\ttools/host-setup --check"
+			if (until == "clone") exit
+			next
+		}
+		{ n = "run"; if ($0 ~ /fetch-amix-system/) n = "system"; else if ($0 ~ /^make tools/) n = "tools"; else if ($0 ~ /^make dist/) n = "dist"
+		  print n "\t" $0
+		  if (until != "" && n == until) exit }'
+}
+
+runner() {	# the script builder runs, detached, in the machine
+	cat <<'EOF'
+#!/bin/sh
+# made by tools/vm-test; runs as builder in the virtual machine
+set -u
+v=$HOME/vm-test
+cd "$HOME"
+: > "$v/steps"
+step() {	# step NAME COMMAND
+	n=$1; shift
+	echo "=== $n: $*"
+	s=$(date +%s)
+	eval "$*"; r=$?
+	t=$(( $(date +%s) - s ))
+	echo "=== $n: rc $r in $t s"
+	printf '%s %s %s %s\n' "$n" "$r" "$t" "$*" >> "$v/steps"
+	if [ $r != 0 ]; then echo FAIL > "$v/done"; exit 1; fi
+}
+EOF
+	steps | while IFS='	' read -r n c; do
+		printf "step %s '%s'\n" "$n" "$(printf '%s' "$c" | sed "s/'/'\\\\''/g")"
+	done
+	cat <<'EOF'
+{ echo "clone: $(pwd)"
+  [ ! -f out/release/1.1/catalog ] || echo "catalog: $(md5sum < out/release/1.1/catalog | cut -d' ' -f1)"
+  [ ! -f out/lock ] || echo "lock: $(sha256sum < out/lock | cut -d' ' -f1)"
+} > "$v/facts"
+echo PASS > "$v/done"
+EOF
+}
+
+seed() {	# seed DIR PUBKEY
+	printf 'instance-id: vm-test-%s\nlocal-hostname: vm-test\n' "$(date +%s)" > "$1/meta-data"
+	cat > "$1/user-data" <<EOF
+#cloud-config
+users:
+  - name: builder
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys: [$(cat "$2")]
+EOF
+}
+
+mkiso() {	# mkiso DIR ISO
+	if command -v genisoimage > /dev/null 2>&1; then
+		genisoimage -quiet -output "$2" -volid cidata -joliet -rock "$1/user-data" "$1/meta-data"
+	elif command -v xorriso > /dev/null 2>&1; then
+		xorriso -as mkisofs -quiet -output "$2" -volid cidata -joliet -rock "$1/user-data" "$1/meta-data"
+	else
+		die "neither genisoimage nor xorriso: the cloud-init seed is an ISO image"
+	fi
+}
+
+# --- the result ----------------------------------------------------------------------
+# write_result RUN: RUN/meta, RUN/steps, RUN/facts -> RUN/result
+write_result() {
+	{
+		cat "$1/meta"
+		[ ! -f "$1/steps" ] || sed 's/^/step /' "$1/steps"
+		[ ! -f "$1/facts" ] || grep -v '^clone:' "$1/facts"
+		l=$(sed -n 's/^lock: //p' "$1/facts" 2>/dev/null)
+		if [ -n "$against" ]; then
+			if [ -z "$l" ]; then echo "against: - (no lock) $against"
+			elif [ "$l" = "$(sha256sum < "$against" | cut -d' ' -f1)" ]; then echo "against: same $against"
+			else echo "against: differs $against"; fi
+		fi
+		f=$(awk '$2 != 0 { print $1; exit }' "$1/steps" 2>/dev/null)
+		if [ -f "$1/passed" ]; then echo "verdict: PASS"
+		else echo "verdict: FAIL${f:+ at $f}${2:+ ($2)}"; fi
+	} > "$1/result"
+}
+
+# --- arguments -------------------------------------------------------------------------
+cores=4 mem=8 ref=HEAD podman= dir= against= until= waitfor= hours=8 mode=run seeddir= distro=
+while [ $# -gt 0 ]; do
+	case $1 in
+	--cores) [ $# -ge 2 ] || usage; cores=$2; shift ;;
+	--mem) [ $# -ge 2 ] || usage; mem=$2; shift ;;
+	--ref) [ $# -ge 2 ] || usage; ref=$2; shift ;;
+	--podman) podman=1 ;;
+	--dir) [ $# -ge 2 ] || usage; dir=$2; shift ;;
+	--against) [ $# -ge 2 ] || usage; against=$2; shift ;;
+	--until) [ $# -ge 2 ] || usage; until=$2; shift ;;
+	--wait-for) [ $# -ge 2 ] || usage; waitfor=$2; shift ;;
+	--hours) [ $# -ge 2 ] || usage; hours=$2; shift ;;
+	--print-steps) mode=steps ;;
+	--print-seed) [ $# -ge 2 ] || usage; mode=seed seeddir=$2; shift ;;
+	--fetch-only) mode=fetch ;;
+	--write-result) [ $# -ge 2 ] || usage; mode=result seeddir=$2; shift ;;
+	-h|--help) usage ;;
+	-*) echo "vm-test: unknown option $1" >&2; usage ;;
+	*) [ -z "$distro" ] || usage; distro=$1 ;;
+	esac
+	shift
+done
+case $cores in ''|*[!0-9]*|0) die "--cores: a number of cores, not '$cores'" ;; esac
+case $mem in ''|*[!0-9]*|0) die "--mem: a number of GB, not '$mem'" ;; esac
+case $hours in ''|*[!0-9]*|0) die "--hours: a number of hours, not '$hours'" ;; esac
+case $until in ''|clone|tools) ;; *) die "--until: clone or tools, not '$until'" ;; esac
+[ -z "$against" ] || [ -r "$against" ] || die "--against: no file $against"
+
+case $mode in
+steps) steps; exit 0 ;;
+result) write_result "$seeddir"; exit 0 ;;
+esac
+[ -n "$distro" ] || usage
+distro_set "$distro" || die "no distribution '$distro' (debian13, ubuntu22, fedora)"
+[ -z "$podman" ] || [ "$distro" = fedora ] || die "--podman: fedora only"
+if [ "$mode" = seed ]; then
+	mkdir -p "$seeddir" && ssh-keygen -q -t ed25519 -N '' -C vm-test -f "$seeddir/key" < /dev/null &&
+		seed "$seeddir" "$seeddir/key.pub" || die "cannot write the seed to $seeddir"
+	exit 0
+fi
+steps > /dev/null
+dir=${dir:-$top/out/vm-test}
+mkdir -p "$dir" || die "cannot make $dir"
+dir=$(cd "$dir" && pwd)
+if [ "$mode" = fetch ]; then get_image; say "$img"; say "$algo $imgsum; signature: $sigfpr"; exit 0; fi
+
+for t in "$qemu" qemu-img gpg gpgv ssh scp ssh-keygen git "$curl"; do
+	command -v "$t" > /dev/null 2>&1 || die "$t is not installed"
+done
+[ -w /dev/kvm ] || die "no /dev/kvm to use (KVM, and your user in the kvm group)"
+commit=$(git -C "$top" rev-parse --verify -q "$ref^{commit}") || die "--ref: no commit $ref"
+if [ "$ref" = HEAD ]; then branch=$(git -C "$top" symbolic-ref -q --short HEAD) || branch=vm-test
+elif git -C "$top" show-ref -q --verify "refs/heads/$ref"; then branch=$ref
+else branch=vm-test; fi
+
+# one run at a time per DIR
+exec 9> "$dir/.lock"
+flock -n 9 || { say "another run holds $dir; waiting"; flock 9; }
+if [ -n "$waitfor" ]; then
+	until sh -c "$waitfor" > /dev/null 2>&1; do sleep 60; done
+fi
+
+get_image
+run0=$dir/$(date +%Y-%m-%d)-$distro-${cores}c${podman:+-podman}
+run=$run0 n=1
+while [ -e "$run" ]; do n=$((n + 1)); run=$run0-$n; done
+mkdir -p "$run/seed" || die "cannot make $run"
+say "run in $run"
+
+pid= port=
+cleanup() {
+	if [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null; then
+		[ -z "$port" ] || ssh $ssh_opts -i "$run/key" -p "$port" builder@127.0.0.1 'sudo poweroff' > /dev/null 2>&1
+		i=0; while kill -0 "$pid" 2> /dev/null && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
+		kill "$pid" 2> /dev/null
+		sleep 1; kill -9 "$pid" 2> /dev/null
+	fi
+	rm -f "$run/overlay.qcow2" "$run/seed.iso" "$run/key" "$run/key.pub" "$run/amix.bundle" "$run/qemu.pid"
+	rm -rf "$run/seed" "$run/b.git"
+}
+trap cleanup EXIT
+
+{
+	echo "vm-test: 1"
+	echo "distro: $label ($distro)${podman:+, podman}"
+	echo "image: $file $algo $imgsum"
+	echo "signature: $sigfpr"
+	echo "machine: $cores cores, $mem GB, $("$qemu" --version | head -1)"
+	echo "commit: $commit ($branch)"
+	echo "started: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+} > "$run/meta"
+fail() {	# fail WHY: the result (the console and the logs stay), then exit 1
+	write_result "$run" "$1"
+	echo "[FAIL] vm-test: $1; $run/result" >&2
+	exit 1
+}
+
+trap 'fail "stopped by a signal"' INT TERM HUP
+
+# the commit, as a bundle with one branch
+git init -q --bare "$run/b.git" &&
+	echo "$(cd "$(git -C "$top" rev-parse --git-common-dir)" && pwd)/objects" > "$run/b.git/objects/info/alternates" &&
+	git -C "$run/b.git" update-ref "refs/heads/$branch" "$commit" &&
+	git -C "$run/b.git" symbolic-ref HEAD "refs/heads/$branch" &&
+	git -C "$run/b.git" bundle create "$run/amix.bundle" HEAD "refs/heads/$branch" 2> /dev/null ||
+	die "cannot bundle $commit"
+rm -rf "$run/b.git"
+# the commit's guide; one from before the in-short markers takes this checkout's
+git -C "$top" show "$commit:docs/BUILDING.md" > "$run/guide.md" 2> /dev/null || : > "$run/guide.md"
+if grep -q '^<!-- in-short -->$' "$run/guide.md"; then
+	guide=$run/guide.md; echo "guide: $commit" >> "$run/meta"
+else
+	echo "guide: this checkout's (the commit's has no in-short markers)" >> "$run/meta"
+fi
+(steps > /dev/null) || exit 2
+runner > "$run/run.sh"
+git -C "$top" show "$commit:tools/host-setup" > "$run/host-setup" || die "no tools/host-setup at $commit"
+
+ssh-keygen -q -t ed25519 -N '' -C vm-test -f "$run/key" < /dev/null || die "ssh-keygen"
+seed "$run/seed" "$run/key.pub"
+mkiso "$run/seed" "$run/seed.iso" || die "cannot make the seed ISO"
+qemu-img create -q -f qcow2 -F qcow2 -b "$img" "$run/overlay.qcow2" 40G || die "qemu-img create"
+for i in 1 2 3 4 5 6 7 8 9 10; do
+	port=$(( 20000 + $(od -An -N2 -tu2 /dev/urandom | tr -d ' ') % 10000 ))
+	ss -Hltn "sport = :$port" 2> /dev/null | grep -q . || break
+done
+nice=; command -v nice > /dev/null && nice="nice -n 15"
+t0=$(date +%s)
+$nice "$qemu" -enable-kvm -cpu host -smp "$cores" -m "$((mem * 1024))" \
+	-drive "file=$run/overlay.qcow2,if=virtio,format=qcow2" \
+	-drive "file=$run/seed.iso,media=cdrom,readonly=on" \
+	-nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$port-:22" \
+	-display none -serial "file:$run/console.log" -daemonize -pidfile "$run/qemu.pid" \
+	> "$run/qemu.log" 2>&1 || { cat "$run/qemu.log" >&2; die "qemu did not start"; }
+pid=$(cat "$run/qemu.pid")
+vm() { ssh $ssh_opts -i "$run/key" -p "$port" builder@127.0.0.1 "$@"; }
+rec() { printf '%s %s %s %s\n' "$1" "$2" "$3" "$4" >> "$run/steps"; }
+: > "$run/steps"
+
+# boot: ssh answers and cloud-init is done; then nothing holds the package manager
+until vm true 2> /dev/null; do
+	kill -0 "$pid" 2> /dev/null || fail "the machine stopped while booting"
+	[ $(( $(date +%s) - t0 )) -lt 600 ] || { rec boot 1 600 "ssh"; fail "no ssh after 600 s"; }
+	sleep 2
+done
+vm 'cloud-init status --wait > /dev/null 2>&1; i=0
+	while systemctl -q is-active apt-daily.service apt-daily-upgrade.service dnf-makecache.service ||
+		pgrep -x apt-get || pgrep -x dpkg || pgrep -x dnf || pgrep -x dnf5; do
+		[ $i -lt 900 ] || break; sleep 5; i=$((i + 5)); done > /dev/null 2>&1'
+rec boot 0 $(( $(date +%s) - t0 )) "ssh and cloud-init"
+say "booted in $(( $(date +%s) - t0 )) s"
+
+vm 'mkdir -p vm-test' && scp $ssh_opts -i "$run/key" -P "$port" -q \
+	"$run/amix.bundle" "$run/host-setup" "$run/run.sh" builder@127.0.0.1:vm-test/ ||
+	fail "cannot copy the bundle in"
+
+# the guide's What you need, as host-setup --run does it
+t=$(date +%s)
+if [ -n "$podman" ]; then
+	c='sudo dnf install -y git make curl podman'
+	vm "$c" > "$run/setup.log" 2>&1; r=$?
+else
+	c='tools/host-setup --run'
+	vm 'sh vm-test/host-setup --run' > "$run/setup.log" 2>&1; r=$?
+fi
+rec setup $r $(( $(date +%s) - t )) "$c"
+[ $r = 0 ] || fail "setup"
+
+# a new login (the docker group), and the In short block, detached
+t=$(date +%s)
+env=; [ -z "$podman" ] || env='CONTAINER=podman '
+vm "${env}nohup setsid sh vm-test/run.sh > vm-test/log 2>&1 < /dev/null &" || fail "cannot start the steps"
+deadline=$(( t + hours * 3600 ))
+while :; do
+	sleep 30
+	d=$(vm 'cat vm-test/done 2> /dev/null') || d=
+	[ -z "$d" ] || break
+	kill -0 "$pid" 2> /dev/null || fail "the machine stopped during the build"
+	[ "$(date +%s)" -lt "$deadline" ] || { vm 'cat vm-test/steps' >> "$run/steps" 2> /dev/null; fail "not done after $hours h"; }
+done
+vm 'cat vm-test/steps' >> "$run/steps"
+vm 'cat vm-test/facts 2> /dev/null' > "$run/facts"
+vm 'cat vm-test/log' > "$run/log"
+if [ "$d" != PASS ]; then
+	c=$(sed -n 's/^clone: //p' "$run/facts")
+	[ -z "$c" ] || vm "cd '$c' 2> /dev/null && tar cf - out/build/*.log 2> /dev/null" | tar xf - -C "$run" 2> /dev/null
+	fail "a step of the guide"
+fi
+touch "$run/passed"
+write_result "$run"
+rm -f "$run/console.log" "$run/qemu.log" "$run/passed" "$run/run.sh" "$run/host-setup" "$run/guide.md"
+say "PASS; $run/result"
+cat "$run/result"
+exit 0

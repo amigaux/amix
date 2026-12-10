@@ -300,6 +300,27 @@ amix baadb68f, whose `carried-1.1` names the replaced versions. Its lock:
   the 2026-12-08 update. Its `previous` line is the digest of that tree's
   catalog, and it has no lines for the media.
 
+## A package update: 2026-12-10
+
+Packages added to the 1.1 repository, with no release number and no tag. The
+update is built the same way, at amix 5552e39f, on the published tree as served
+after the 2026-12-09 update (catalog md5
+`e4beb4f03e5f1c1517b0dd4a27188efc`). It adds apkg 0.3.18.2 with its engine
+APKGENG 1.12.12 (apkg updates its own engine under a saved copy, so a power
+cut in that step is put right by the next `apkg upgrade` or `apkg recover`)
+and kbootset 1.1.0.261209-51 (`kbootset check` names the majors an older
+generation's table lacks in a note instead of failing). 3 new files. The
+versions they replace move to the older block, and the 200 published files
+are kept byte for byte. On an installed system the order is `apkg update`,
+`apkg upgrade apkg`, `apkg upgrade`. The lock is the one the build wrote,
+at amix 5552e39f, whose `carried-1.1` names the replaced versions. Its lock:
+
+- `amix-1.1-2026-12-10-published.lock` (sha256 `1a1e79413d5feb2004617d0819b48d7eb04e942a8f8ee704cbb86117adeb1eca`):
+  the record of what `http://pkg.amigaux.org/1.1` holds with this update
+  (catalog md5 `730fbbf97edd7366d1a1a1d421e25920`), the build on the tree of
+  the 2026-12-09 update. Its `previous` line is the digest of that tree's
+  catalog, and it has no lines for the media.
+
 ## The format
 
 Text, one item per line, fields separated by single spaces. The first line

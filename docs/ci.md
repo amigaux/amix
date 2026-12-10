@@ -15,6 +15,7 @@ finding to fix, not a gate.
 | tests | amix-cc's self-test (a stub in place of docker) | `tools/test-amix-cc` |
 | tests | check-distfiles' self-test (a stub in place of curl) | `tools/test-check-distfiles` |
 | tests | host-setup's self-test (stub os-release files and a stub docker; the install lines in docs/BUILDING.md are the script's) | `tools/test-host-setup` |
+| tests | vm-test's self-test, no machine booted (arguments, the guide's in-short block, the seed, checksum signatures with a test key, the kept keys, the result) | `tools/test-vm-test` |
 | tests | kernel/dlm host tests | `make -C kernel/dlm test` |
 | tests | kernel/modules monsw host test | `make -C kernel/modules/monsw/module test` |
 | tests | kernel/modules ramdisk host test | `make -C kernel/modules/ramdisk/module test` |
@@ -230,6 +231,25 @@ red, and says nothing either way. Any other failure is red.
 The container runs as the runner's uid, which has no name in the image:
 `build/dist.sh` mounts the image's passwd and group with the caller added,
 since the host pkgtools' smoke tests ask `id`.
+
+## The fresh-install test
+
+The runner always has docker and git, and it is one Ubuntu. What it cannot
+show, a machine that has never had either, and the other distributions, a
+virtual machine shows: `tools/vm-test DISTRO`, on a Linux host with KVM, run
+by hand monthly and before a release, not in CI. It boots the distribution's
+current cloud image (Debian 13, Ubuntu 22.04, Fedora's current release),
+after checking it against the vendor's signed checksums (the keys are in
+`tools/vm-test.keys/`), with nothing of the host inside but a git bundle of
+the commit. There, as a user with sudo, it runs `tools/host-setup --run`, then
+in a new login the `docs/BUILDING.md` "In short" block, the lines between its
+`in-short` markers, with the clone made from the bundle, so the guide and the
+test cannot drift. Each run writes `result`: the image and its sum, the
+machine, the commit, each step's rc and seconds, the catalog's md5, the lock's
+sha256 (with `--against`, compared with the dist workflow's lock of the same
+commit) and the verdict. The machine is thrown away after each run. Sizes are
+`--cores 4 --mem 8` and `--cores 2 --mem 4`; with `--podman`, Fedora's own
+podman takes docker's place. A red run is classed as above (A red run).
 
 ## The distfiles workflow
 

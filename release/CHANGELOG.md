@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-10 — the lock of the 2026-12-10 package update (47c13a11)
+
+amix-1.1-2026-12-10-published.lock (1a1e7941), written by the build at 5552e39f, catalog 730fbbf9: apkg 0.3.18.2, APKGENG 1.12.12 and kbootset 1.1.0.261209-51 new; 200 files kept byte for byte. release/README.md describes the update and the order to install it in.
+
 ## 2026-12-09 — the lock of the 2026-12-09 package update (5a29a4f5)
 
 amix-1.1-2026-12-09-published.lock (cf7ffd1d), written at baadb68f on the build at df4279fd, catalog e4beb4f0: kbootset 1.1.0.261209-50, amix-base 1.0-49, python3 3.11.18-7, amix-benchmark-gcc14 1.3-12 and dropbear 2026.94-11 new; 195 files kept byte for byte.

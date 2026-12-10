@@ -1,0 +1,151 @@
+#!/bin/sh
+# test-vm-test: vm-test's self-test, with no virtual machine booted. A stub
+# curl serves fixture files, and a key made here signs them; needs gpg, gpgv
+# and ssh-keygen, no network, no KVM.
+#
+# MIT licence, see LICENSE at the top of the repository.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+top=$(dirname "$here")
+vt=$here/vm-test
+fails=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fails=$((fails + 1)); }
+
+t=$(mktemp -d "${TMPDIR:-/tmp}/test-vm-test.XXXXXX")
+trap 'rm -rf "$t"' EXIT
+
+# --- arguments --------------------------------------------------------------------
+for c in "|" "bogus|no distribution 'bogus'" "--podman debian13|--podman: fedora only" \
+         "--cores x debian13|--cores: a number" "--mem 0 debian13|--mem: a number" \
+         "--until dist debian13|--until: clone or tools" "--against $t/none debian13|--against: no file" \
+         "--frob debian13|unknown option"; do
+	a=${c%%|*} w=${c#*|}
+	sh "$vt" $a > "$t/out" 2>&1; rc=$?
+	[ $rc = 2 ] && grep -qF -- "$w" "$t/out" && ok "args '$a': exit 2${w:+, $w}" ||
+		{ bad "args '$a' (rc $rc)"; cat "$t/out"; }
+done
+
+# --- what runs inside ------------------------------------------------------------
+sh "$vt" --print-steps > "$t/steps"
+sed -n 's/^<!-- in-short -->$/x/p; s/^<!-- \/in-short -->$/y/p' "$top/docs/BUILDING.md" | tr -d '\n' | grep -qx xy &&
+	ok "docs/BUILDING.md has one in-short block" || bad "docs/BUILDING.md: in-short markers"
+[ "$(cut -f1 "$t/steps" | tr '\n' ' ')" = "clone check system tools dist " ] &&
+	ok "steps: clone check system tools dist" || { bad "steps"; cat "$t/steps"; }
+sed -n 1p "$t/steps" | grep -qF 'git clone -q "$HOME/vm-test/amix.bundle" amix && git -C amix remote set-url origin https://github.com/amigaux/amix.git && cd amix' &&
+	ok "the clone is the bundle's, its origin the guide's URL, then cd as the guide" || { bad "clone line"; sed -n 1p "$t/steps"; }
+for n in system tools dist; do	# each of the guide's other lines, as written
+	c=$(awk -F'\t' -v n="$n" '$1 == n { print $2 }' "$t/steps")
+	grep -qxF "$c" "$top/docs/BUILDING.md" && ok "step $n is the guide's line" || bad "step $n: $c"
+done
+[ "$(sh "$vt" --print-steps --until tools | tail -1 | cut -f1)" = tools ] && ok "--until tools ends at make tools" || bad "--until tools"
+[ "$(sh "$vt" --print-steps --until clone | wc -l)" = 2 ] && ok "--until clone: clone and check" || bad "--until clone"
+
+# --- the seed ------------------------------------------------------------------------
+sh "$vt" --print-seed "$t/seed" debian13
+grep -c '^  - name:' "$t/seed/user-data" | grep -qx 1 && grep -q '^  - name: builder$' "$t/seed/user-data" &&
+	grep -qF "[$(cat "$t/seed/key.pub")]" "$t/seed/user-data" && grep -q '^instance-id: vm-test-' "$t/seed/meta-data" &&
+	ok "seed: one user, builder, with this run's key" || { bad "seed"; cat "$t/seed/user-data"; }
+grep -q ' vm-test$' "$t/seed/key.pub" && ok "the key's comment names no machine" || bad "key comment: $(cat "$t/seed/key.pub")"
+
+# --- images, checksums and signatures ---------------------------------------------
+export GNUPGHOME="$t/gnupg"
+mkdir -m 700 "$GNUPGHOME"
+mkkey() {	# mkkey NAME: a key, armored in $t/NAME.asc; prints its fingerprint
+	gpg -q --batch --pinentry-mode loopback --passphrase '' --quick-gen-key "$1 <$1@vm-test.invalid>" ed25519 sign never 2> /dev/null
+	gpg -q --armor --export "$1@vm-test.invalid" > "$t/$1.asc"
+	gpg --with-colons --list-keys "$1@vm-test.invalid" | awk -F: '/^fpr/ { print $10; exit }'
+}
+good=$(mkkey vendor 2> /dev/null) other=$(mkkey stranger 2> /dev/null)
+[ -n "$good" ] && [ -n "$other" ] || { echo "FAIL cannot make the test keys"; exit 1; }
+mkdir "$t/keys"; cp "$t/vendor.asc" "$t/keys/ubuntu.asc"; cp "$t/vendor.asc" "$t/keys/fedora.asc"
+
+# the keys kept: each fingerprint the README lists is in its file, and no other
+for k in "$here"/vm-test.keys/*.asc; do
+	n=$(basename "$k")
+	have=$(gpg --batch --with-colons --show-keys "$k" 2> /dev/null | awk -F: '/^pub/ { p = 1; next } p && /^fpr/ { print $10; p = 0 }' | sort)
+	want=$(awk -F'|' -v n="$n" '{ f = $2; gsub(/[ `]/, "", f); if (f != "") cur = f
+		g = $4; gsub(/[ `]/, "", g); if (cur == n && g ~ /^[0-9A-F]+$/ && length(g) == 40) print g }' \
+		"$here/vm-test.keys/README.md" | sort)
+	[ -n "$have" ] && [ "$have" = "$want" ] && ok "vm-test.keys/$n: the README's fingerprints" ||
+		{ bad "vm-test.keys/$n: has $(echo $have), README $(echo $want)"; }
+done
+
+# the stub curl: URL -> $t/www/<host>/<path>, a directory's listing its index.html
+mkdir -p "$t/bin" "$t/www"
+cat > "$t/bin/curl" <<EOF
+#!/bin/sh
+out= url=
+while [ \$# -gt 0 ]; do case \$1 in -o) out=\$2; shift ;; -*) ;; *) url=\$1 ;; esac; shift; done
+p=$t/www/\${url#https://}
+case \$p in */) p=\${p}index.html ;; esac
+[ -f "\$p" ] || exit 22
+cp "\$p" "\$out"
+EOF
+chmod +x "$t/bin/curl"
+U=$t/www/cloud-images.ubuntu.com/jammy/current D=$t/www/cloud.debian.org/images/cloud/trixie/latest
+F=$t/www/fedora.test/releases
+mkdir -p "$U" "$D" "$F/44/Cloud/x86_64/images" "$F/45/Cloud/x86_64/images"
+printf 'the ubuntu image\n' > "$U/jammy-server-cloudimg-amd64.img"
+printf 'the debian image\n' > "$D/debian-13-genericcloud-amd64.qcow2"
+printf 'the fedora image\n' > "$F/45/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2"
+usum() { (cd "$U" && sha256sum jammy-server-cloudimg-amd64.img) > "$U/SHA256SUMS"; }
+usign() { rm -f "$U/SHA256SUMS.gpg"; gpg -q --batch --local-user "$1@vm-test.invalid" --detach-sign -o "$U/SHA256SUMS.gpg" "$U/SHA256SUMS"; }
+(cd "$D" && sha512sum debian-13-genericcloud-amd64.qcow2) > "$D/SHA512SUMS"
+printf '<a href="44/">44/</a> <a href="45/">45/</a> <a href="7/">7/</a>\n' > "$F/index.html"
+printf '<a href="Fedora-Cloud-45-1.4-x86_64-CHECKSUM">x</a> <a href="Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2">y</a>\n' \
+	> "$F/45/Cloud/x86_64/images/index.html"
+fsum=$(sha256sum < "$F/45/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2" | cut -d' ' -f1)
+printf '# Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2: 17 bytes\nSHA256 (Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2) = %s\n' "$fsum" |
+	gpg -q --batch --local-user vendor@vm-test.invalid --clearsign > "$t/clear"
+{ echo "SHA256 (Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2) = $(printf '0%.0s' $(seq 64))"; cat "$t/clear"; } \
+	> "$F/45/Cloud/x86_64/images/Fedora-Cloud-45-1.4-x86_64-CHECKSUM"
+
+fetch() {	# fetch DISTRO: --fetch-only with the stubs, output in $t/out
+	VM_TEST_CURL=$t/bin/curl VM_TEST_KEYS=$t/keys VM_TEST_FEDORA_MIRROR=https://fedora.test/releases \
+		sh "$vt" --dir "$t/vmt" --fetch-only "$1" > "$t/out" 2>&1
+}
+usum; usign vendor
+fetch ubuntu22; rc=$?
+[ $rc = 0 ] && grep -q "signature: $good" "$t/out" && cmp -s "$U/jammy-server-cloudimg-amd64.img" "$t/vmt/images/ubuntu22/jammy-server-cloudimg-amd64.img" &&
+	ok "ubuntu: signed by the vendor key, sum checked, image cached" || { bad "ubuntu good (rc $rc)"; cat "$t/out"; }
+fetch ubuntu22; grep -q 'in the cache, its sha256 checked' "$t/out" && ok "ubuntu again: the cached copy, checked" || { bad "cache"; cat "$t/out"; }
+echo "0000  other.img" >> "$U/SHA256SUMS"
+fetch ubuntu22; rc=$?
+[ $rc = 1 ] && grep -q 'its signature does not check' "$t/out" && ok "a changed checksum file: exit 1" || { bad "tampered (rc $rc)"; cat "$t/out"; }
+usum; usign stranger
+fetch ubuntu22; rc=$?
+[ $rc = 1 ] && grep -q "signed by a key not in tools/vm-test.keys (key [0-9A-F]*" "$t/out" &&
+	ok "signed by a key not kept: exit 1, the key named" || { bad "unknown key (rc $rc)"; cat "$t/out"; }
+rm -rf "$t/vmt"
+printf 'another image\n' > "$U/jammy-server-cloudimg-amd64.img"; usign vendor	# the sums are of the old bytes
+fetch ubuntu22; rc=$?
+[ $rc = 1 ] && grep -q 'jammy-server-cloudimg-amd64.img: sha256 .*, SHA256SUMS says' "$t/out" &&
+	[ -z "$(ls "$t/vmt/images/ubuntu22" | grep -e '\.img')" ] &&
+	ok "an image whose sum is not the file's: exit 1, nothing kept" || { bad "bad image (rc $rc)"; cat "$t/out"; ls "$t/vmt/images/ubuntu22"; }
+fetch debian13; rc=$?
+[ $rc = 0 ] && grep -q 'signature: none: Debian 13 publishes no signature' "$t/out" &&
+	ok "debian: https only, and the result says so" || { bad "debian (rc $rc)"; cat "$t/out"; }
+fetch fedora; rc=$?
+[ $rc = 0 ] && grep -q "Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2$" "$t/out" && grep -q "sha256 $fsum; signature: $good" "$t/out" &&
+	ok "fedora: the newest release, the signed lines only (an unsigned line before them ignored)" || { bad "fedora (rc $rc)"; cat "$t/out"; }
+
+# --- the result ----------------------------------------------------------------------
+r=$t/run; mkdir "$r"
+printf 'vm-test: 1\ndistro: Debian 13 (debian13)\n' > "$r/meta"
+printf 'boot 0 11 ssh and cloud-init\nsetup 0 14 tools/host-setup --run\nclone 0 2 git clone\n' > "$r/steps"
+printf 'clone: /home/builder/amix\ncatalog: c0ffee\nlock: %s\n' "$(printf lock | sha256sum | cut -d' ' -f1)" > "$r/facts"
+printf lock > "$t/lock.same"; printf other > "$t/lock.other"
+touch "$r/passed"
+sh "$vt" --against "$t/lock.same" --write-result "$r"
+grep -qx 'step boot 0 11 ssh and cloud-init' "$r/result" && grep -qx 'catalog: c0ffee' "$r/result" &&
+	grep -qx "against: same $t/lock.same" "$r/result" && grep -qx 'verdict: PASS' "$r/result" && ! grep -q '^clone:' "$r/result" &&
+	ok "result: the steps, catalog, lock against a lock, PASS" || { bad "result"; cat "$r/result"; }
+rm "$r/passed"; echo 'dist 2 3600 make dist' >> "$r/steps"
+sh "$vt" --against "$t/lock.other" --write-result "$r"
+grep -qx "against: differs $t/lock.other" "$r/result" && grep -qx 'verdict: FAIL at dist' "$r/result" &&
+	ok "result: a failed step named, a lock that differs" || { bad "result fail"; cat "$r/result"; }
+
+[ $fails = 0 ] && { echo "test-vm-test: all passed"; exit 0; }
+echo "test-vm-test: $fails failed"; exit 1

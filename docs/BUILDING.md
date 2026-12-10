@@ -9,12 +9,14 @@ commit give the same bytes.
 
 ## In short
 
+<!-- in-short -->
 ```sh
 git clone https://github.com/amigaux/amix.git && cd amix
 system/fetch-amix-system ../amix-system
 make tools SYSTEM=../amix-system
 make dist  SYSTEM=../amix-system RELEASE_PUBLIC=1
 ```
+<!-- /in-short -->
 
 Run them from the top of the checkout. A relative path you give make dist
 (`SYSTEM`, `LOCK`, …) is read from there. `make dist` ends with `make dist: done;
@@ -93,7 +95,9 @@ The lists are measured, not guessed: each started from the distribution's bare
 container image and gained one package at a time until a clone, make tools,
 tools/amix-cc, make recipes/grep and make dist ran; `tools/bare-host-test
 <image>` installs exactly a list in a bare image and runs them again, and the
-weekly dist workflow does so for all four. Those runs drive the machine's own
+weekly dist workflow does so for all four. `tools/vm-test <distro>` runs the
+whole path on a fresh install of Debian 13, Ubuntu 22.04 or Fedora in a
+throw-away virtual machine: `tools/host-setup --run`, then "In short". Those runs drive the machine's own
 docker, so a distribution's docker service itself (the systemctl line) is
 not part of them; Debian 12's line is from its package versions alone. curl and docker-buildx are
 only for building the images here (`TOOLS_FROM_SOURCE=1`, or when the

@@ -77,6 +77,8 @@ jobs:
         run: tools/test-check-distfiles
       - name: host-setup self-test
         run: tools/test-host-setup
+      - name: vm-test self-test
+        run: tools/test-vm-test
       - name: kernel/dlm host tests
         run: make -C kernel/dlm test
       - name: kernel/modules monsw host test

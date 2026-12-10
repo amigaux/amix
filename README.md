@@ -34,6 +34,11 @@ To compile one C program of your own you need only docker:
 
 ## Build it yourself
 
+You need Linux on x86-64 with git, make and docker (the packages and commands
+for Debian, Ubuntu, Fedora and Arch are in [What you need](docs/BUILDING.md#what-you-need);
+`tools/host-setup` prints them for your machine), a full clone (not shallow),
+network for the first run, about 7 GB of disk, and time.
+
 `make dist` builds the whole release from this repository, every kernel,
 module, driver and package and the install media, in a container, the same
 bytes on any machine:
@@ -45,10 +50,7 @@ make tools SYSTEM=../amix-system
 make dist  SYSTEM=../amix-system RELEASE_PUBLIC=1
 ```
 
-You need Linux on x86-64 with git, make and docker (the packages and commands
-for Debian, Ubuntu, Fedora and Arch are in [What you need](docs/BUILDING.md#what-you-need);
-`tools/host-setup` prints them for your machine), a full clone (not shallow),
-network for the first run, about 7 GB of disk, and time. `make tools` downloads the published build images (about 0.9 GB); with
+`make tools` downloads the published build images (about 0.9 GB); with
 `TOOLS_FROM_SOURCE=1`, or when the download fails, it builds them, in about 19
 minutes on a 32-thread machine. `make dist` took 28 minutes there. Everything
 lands in `out/`. If `make tools` stops on a download, run it again later:
