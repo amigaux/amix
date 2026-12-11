@@ -21,9 +21,10 @@ so each fact about a package is written in one place.
 ```
 <name>/
   package.sh        the metadata: KEY=value assignments only
-  build.sh          optional hooks only (see the top of pkgbuild.sh)
+  build.sh          hooks only; required, as it holds the stage hook (below)
   src/              our own source, when there is no upstream tarball
-  prototype         the hand-written SVR4 payload; `i pkginfo' is generated
+  prototype         the hand-written SVR4 payload, with an `i pkginfo' line;
+                    the pkginfo file it names is generated from package.sh
   postinstall ...   install scripts of its own, when INSTALL_SCRIPTS names them
   patches/*.patch   applied in name order, each with its reason in its header
   tests/smoke.sh    the on-box acceptance test
@@ -42,7 +43,7 @@ so each fact about a package is written in one place.
 | `APKG_DESC=""` | one line; when set, pkginfo `APKG_DESC` (after `PSTAMP`), which the catalog description takes in place of `SUMMARY` |
 | `CATEGORY` | one of the catalog groups: system, network, utility, archive, library, shell, language, text, editor, documentation, development, multimedia, x11, games, source |
 | `SET` | the sets the package belongs to, space-separated: base, minimal, standard, full, developer, x11, extra. `base` is in every install, beside whichever set is chosen |
-| `LICENSE` | an SPDX identifier |
+| `LICENSE` | an SPDX identifier or expression (`GPL-3.0-or-later OR BSD-2-Clause`); checked as non-empty only |
 | `URL`, `SHA256` | the source tarball and its sha256; neither, when the source is in the tree |
 | `SRCPKG=""` | build from another package's `src/` (`amix-benchmark-gcc14` from `amix-benchmark`) |
 | `FORKPIN=""` | build from a fork that a pin file in the checkout names (`kernel/drivers/z3660rtg/z3660rtg.pin`, `<url> <40-hex commit>`): the `git archive` of that commit, fetched by hash into `out/cache/forks/<name>` (`xztop` from amix-z3660rtg). No `URL`, `SHA256` or `src/` beside it |
@@ -95,6 +96,61 @@ checkout. `BUILD.txt` records a digest of the copy, and for a fork its URL
 and commit. `STOCK_PATCHED` is a fourth case: the source is the amix-system
 file, and `BUILD.txt` names it, as it names each `STOCK_ETC` file, in a
 `stock` line, which the lock carries.
+
+## build.sh: styles, hooks and variables
+
+`build.sh` is sourced by the driver after `package.sh` and the toolchain
+environment, and defines shell functions (hooks) and a few variables. The
+style (`STYLE`) decides what the driver runs between them. Every hook runs in
+the source tree, `$TREE`, after the patches.
+
+| Style | Configure | Build |
+|---|---|---|
+| `configure` | `pre_configure`, then `CC="$CC" CPP="$AMIX_CPP" CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $AMIX_CONFIGURE_LENIENT" ./configure --host="$AMIX_HOST_TRIPLET" --prefix="$AMIX_PREFIX" --disable-nls $(configure_args)`, output to `configure.log`, then `post_configure` | `make CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $MAKE_CFLAGS" $(make_args)`, output to `make.log` |
+| `make` | nothing | `make CC="$CC" AR="$AR" RANLIB="$RANLIB" CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $MAKE_CFLAGS" $(make_args)`, output to `make.log` |
+| `hooks` | nothing | the recipe's `build` hook, which writes `make.log` itself |
+
+Then, for every style: `post_build`, then `stage`.
+
+| Hook | Default | What it is for |
+|---|---|---|
+| `pre_configure` | nothing | export configure seeds (`ac_cv_…=…`) and `CPPFLAGS`/`LDFLAGS` |
+| `configure_args` | nothing | print extra `./configure` arguments |
+| `post_configure` | nothing | check what configure decided (`config.h`) |
+| `make_args` | nothing | print extra make arguments or targets |
+| `build` | fails: `STYLE=hooks and build.sh defines no build hook` | `STYLE=hooks` only: configure and build. The gates read `$BUILD/make.log`, so append every compile line to it (`make … >> "$BUILD/make.log" 2>&1`) |
+| `post_build` | nothing | check the build (a symbol, a size) |
+| `stage` | fails: `build.sh defines no stage hook` | copy the payload into `$DEST`, unstripped: the driver strips the ELFs |
+
+Variables `build.sh` may set, reset to empty before it is sourced:
+
+| Variable | Effect |
+|---|---|
+| `EXTRA_CFLAGS` | added to `CFLAGS` for configure and make |
+| `MAKE_CFLAGS` | added to make's `CFLAGS` only; `-include $AMIX_GCC14_DECLS` goes here (configure must not see it) |
+| `ASM_REVIEWED` | why the assembly files in the tree are safe; without it, any `.s` or `.S` file there, used or not, fails the build |
+| `ZERO_OK` | payload paths, space-separated, that may be empty files |
+| `AMIX_LL_PRINTF_REVIEWED` | why the 64-bit `printf` formats in the binaries are safe (the LLPRINTF gate). Unlike the four above, the driver does not reset it |
+
+What a hook can read:
+
+| Variable | What |
+|---|---|
+| the `package.sh` keys | `$NAME`, `$PKG`, `$VERSION`, `$PREFIX`, `$SRCDIR`, … |
+| `$HERE`, `$COMMON`, `$REPO` | the package directory, `build/pkg/common`, the checkout |
+| `$VARIANT` | `static` or `shared` |
+| `$CC`, `$CXX`, `$AR`, `$RANLIB`, `$LD`, `$NM`, `$STRIP`, `$OBJDUMP`, `$READELF`, `$OBJCOPY` | the cross tools; `$CC` already carries the target's predefines and `-ffile-prefix-map` |
+| `$AMIX_CFLAGS`, `$AMIX_CPP`, `$AMIX_SYSROOT`, `$AMIX_PREFIX`, `$AMIX_HOST_TRIPLET` | flags, preprocessor, sysroot, prefix, `--host` |
+| `$AMIX_CONFIGURE_LENIENT` | the `-Wno-error=…` flags for configure only |
+| `$AMIX_GCC14_DECLS`, `$AMIX_GCC14_RPCGEN` | headers to `-include` in make's compiles: the declarations the stock headers lack, and what rpcgen's output needs besides (`common/gcc14/`) |
+| `$AMIX_BUILD_ROOT` | where every package builds; a `BUILD_DEPENDS` package's staged tree is `$AMIX_BUILD_ROOT/<name>/dest` |
+| `$BUILD`, `$TREE`, `$DEST` | this build's directory, the source tree, the staging root; set after `build.sh` is read, so use them inside hooks only |
+| `dep_tree <name>` | a function: `$AMIX_BUILD_ROOT/<name>-shared` when this is the shared variant and that exists, else `$AMIX_BUILD_ROOT/<name>`; add `/dest$PREFIX` for its include and lib directories |
+
+A static library a package links in needs its package in `BUILD_DEPENDS`
+only; a shared one also in `DEPENDS`, and the binary needs an RPATH under
+`/opt/amix` or `/usr` (`-Wl,-rpath,/opt/amix/lib`). The walk-through is
+`userland/packages/docs/first-package.md`.
 
 ## pkgmeta
 
@@ -331,3 +387,58 @@ Outputs: `<build root>/<name>/` (`<name>-shared/` for the shared variant:
 the source, the build tree, the staged payload, the logs, `BUILD.txt` and
 `catalog.line`, the package's catalog line) and
 `<build root>/pkg/<PKG>-<VERSION>-<PKGREV>.pkg`.
+
+## Gates: what fails a build, and what to change
+
+In the order a build meets them. `…` stands for a path, a name or a list.
+`pkgmeta` prints its problems as `pkgmeta: <recipe>: <message>`; the
+driver's lines start with `[FAIL]` or with the gate's name, and are in the
+recipe's build log.
+
+| Message | Meaning | What to change |
+|---|---|---|
+| `pkgmeta: …: NAME is not set`, `NAME=… is not the directory name`, `PKG=… is over 9 characters`, `PKGREV=… is not a number`, `CATEGORY=… is not one of: …`, `SET: unknown set '…'`, `SUMMARY holds '\|'`, `URL is not set (and there is no src/)`, `SHA256 is not 64 lowercase hex digits`, `STYLE=… -- known: …` | a `package.sh` key is missing or malformed | the key, per the table above |
+| `pkgmeta: …: DEPENDS: '…' is not a package name or name>=version`; `BUILD_DEPENDS: '…' is not a package name (a floor goes in DEPENDS)` | a dependency word is malformed | a catalog name; a floor only in `DEPENDS` |
+| `pkgmeta: …: prototype: … is outside PREFIX=…, /opt/amix/man, /etc and /var; a system path is named in SYSTEM_PATHS` | the payload leaves the allowed trees | install under `PREFIX`, or name the path in `SYSTEM_PATHS` |
+| `pkgmeta: …: prototype line N: d …: a shared directory is 0755 root sys` | a shared directory with other attributes | `0755 root sys` |
+| `pkgmeta: …: prototype: e … is not in CONFFILES`, `CONFFILES: … is not in the prototype`, class, `/etc/rc.d` and run-level band messages | conffiles, classes or boot links break the rules of `check` (above) | the prototype or `CONFFILES` |
+| `pkgmeta: …: prototype: i …: the only i lines are pkginfo and INSTALL_SCRIPTS' scripts`, `INSTALL_SCRIPTS: …` | an `i` line or install script the rules refuse | list the script in `INSTALL_SCRIPTS`, or remove it |
+| `pkgmeta: warning: …: no man page for …` | a command or config file without a page; a warning only | ship a page (`userland/packages/docs/man-pages.md`) |
+| `[FAIL] no epoch: package.sh sets no SOURCE_EPOCH and … has no commit to take it from` | a new package directory with no commit | commit it, then build |
+| `[FAIL] the harness pins gcc14-cross-amix …`; `[FAIL] no host pkgmk/pkgtrans …` | the build environment, not the recipe | `make tools`; build through `make recipes/<name>` |
+| `[FAIL] … is not the pinned source tarball` | the fetched file's sha256 is not `SHA256` (the message's mention of `pin.sh` is outdated: the pin is `package.sh`'s `SHA256`) | fix `SHA256`, or the `URL` |
+| `[FAIL] no source gave the pinned bytes, sha256 …` | neither `URL` nor the distfiles copy answered with those bytes | check the URL; offline, `AMIX_DISTFILES=<dir>` ([docs/BUILDING.md](../../docs/BUILDING.md)) |
+| `[FAIL] unknown archive type: …`; `[FAIL] … not produced by the tarball` | not `.tar.gz`, `.tgz`, `.tar.bz2` or `.tar.xz`; or the tarball unpacks to another directory | `SRCDIR` |
+| `[FAIL] patch … did not apply cleanly` | a patch needs fuzz or does not match (`--fuzz=0`) | regenerate it against the pinned source; `PATCH_STRIP` |
+| `ASM WARN assembly sources present under …`, then `[FAIL] assembly in the tree and no ASM_REVIEWED` | a `.s` or `.S` file anywhere in the source tree | disable its use and say so in `ASM_REVIEWED` |
+| `[FAIL] configure failed; see …/configure.log` | configure stopped | read `configure.log`, then `config.log` in the work tree; seeds in `pre_configure` |
+| `[FAIL] make failed; see …/make.log` | the build stopped | read `make.log` |
+| `[FAIL] implicit declarations or pointer/integer conversions in the build:` | `make.log` holds such a warning or error | `MAKE_CFLAGS="-include $AMIX_GCC14_DECLS"`, a declaration patch, or the missing library |
+| `[FAIL] a -Wno-error flag reached the gcc14 build (configure-only leniency leaked):` | `AMIX_CONFIGURE_LENIENT` or another `-Wno-error` reached a make compile line, through a variable configure wrote into a Makefile other than `CFLAGS` | find that variable in the Makefile; set it in `make_args`, or patch it |
+| `[FAIL] N of M gcc14 compile lines lack -mno-strict-align (gcc14-env.sh):` | compile lines without `$AMIX_CFLAGS` | build with `$AMIX_CFLAGS` |
+| `[FAIL] … shows no m68k-elf-gcc compile line (-c): the -mno-strict-align check read nothing` | `make.log` holds no compile line: a `build` hook that logs nothing, or a quiet build system | log the compile lines (`V=1`, `>> "$BUILD/make.log"`) |
+| `[FAIL] gcc14 build links libacompat -- libamixc99 owns snprintf/strcasecmp/usleep here` | `-lacompat` in a GCC 14 build | drop it |
+| `[FAIL] TOOLCHAIN=none, but the build compiled or linked:`; `… but the payload holds objects:` (the same for `STOCK_PATCHED`) | a package declared to compile nothing compiled something | `TOOLCHAIN`, or the hooks |
+| `[FAIL] build.sh defines no stage hook`; `[FAIL] STYLE=hooks and build.sh defines no build hook` | a required hook is missing | define it |
+| `[FAIL] …: the build host's tools come before the shared set (…) on PATH:`; `[FAIL] the build ran the build host's own tools, not the shared set's (…):` | a hook changed `PATH`, or ran `/usr/bin/gencat` and the like by path | call those tools by name ([docs/build-tools.md](../../docs/build-tools.md)) |
+| `[FAIL] STOCK_PATCHED …`, `[FAIL] STOCK_ETC …: the stage hook staged it too` | a stock file's rules (above) | the stage hook or the sha256 |
+| `[FAIL] prototype and staged tree differ (left: prototype only, right: staged only):` | the paths of the prototype and of `$DEST` differ; modes are not compared | add the right-hand paths to the prototype or stop staging them; stage the left-hand ones or drop their lines |
+| `[FAIL] empty file in the payload: … (regenerated by config/missing?)` | a 0-byte file, often a man page or info file `missing` replaced | fix the cause, or list it in `ZERO_OK` |
+| `ELF FAIL … is not an m68k SVR4 ELF: …` | a payload binary built for the build host | build it with `$CC`; a helper for the build host stays out of `$DEST` |
+| `[FAIL] … NEEDs libamixrt.so.1: package.sh DEPENDS must name amixrt` (and `libstdc++.so.6`, `cxxrt`) | a binary uses a GCC 14 runtime library | add `amixrt` or `cxxrt` to `DEPENDS` |
+| `[FAIL] …: NEEDED … is not in its RPATH (…) in this package, its BUILD_DEPENDS (…) or the sysroot, nor in the sysroot's /usr/lib` | a shared library the binary needs cannot be found on the box's paths | its package in `BUILD_DEPENDS` (and `DEPENDS`), and `-Wl,-rpath,/opt/amix/lib` |
+| `[FAIL] …: undefined symbols no NEEDED library defines: …` | a symbol that no library the binary loads defines (a libc gap, a missing `-l`) | link the library or provide the function ([porting.md](../../userland/packages/docs/porting.md) §0.3) |
+| `[FAIL] … is in PREBUILT, but …`; `[FAIL] …: an ELF in a build that compiled nothing, not in PREBUILT or STOCK_PATCHED` | `PREBUILT` rules (above) | `PREBUILT` |
+| `D4 FAIL … -- 64-bit mul/div/other: …`, `D4 FAIL … -- scan060…`, `[FAIL] 68060 gate: …`, `060 FAIL datastream …` | instructions a 68060 does not have (64-bit `MUL.L`/`DIV.L`, `MOVEP`, `CAS2`, `CHK2`/`CMP2`) | change the code or flags that produce them; never `-m68060`-only forms |
+| `FPU FAIL … -- 68040/68060-only FPU forms (a 68881/68882 lacks them):` | `fsmove`, `fdadd` and the like: from code compiled for `-m68040`/`-m68060`, or from a toolchain runtime member (libgcc, libamixc99) the binary links; the message names the function | keep `$AMIX_CFLAGS` (`-m68020-60`); avoid the runtime function named |
+| `NEEDED FAIL … -- interpreter '…'`, `… is a path, not a bare name …`, `… RUNPATH or TEXTREL present`, `… RPATH '…' is not a directory of the box (/opt/amix/... or /usr/...)`, `… a shared object with no SONAME` | the dynamic section is wrong for Amix | `-Wl,-rpath` (not `--enable-new-dtags`), `-fPIC` for shared objects, `-Wl,-soname,…` |
+| `LLPRINTF FAIL … -- imports … and carries 64-bit conversions:` … `set AMIX_LL_PRINTF_REVIEWED='<why it is safe>' in the recipe.` | the stock `printf` family prints `%lld` as `%ld` | route the conversion through `snprintf`, or review every site and say why in the variable |
+| `[FAIL] PKG name '…' is N characters; stock pkgadd silently drops > 9`, `… must say ARCH=Amiga (not m68k)`, `… has no PSTAMP …`, `[FAIL] objects of a class pkginfo's CLASSES (…) does not list …`, `… member magic '…' != 070701` | pkginfo or datastream structure; with generated pkginfo, a recipe rarely meets these | `PKG`; the prototype's classes |
+| `[FAIL] s5 14-byte name collision in …:`; `[FAIL] …: APKG_FSTYPE=… names s5, but object basenames exceed s5's 14 bytes:` | names s5 cannot hold | shorter names; a package with a longer name is marked UFS-only by itself |
+| `[FAIL] CONFFILES: the prototype does not hold each listed path once` | `CONFFILES` and the prototype disagree | one line per conffile |
+| `[FAIL] dsnorm: …` | the datastream is not reproducible: a time stamp, owner or build-host path | a host path baked into a file; report anything else |
+| `one-version: … is already listed with other bytes:`, then `[FAIL] one-version: … not written to … (left as it was)` | this version was rolled before with other bytes | a new `PKGREV` |
+| `pkgmeta: …/INDEX.md is out of date; run pkgmeta index …`; `names.conf, … out of date …; run pkgmeta fragments …`; `BUILD_DEPENDS cycle: …`; one-version and one-owner messages (`make -C build check-packages`) | the generated files or the recipe set disagree | run the printed `pkgmeta` command and commit the result |
+| `…: … is published (…), and its epoch has moved: … pin it: SOURCE_EPOCH=N in package.sh (the epoch of H; the published package's md5 decides)` | a commit after a published version changes its bytes | a new `PKGREV`, or `SOURCE_EPOCH=N` as printed, a literal number |
+| `[FAIL] carried: …` | a published version the recipes no longer build lacks its `release/carried-*` line | add the line the message prints (a maintainer's step) |
+| `[FAIL] <recipe>: <url> has no copy on amix-distfiles` (CI's distfiles job) | the new source has no copy on the distfiles mirror yet | nothing: a maintainer uploads the copy |

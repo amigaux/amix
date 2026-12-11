@@ -3,6 +3,14 @@
 The standing guide every package recipe in this directory inherits. It exists to answer one question
 before anybody writes a recipe: *why can't we just fetch this from the net and build it?*
 
+**Two compilers, and which sections apply.** Every new package is built with **GCC 14**
+(`TOOLCHAIN=gcc14`, the default in `package.sh`). §0 below is what a porter needs for it. The rest
+of this guide was first written for the **period toolchain**, gcc 2.7.2.3 (`TOOLCHAIN=period`),
+which a few recipes still use because they must link only the stock libraries. The platform facts
+(§1, most of §3, §7) hold for both compilers. The compiler rules (§2, and the parts of §3–§6 marked
+*period only*) apply to `TOOLCHAIN=period` alone. A walk-through of a first package is in
+[`first-package.md`](first-package.md).
+
 **Citation policy.** Every hard claim carries a source. Sibling-repo citations are
 workspace-relative (`../gcc-cross-amix/Makefile:589`). Claims proved by running the toolchain on
 this machine are marked **[measured]** with the command that proves them. Claims the family has
@@ -28,6 +36,194 @@ Two citation hazards worth knowing:
   (`~/opt/amix-cross/m68k-cbm-sysv4/sysroot`), a copy of a **licensed** AMIX installation, never
   committed anywhere (`../gcc-cross-amix/README.md:19-34`). Those citations are reproducible by
   anyone with their own sysroot.
+
+---
+
+## 0. GCC 14: what new packages use
+
+The compiler is `m68k-elf-gcc` 14.2 with binutils 2.43.1, from gcc14-cross-amix at the commit
+`toolchain/gcc14-cross-amix.pin` names. You get it in the build container (`make tools`); a recipe
+never chooses or calls it by path. The rules below come from the header of
+[`build/pkg/common/gcc14-env.sh`](../../../build/pkg/common/gcc14-env.sh), and the build's gates
+enforce most of them ([`build/pkg/README.md`](../../../build/pkg/README.md) lists every gate and
+what to do when it fails).
+
+### 0.1 What the compiler gives a recipe
+
+- **`$CC`** is `m68k-elf-gcc` with the platform's predefines (`unix __unix __unix__ __svr4__ AMIX
+  __AMIX __AMIX__ m68k __m68k`) and path remapping. **`SVR4` is not defined.** The period compiler
+  never defined it either, and it changes code paths (make 3.81's `getloadavg.c` takes the
+  `nlist()` route, §3.3). Add `-DSVR4` only after reading what it switches on.
+- **`$AMIX_CFLAGS`** is `-m68020-60 -mno-strict-align -O2 -Wall`. Every compile line must carry it:
+  a gate fails a build with a compile line that lacks `-mno-strict-align`. `-m68020-60` makes code
+  for the 68020 to 68060 that never uses the 64-bit `MUL.L`/`DIV.L` the 68060 lacks. Do not add a
+  CPU or FPU flag of your own: `-mcpu=68060` emits FPU forms a 68881/68882 lacks, and the FPU gate
+  refuses them. Never pass `-mno-align-int` or `-fpcc-struct-return`: they change the ABI.
+- **Floating point is hard-float.** A binary with FPU instructions needs a 68881/68882 or an
+  040/060 FPU, or a kernel that emulates one. The FPU gate counts them per binary and prints the
+  count. Any call to `snprintf` runs an FPU instruction (libamixc99's `vsnprintf` saves `%fp2`).
+- **The language is gnu17.** C99 and C11 code compiles: declarations after statements, `for (int
+  i = …)`, `long long`, `stdint.h`, `stdbool.h`. **C++** is `$CXX` (`m68k-elf-g++`). A program that
+  needs the shared C++ runtime, `libstdc++.so.6`, must name `cxxrt` in `DEPENDS`; the build fails
+  otherwise.
+- **Linking.** The compiler's specs add the start-up objects, the interpreter
+  `/usr/lib/libc.so.1` and `-lamixc99 -lc`. A program links the box's shared `libc.so.1`
+  dynamically, and the static `libamixc99` (§0.3) is linked into it. Some libc functions are only
+  static members of `usr/ccs/lib/libc.so`, which `-lc` also reaches: `select`, `syslog`,
+  `gettimeofday`, `seteuid`/`setegid`, `ftruncate`, `vfork`, `realpath`. Sockets need
+  `-lsocket -lnsl`, in that order. The stock `libm.a` is static only, so `-lm` copies stock object
+  code into the binary; avoid it where the package allows (coreutils' `post_build` refuses `-lm`).
+- **Shared libraries** are built with `-fPIC` and `-shared` (the `regex` recipe is a short
+  example). A binary that `NEEDED`s `libamixrt.so.1`, the GCC 14 runtime for programs linked
+  against GCC 14 shared libraries, must name `amixrt` in `DEPENDS`; the build fails otherwise. A
+  `NEEDED` library must be found through the binary's `RPATH` in the package, its
+  `BUILD_DEPENDS` or the sysroot, and an `RPATH` may name only directories of the box
+  (`/opt/amix/…` or `/usr/…`): link with `-Wl,-rpath,/opt/amix/lib`.
+
+### 0.2 An implicit declaration is an error
+
+GCC 14 refuses a call to an undeclared function, and configure-era code makes many. The Amix
+headers declare none of the BSD socket calls, `select`, the `syslog` family, `gethostname`,
+`fchmod`, `getrlimit`/`setrlimit`, `seteuid`/`setegid`, `socketpair`, the `netdb` `set…ent` and
+`end…ent` calls, `munmap`, `isnan`, `readv`/`writev`, `cbrt` or `copysign`. The functions exist;
+only the prototypes are missing.
+[`build/pkg/common/gcc14/amix-decls.h`](../../../build/pkg/common/gcc14/amix-decls.h) declares
+them. In `build.sh`:
+
+```sh
+MAKE_CFLAGS="-include $AMIX_GCC14_DECLS"
+```
+
+`MAKE_CFLAGS` reaches make's compile lines only. In configure the prototypes would collide with
+autoconf's `char f();` probes. A program that calls the socket functions also links
+`-lsocket -lnsl`. For any other missing declaration, write a patch that adds the right `#include`
+or prototype. **Never pass `-Wno-error`**: a gate fails the build when one reaches a compile line.
+After make, the driver also fails the build if `make.log` shows `implicit declaration`,
+`pointer from integer` or `integer from pointer`. Code that `rpcgen` writes needs
+`$AMIX_GCC14_RPCGEN` as well ([`docs/build-tools.md`](../../../docs/build-tools.md)).
+
+### 0.3 libamixc99, and the functions nobody provides
+
+**libamixc99**, the toolchain's runtime, is linked into every binary. It provides `snprintf`,
+`vsnprintf`, `usleep`, `strcasecmp`, `strncasecmp` and `strsignal`, and the fixed headers declare
+them. Link nothing for these.
+
+**libacompat is refused.** The `acompat` package's library, libamixcompat, overlaps libamixc99,
+so a GCC 14 build whose link line names `-lacompat` fails (`gcc14 build links libacompat`).
+Recipes keep one owner per symbol.
+
+**No shared owner yet.** These are missing from the stock libc, and neither libamixc99 nor any
+package provides them: `setenv`/`unsetenv`, `mkstemp`, `strtoll`/`strtoull`, `fnmatch`,
+`getaddrinfo`, `inet_pton`, `strtok_r`, `vasprintf`, `strnlen`, `nanosleep` and the wide-character
+functions. A recipe that needs one carries its own copy today, in one of two ways:
+
+- a small C file of the package's own, compiled and linked by a hook (`heirloom-tar/port/` and
+  `dropbear/port/` have `amix-compat.c`; `python3/port/` has several files);
+- the package's own gnulib replacement, plus a patch that declares it (`coreutils/README.md`,
+  `diffutils/README.md`).
+
+Say in the package's README which functions you carry and why. A shared source for these
+functions is being worked on separately.
+
+Two more functions every port meets have a fix in the harness:
+
+- **`getpwnam`** crashes on its first call in the stock shared libc (§3.1). Compile
+  `build/pkg/common/amix-pwgr.c` and add the object to `LIBS` (`coreutils/build.sh`,
+  `rsync/build.sh`).
+- **`ftruncate`** can panic the stock kernel when it shrinks a large file to an unaligned length.
+  Link `build/pkg/common/amix-ftruncate.c` the same way (`coreutils/build.sh`); the reason is at
+  the top of that file.
+
+### 0.4 64-bit integers in formats
+
+- The stock libc's `printf`, `fprintf`, `sprintf` and `vfprintf` read `ll` as `l`. The value
+  prints wrong, and every later argument is read four bytes out of step.
+- The stock `sprintf` does not know `z` (`python3/README.md`).
+- The stock `sscanf` stores only 32 bits for `%lld` and `%llo` (`heirloom-tar/README.md`).
+- libamixc99's `snprintf` and `vsnprintf` print `ll` correctly. They take `z` and `t` (32 bits
+  here). They also read `j` as 32 bits, but `intmax_t` is a 64-bit `long long`, so cast to
+  `long long` and use `%lld`.
+
+So format 64-bit values only with `snprintf`, and parse them without `sscanf`'s `%lld`.
+
+The **LLPRINTF gate** fails a binary that imports `printf`, `fprintf`, `vprintf`, `vfprintf`,
+`vsprintf` or `_doprnt` and has an `ll`, `j`, `q` or `L` integer conversion in its data. Fix the
+calls, usually by routing them through `snprintf`. If you have read every such call and it is
+safe (for example, the conversion only ever reaches `snprintf`), set the reason in `build.sh`:
+
+```sh
+AMIX_LL_PRINTF_REVIEWED="the %lld formats all go through snprintf (patches/04)"
+```
+
+The build then prints the reason instead of failing. Six recipes set it (`vim`, `python3`,
+`dropbear`, …).
+
+### 0.5 Headers
+
+- **The `__STDC__` gate is gone.** The Amix headers hide much of their API behind
+  `(__STDC__ - 0 == 0)`. GCC 14's fixincludes rewrote that test to `!defined(__STRICT_ANSI__)`, so
+  a gnu17 compile sees the full view: `sigset_t`, `struct sigaction`, the POSIX signal calls. No
+  `-U__STDC__` or `-D_POSIX_SOURCE` is needed. `-std=c17` or `-ansi` brings back the strict view
+  and hides them again. §2.4 applies to the period compiler only.
+- **Missing headers.** The sysroot has no `inttypes.h`, `wchar.h`, `wctype.h`, `alloca.h`,
+  `fnmatch.h`, `glob.h`, `regex.h`, `strings.h`, `getopt.h`, `err.h`, `paths.h`, `iconv.h` or
+  `termcap.h`. `stdint.h` comes from the toolchain's sysroot, and `stdbool.h` from GCC. Three ways
+  to deal with a missing header: seed configure's check as absent, patch the include, or ship a
+  small header of your own (`heirloom-tar/port/include/` has `alloca.h`, `inttypes.h` and
+  `wchar.h`). `regex.h` comes from the `regex` package (§0.7).
+
+### 0.6 configure under GCC 14
+
+The configure style ([`build/pkg/styles/configure.sh`](../../../build/pkg/styles/configure.sh))
+runs
+
+```sh
+CC="$CC" CPP="$CC -E" CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $AMIX_CONFIGURE_LENIENT" \
+  ./configure --host=m68k-cbm-sysv4 --prefix=$PREFIX --disable-nls $(configure_args)
+```
+
+and then `make CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $MAKE_CFLAGS" $(make_args)`.
+
+- **configure is lenient.** Probes of that era call functions they never declare, so under GCC 14
+  a probe would fail on the declaration and report a library as missing when it is there.
+  `AMIX_CONFIGURE_LENIENT` turns exactly those errors back into warnings for the configure run
+  (`implicit-function-declaration`, `implicit-int`, `int-conversion`,
+  `incompatible-pointer-types`, `return-mismatch`), so the linker decides each probe. The build
+  itself is strict: make gets the strict `CFLAGS` on its command line.
+- **`CPP` is the compiler itself.** `amix-cpp` (§4.1) is for the period toolchain.
+- **Run-tests cannot run** in a cross build. Seed the answers configure gets wrong, give the
+  reason in a comment, and check `config.h` in `post_configure`. The seeds the recipes use most:
+
+| Seed | Why | Recipes |
+|---|---|---|
+| `ac_cv_header_stdint_h=no` (and `jm_ac_cv_…`, `gl_cv_…`) | configure defines `uintmax_t` as a macro while later probes include the toolchain's `stdint.h`; the `off_t` probe then fails | grep, coreutils, diffutils, make, tar |
+| `ac_cv_func_vfork=no` | `vfork` is only a static member, not in `libc.so.1`, and a vfork child shares the parent's signal-handler table (`x11r6.3/README.md`, patch 27); `fork` is what is proven | coreutils, diffutils, make, rsync |
+| `ac_cv_func_lstat=…` | `<sys/stat.h>` defines `stat`, `lstat`, `fstat` and `mknod` as static functions around `_xstat` and friends, so a link probe's answer does not say whether `lstat` works. Seed the answer the package needs and assert it | tar `yes` (without it tar follows symlinks); gzip and make `no` (their earlier builds' answer) |
+| `ac_cv_have_decl__sys_siglist=no`, `ac_cv_have_decl_valloc=no` | declared by the headers, not exported by `libc.so.1` | make, tar |
+| `ac_cv_lib_elf_elf_begin=no` | `-lelf` would make `AC_FUNC_GETLOADAVG` take the `nlist()` route (§3.3) | make, coreutils |
+| a program path (`ed_PROGRAM=/usr/bin/ed`) | `AC_PATH_PROG` finds the build host's program and compiles its path in | patch |
+
+Check what configure found on the host by mistake. `grep`'s `post_configure` fails when
+`config.h` defines `HAVE_STRINGS_H`, a header Amix does not have.
+
+### 0.7 What Amix does not have
+
+- **No large files.** `off_t` is a 32-bit `long`. Pass `--disable-largefile`, as most recipes do.
+- **No wide characters.** There is no `wchar.h`. Turn multibyte and wide-character support off
+  (ncurses: `--disable-widec`).
+- **The C locale only.** The configure style passes `--disable-nls`; no message catalogs are
+  shipped.
+- **No pkg-config** ([`docs/build-tools.md`](../../../docs/build-tools.md)).
+- **No POSIX `regcomp` in libc.** The [`regex`](../regex/) package provides `regex.h` and
+  `libregex` (Henry Spencer's library); put it in `BUILD_DEPENDS`. See §3.8 for the older
+  interfaces stock has.
+- **No ncurses in stock.** The [`ncurses`](../ncurses/) package provides static libraries, with
+  headers under `/opt/amix/include/ncurses` so the stock `<curses.h>` stays the default; vim
+  uses it.
+- **Imported assembly is refused** unless the recipe says why it is safe. Any `.s` or `.S` file in
+  the source tree, used or not, stops the build until `build.sh` sets
+  `ASM_REVIEWED="<why none of it is built>"` (`zlib/build.sh`). Turn off any assembler fast path,
+  then assert in a hook that it is really off (§2.2.2).
 
 ---
 
@@ -90,11 +286,15 @@ what a stock box runs.
 
 ---
 
-## 2. Toolchain constraints
+## 2. Toolchain constraints — `TOOLCHAIN=period` only
 
-The cross toolchain is `m68k-cbm-sysv4`: **gcc 2.7.2.3** and **binutils 2.8.1**
-(`../gcc-cross-amix/README.md:114-122`, `llms-full.txt:7474`). Those versions are not nostalgia —
-they are the last that target this ABI. Everything below follows from that pairing.
+> **Period only.** Everything in §2 describes the period toolchain. A GCC 14 recipe (the default)
+> follows §0 instead: it has gnu17 and C++, no wrapper, the full header view, and `$CC -E` as its
+> preprocessor. The D4 (68060) and no-assembly gates described here run under both compilers.
+
+The period cross toolchain is `m68k-cbm-sysv4`: **gcc 2.7.2.3** and **binutils 2.8.1**
+(`../gcc-cross-amix/README.md:114-122`, `llms-full.txt:7474`). Those versions were the last that
+targeted this ABI before gcc14-cross-amix. Everything below follows from that pairing.
 
 ### 2.1 Language level: C89, and not all of it
 
@@ -109,11 +309,12 @@ they are the last that target this ABI. Everything below follows from that pairi
 | **Declarations after statements** | **NO** — `parse error` |
 | **`for (int i = 0; ...)`** | **NO** — `parse error` |
 
-**C99 is out**, and the two C99-isms in almost every modern codebase — a declaration after a
-statement, and a loop-scoped index — are hard parse errors. There is no `-std=c99` to reach for.
+**On the period compiler C99 is out**, and the two C99-isms in almost every modern codebase — a
+declaration after a statement, and a loop-scoped index — are hard parse errors. There is no
+`-std=c99` to reach for. (GCC 14 compiles both: §0.1.)
 
-**C++ is not available at all**: *"C++ / g++: not complete yet"*
-(`../gcc-cross-amix/README.md:16`; `llms-full.txt:7369`). A C++ tool is out of scope today.
+**The period compiler has no C++**: *"C++ / g++: not complete yet"*
+(`../gcc-cross-amix/README.md:16`; `llms-full.txt:7369`). A C++ tool is built with GCC 14 (§0.1).
 
 The house rule for portable target code, and why it goes further than C89:
 
@@ -201,7 +402,7 @@ Here it failed loudly. The `fcmp` register/register shape would not have.
 - **Footgun:** *"The wrapper's `-c foo.s` with no `-o` silently destroys the source"*
   (`../grimoire-amix/docs/drivers/toolchain.md`, section heading after line 228).
 
-**Recipe rule:** always build via `CC=m68k-cbm-sysv4-gcc`; never let a Makefile call `$(AS)`
+**Recipe rule (period):** always build via `CC=m68k-cbm-sysv4-gcc`; never let a Makefile call `$(AS)`
 directly or split compile-and-assemble. Old Makefiles hardcode native tool names in recipes —
 rewrite them to `$(CC)`/`$(LD)`/`$(AR)` so the toolchain can be injected
 (`../gcc-cross-amix/README.md:180-208`).
@@ -235,8 +436,7 @@ Numbers 2 and 3 are the ones a Makefile will walk into on its own, since `LIBS=-
 §2.2's family law has a blunt packaging corollary: **a package's own hand-written assembly does not
 ship.** In SGS syntax `&` is the immediate prefix and `#` *starts a comment*, so what survives the
 assembler's comment scrubber is often still a **valid instruction** — `nop #junk here` assembles to
-a bare `nop`, exit 0. There is no failing test to notice. The blocker id is `SGS-ASM`, and it is on
-five registry entries.
+a bare `nop`, exit 0. There is no failing test to notice.
 
 Both BATCH-1 packages that offered an asm fast path had it turned off, and in both the recipe
 **asserts the disable landed** rather than trusting the flag:
@@ -263,7 +463,10 @@ at `-O` reported *"NO TRAP: c = inf"* from a divide by zero — the disassembly 
 The established defence is two independent guards: build `-O0`, **and** disassemble the shipped
 binary and refuse it if it lacks a floor of FP instructions (`build-fieldkit.sh:140-152`).
 
-### 2.4 ★ `-U__STDC__` — the header gate
+### 2.4 ★ `-U__STDC__` — the header gate (period only)
+
+Under GCC 14 fixincludes has rewritten this gate and a gnu17 compile sees the full header view
+(§0.5); nothing in §2.4 or §2.4.1 applies there.
 
 **131 headers in the sysroot gate on `__STDC__`** **[measured]**
 (`grep -rl __STDC__ $SYSROOT/usr/include/{*.h,sys/*.h} | wc -l`). SVR4 headers show a *different
@@ -329,14 +532,10 @@ The honest rule that replaces "use `-U__STDC__`": *identify which hidden declara
 actually needs, then pick the key whose closed doors it does not walk through.* All four columns
 are one `grep` and one compile away.
 
-> **Not in grimoire.** The `__STDC__` gate is unpublished — the grimoire sweep found zero hits for
-> `__STDC__`, `sigaction` or `SA_SIGINFO` corpus-wide. The evidence above is this repo's
-> measurement plus the cputest round. A `/amix-brief` opportunity, and §2.4.1's three-key matrix
-> is the part most worth publishing.
+### 2.5 Building shared libraries (period only)
 
-### 2.5 Building shared libraries
-
-If a port ships a library (see §3.4 on ncurses), the SVR4 link rules bite:
+GCC 14 builds a shared library with `-fPIC` and `-shared` (§0.1; the `regex` recipe). With the
+period toolchain the SVR4 link rules bite:
 
 - **Both `-G` and the `-h` SONAME are required**: `ld -G -h libXt.so.6.0 -o libXt.so.6.0 <objects>`
   (`../grimoire-amix/docs/drivers/case-studies/x11r63-zz9000.md:139`).
@@ -357,12 +556,18 @@ If a port ships a library (see §3.4 on ncurses), the SVR4 link rules bite:
 |---|---|
 | `sprintf` `strdup` `memmove` `strerror` `atof` `strtod` `sysconf` `mmap` `poll` `sigaction` `sigemptyset` `putenv` `waitpid` `times` `popen` `opendir` | **`snprintf`** **`vsnprintf`** `getpagesize` `gettimeofday` `strcasecmp` `realpath` `vfork` `getrusage` `nlist` |
 
-**`snprintf` does not exist** — not in `libc.so.1`, and not even *declared* in
-`$SYSROOT/usr/include/stdio.h` **[measured]**. This is the single most common porting blocker,
-because modern C uses it everywhere and gcc 2.7.2.3 will happily compile a call to an **implicitly
-declared** function.
+**The stock libc has no `snprintf`** — not in `libc.so.1`, and not *declared* in the stock
+`stdio.h` **[measured]**. Under GCC 14 this is solved: libamixc99 provides `snprintf`,
+`vsnprintf`, `strcasecmp` and `usleep` in every binary, and the toolchain's headers declare them
+(§0.3). On the period toolchain it was the most common porting blocker, because gcc 2.7.2.3
+compiles a call to an **implicitly declared** function; the `acompat` package's library is the
+period answer. The other functions in the right-hand column are not in `libc.so.1` under either
+compiler: `gettimeofday`, `realpath` and `vfork` are static members of `usr/ccs/lib/libc.so`,
+`getpagesize` and `getrusage` are only in the BSD compatibility library `libucb.a`, and `nlist`
+is in `libelf.a`. §0.3 lists the functions that are nowhere.
 
-> **★ The implicit-declaration trap.** In K&R C an undeclared function is assumed to return `int`.
+> **★ The implicit-declaration trap (period).** GCC 14 makes an implicit declaration an error
+> (§0.2). On the period compiler, as in K&R C, an undeclared function is assumed to return `int`.
 > A real probe in this family passed a `double` through an undeclared `atof` and silently got the
 > wrong value: *"`fptrans` did not honour `argv[2]` — `atof` was not declared, so the input was 3.0
 > rather than the 0.5 passed … an undeclared-`atof` bug is exactly the kind of thing that silently
@@ -393,8 +598,9 @@ absent.** **[measured 2026-09-26]** `<sys/stat.h>` defines `stat`, `lstat`, `fst
 `static` functions around `_xstat`/`_lxstat`/`_fxstat`/`_xmknod`; `libc.so.1` exports only the
 underscored names. autoconf's `AC_CHECK_FUNCS(lstat)` links against a prototype-less `char
 lstat();` and fails, so tar's `config.h` said no `lstat` and tar did `#define lstat stat` —
-archiving what every symlink points at, silently. Seed `ac_cv_func_lstat=yes` and assert it
-(`tar/build.sh`). The opposite lie is common too: `valloc` and `_sys_siglist` are
+archiving what every symlink points at, silently. Seed the answer the package needs and assert it:
+`tar/build.sh` seeds `ac_cv_func_lstat=yes`, while `gzip` and `make` seed `no`, their earlier
+builds' answer (§0.6). The opposite lie is common too: `valloc` and `_sys_siglist` are
 *declared* by the headers but not exported by `libc.so.1`, so a declaration probe says yes and the
 link fails (`tar/`, `make/`).
 
@@ -489,7 +695,12 @@ the machine is busy. Measured: 1 spinner → **0.00**, 2 → **1.00**, 3 → **1
 not a bug to patch late. `crash(1M)` is not an alternative — it fails `process slot out of bounds`
 (`load-averages.md:56`).
 
-### 3.4 Curses: SVR4 curses/terminfo, and there is no ncurses
+### 3.4 Curses: SVR4 curses/terminfo, and the ncurses package
+
+**Since then:** the [`ncurses`](../ncurses/) package (ncurses 6.6) provides static ncurses
+libraries, with headers under `/opt/amix/include/ncurses`, and vim links it (`BUILD_DEPENDS=ncurses`).
+It is built `--disable-widec`. A screen-oriented program now has both routes below. What follows
+records the stock side.
 
 **[measured]** in the sysroot: `curses.h` and `term.h` are present; `initscr`/`setupterm`/`tputs`
 resolve from **`/usr/ccs/lib/libcurses.a`** (also `libform.a`, `libmenu.a`, `libpanel.a`);
@@ -501,10 +712,9 @@ Two routes for screen-oriented tools:
 
 1. Link against **SVR4 curses** — free, but many modern programs use ncurses-only APIs (wide-char
    `cchar_t`, `NCURSES_VERSION` feature tests, mouse support, `use_default_colors`).
-2. **Port ncurses first** and make it a dependency package (see §2.5 for the shared-library rules).
-
-A **dependency-ordering** decision for the campaign plan, not an individual recipe. Which route a
-given tool needs is **UNVERIFIED** until someone tries.
+2. Link the **ncurses package**: put `ncurses` in `BUILD_DEPENDS` and take its headers and
+   libraries from its build tree (`vim/build.sh`). The libraries are static, so `ncurses` does not
+   go in `DEPENDS`. Wide-character APIs are not there (`--disable-widec`).
 
 **★ Route 1 is now proven for a termcap-style client — `less` 704, 2026-08-30.** less builds
 `-DUSE_TERMCAP` and links **`-lcurses` alone**; on SVR4 the termcap `tgetent` reads the *terminfo*
@@ -517,9 +727,8 @@ database, so nothing else is needed. Two measured details a screen-oriented reci
 - `libcurses.a` lives in **`/usr/ccs/lib`**, not the wrapper's default `/usr/lib`, so the link needs
   `-L<sysroot>/usr/ccs/lib` — and, per §2.2.1 number 3, an explicit `-lc` after it.
 
-(`less/README.md:24-35`, `less/build.sh:21-32`.) Still **UNVERIFIED**: real screen
-handling — less paints with termcap escapes and never calls `initscr`/`newwin` — and ncurses itself,
-which nothing here has built.
+(`less/README.md:24-35`, `less/build.sh:21-32`.) Less paints with termcap escapes and never calls
+`initscr`/`newwin`; vim, linked with the ncurses package, is the full-screen case.
 
 One console constraint that bites TUIs and automation alike: **the console tty truncates canonical
 input at ~256 characters**, silently (`llms-full.txt:2785`).
@@ -580,12 +789,13 @@ tool insists on a POSIX shell, run it under `ksh` explicitly (`llms-full.txt:741
 `wc`**. Portable substitutes: `expr` for path/field work, `: > file` for `touch`,
 `set …/*; echo $#` to count matches (`llms-full.txt:2787`).
 
-**UNVERIFIED:** SVR4 package **install scripts** (preinstall/postinstall/request/class-action) have
-never actually been run on Amix — the packagemanager repo still tags that path **BENCH** (unrun),
-and no package the family ships contains one
-(`userland/pkgtools/docs/heirloom-pkgtools-dive.md:140`, `:157-158`). A recipe needing an
-install script is doing something nobody here has proved works. **Prefer packages that are pure
-file payloads.**
+**Install scripts** are supported through `package.sh`'s `INSTALL_SCRIPTS`: `preinstall`,
+`postinstall`, `preremove` and `postremove`, each a file in the package directory and an `i` line
+of the prototype (`request` and `checkinstall` are refused, because apkg runs `pkgadd -n`).
+`dropbear`, `libsockfix` and the base package `amix-base` use them; the rules are in
+[`build/pkg/README.md`](../../../build/pkg/README.md). A package with scripts installs without
+questions only through apkg's engine; the stock `pkgadd` asks about them. They run under the
+pre-POSIX shell above. **Prefer pure file payloads** where they will do.
 
 ### 3.7 Environment traps that break unrelated programs
 
@@ -596,10 +806,17 @@ file payloads.**
   chain`; `sar -v` fails `sadc: Not enough space`; `ipcs -a` fails `read error`. Don't chase any of
   them (`llms-full.txt:2402`).
 
-### ★ 3.8 Pattern matching: no POSIX `regcomp` — `regcmp`/libgen is the substitute
+### ★ 3.8 Pattern matching: no POSIX `regcomp` in libc
 
-**[MEASURED]** there is **no POSIX `regcomp`/`regexec` on this box at all** (four candidate packages
-were blocked by it). What exists is two older interfaces:
+**Since then:** the [`regex`](../regex/) package provides the POSIX `regcomp`, `regexec`,
+`regerror` and `regfree` (Henry Spencer's library) as `libregex.a` and `libregex.so.1`, with
+`/opt/amix/include/regex.h`. A recipe puts `regex` in `BUILD_DEPENDS` and takes the header and
+library from its build tree (`cde/build.sh`, `motif/build.sh`); a binary that links the shared
+library also names `regex` in `DEPENDS`. A bundled regex, as below, is still the simplest route
+when the program carries one.
+
+**[MEASURED]** the stock system has **no POSIX `regcomp`/`regexec`** (four candidate packages were
+blocked by it before the `regex` package existed). What stock has is two older interfaces:
 
 | Interface | Where | Shape |
 |---|---|---|
@@ -623,17 +840,24 @@ Two routes, and BATCH-1 proved both:
    `regcmp(pattern, 0)` failed with *"too many arguments"* and the reason
    `less/patches/02-pattern-libgen.patch` exists (`less/README.md:44-46`).
 
-**Recipe rule:** prefer a bundled regex, and assert it was actually compiled in. Reach for `regcmp`
-only when the program already supports it, and take the prototypes from `<libgen.h>` rather than
+**Recipe rule:** prefer a bundled regex, and assert it was actually compiled in; otherwise link the
+`regex` package. Reach for `regcmp` only when the program already supports it, and take the prototypes from `<libgen.h>` rather than
 from whatever the package guessed a decade ago.
 
 ---
 
-## 4. Version selection — the latest release is usually the wrong one
+## 4. Version selection
 
-The load-bearing strategic insight, and a direct consequence of §2 and §3.
+**Under GCC 14** a recent release is often the right choice: C99, C11 and C++ compile, and recent
+ports (ncurses 6.6, Python 3.11, Vim 9.1, Dropbear 2026.94) build. What still decides the version
+is §0.3 and §0.7: the libc functions it needs that nobody provides, wide characters, large files,
+locales, and whether its build system can cross-compile. Check those before choosing; an older
+release is worth it when it avoids a whole class of them. The zlib case below is about
+features, not the compiler, and holds for both.
 
-**Prefer the oldest version carrying the features you actually want.** Mid-1990s releases were
+The rest of this section's first paragraphs is the **period** advice, a consequence of §2 and §3:
+
+**On the period toolchain, prefer the oldest version carrying the features you actually want.** Mid-1990s releases were
 contemporaneous with SVR4: they are written in C89 or K&R, they carry `#ifdef SVR4` / `#ifdef sun`
 / `#ifdef __svr4__` branches *that were tested against systems like this one*, they assume
 `libcurses` rather than ncurses, and they do not call `snprintf`. A 2020s release of the same tool
@@ -673,9 +897,13 @@ The corollary is *not* that autotools are unusable — check before assuming:
 - **Autoconf assumptions about libc will lie** in the other direction too: a feature test that
   *compiles* a call to `snprintf` succeeds under gcc 2.7's implicit declarations while the symbol
   does not exist (§3.1). **Prefer link-tests over compile-tests**, and check the resulting
-  `config.h` against the measured symbol list rather than trusting it.
+  `config.h` against the measured symbol list rather than trusting it. (Under GCC 14 the lenient
+configure run lets the linker decide each probe: §0.6.)
 
-### ★ 4.1 What a real cross-`configure` actually did — GNU patch 2.5.9, 2026-08-28
+### ★ 4.1 What a real cross-`configure` actually did — GNU patch 2.5.9, 2026-08-28 (period)
+
+Under GCC 14 the configure style passes `CPP="$CC -E"` and nothing here needs doing; traps A and B
+are period history, trap C (host program paths) holds for both.
 
 This section used to end "**UNVERIFIED:** no port in this repo has yet been driven through a real
 cross-`configure`." One has now (`patch/`). The good news first: **the route is far less
@@ -754,8 +982,9 @@ result" pipeline cannot work here because:
    statistics (§3.2, §3.3).
 6. **Even a correct binary can die on a formatting call** — FP in `_doprnt` on an FPU-less part
    (§1).
-7. **Packaging is not generic.** A `.pkg` needs an authored `pkginfo` (`ARCH=Amiga`, **PKG name
-   ≤ 9 characters** or stock `pkgadd` *silently drops the package*) and an authored `prototype`
+7. **Packaging is not generic.** A `.pkg` needs a `pkginfo` (`ARCH=Amiga`, **PKG name
+   ≤ 9 characters** or stock `pkgadd` *silently drops the package*; `build/pkg/pkgmeta` now
+   generates it from `package.sh`) and an authored `prototype`
    that cannot represent a path containing a space, `=` or `$`
    (`userland/pkgtools/NOTES.md`;
    `userland/pkgtools/docs/s5-14char-collisions.md:274-278`). And **`pkgproto` silently omits
@@ -764,10 +993,14 @@ result" pipeline cannot work here because:
    a 14-byte prefix cannot coexist — only a human can resolve that
    (`userland/pkgtools/NOTES.md:92-95`; `docs/s5-14char-collisions.md:219-220`).
 
+Points 1, 2 and 4 describe the period toolchain; under GCC 14 their place is taken by §0 (an
+implicit declaration is an error, libc gaps are named, the header view is full). Points 3 and 5–8
+hold for both.
+
 **Therefore: every port is a hand-crafted recipe.** Per this repo's conventions (`CONTRIBUTING.md`): a
-per-tool subdirectory holding source provenance, patches, a build script, and
-`pkginfo`/`prototype` — with **fetch-at-build against a pinned checksum**, never a vendored source
-tree in git.
+per-tool subdirectory holding `package.sh` (the source URL and its sha256, and the metadata that
+`pkginfo` and the catalog are generated from), patches, `build.sh` hooks and the `prototype` —
+with **fetch-at-build against a pinned checksum**, never a vendored source tree in git.
 
 ### What *can* be automated
 
@@ -775,16 +1008,16 @@ The recipe is hand-written; everything consuming it should be mechanical.
 
 - **Checksum-verified fetch** — pinned sha256, verified *before* extraction (the 040-060 lane's
   `tools/netbsd-pin.sh` is the pattern to imitate).
-- **The per-recipe build harness** — one entry point setting `CC=m68k-cbm-sysv4-gcc`, the standard
-  flags and the sysroot, so no recipe re-derives them and none can accidentally bypass the wrapper.
+- **The per-recipe build harness** — one entry point, `build/pkg/pkgbuild.sh`, that sets the
+  compiler, the standard flags and the sysroot (`build/pkg/common/gcc14-env.sh`, or
+  `amix-env.sh` for the period toolchain), so no recipe re-derives them.
 - **Build-time correctness gates** — the family's strongest idea: *disassemble the shipped binary
   and refuse it* if it violates a known-defect invariant. Precedents: `build-fieldkit.sh`'s `fcmp`
   count and FP-instruction floor (`build-fieldkit.sh:281-322`), and `gcc-cross-amix`'s five
   `make test-*` gates, each checking **object code**, not that the file compiled.
 - **`.pkg` rolling** — host-side Heirloom `pkgmk` + `pkgtrans`, both proven to run on Linux
-  (`userland/pkgtools/docs/design.md:178`), plus the structural checks that already exist: the
-  PKG-name length gate and the `070701`-at-offset-512 magic check
-  (`userland/pkgtools/tools/repo/build-packages.sh`).
+  (`userland/pkgtools/docs/design.md:178`), plus the structural checks: the PKG-name length gate,
+  the `070701` magic check and the rest (`build/pkg/common/pkgroll.sh`, `gates.sh`).
 - **Bench smoke** — push over FTP, `pkgadd`, run, `pkgrm`.
 
 > Automate the **recipe**. Never automate the **porting**.
@@ -798,19 +1031,19 @@ several together mean *pick a different version* or *write a native tool instead
 
 | # | Question | Why it matters |
 |---|---|---|
-| 1 | **Language level?** C99? **C++?** | C99 declarations/loop-vars are parse errors; **C++ is unavailable** (§2.1). |
-| 2 | **Floating point?** Any FP comparison; any FP whose execution is load-bearing? | `fcmp` reversal (§2.2), constant-folding (§2.3). Gate the build by disassembly. |
+| 1 | **Language level?** C99? **C++?** | GCC 14: gnu17 and C++ are fine (§0.1). Period: C99 declarations/loop-vars are parse errors and there is no C++ (§2.1). |
+| 2 | **Floating point?** Any FP comparison; any FP whose execution is load-bearing? | Needs an FPU or the kernel's emulation (§0.1, §1). Period: `fcmp` reversal (§2.2), constant-folding (§2.3); gate the build by disassembly. |
 | 3 | **Does it print a float?** | On an FPU-less part that alone is fatal — SIGSYS inside `_doprnt` (§1). |
-| 4 | **`snprintf` and friends?** `grep` the source against §3.1's absent list. | Each absent symbol is a shim you write and carry as a patch. Check for implicit declarations. |
-| 5 | **Does it resolve usernames?** `getpwnam`/`getpwuid` | First call crashes in the stock shared libc; static-link sidestep required (§3.1). |
-| 6 | **Curses / screen?** | SVR4 curses only, static-only, no ncurses (§3.4). May require porting ncurses **first**. |
+| 4 | **Missing libc calls?** `grep` the source against §0.3's list; 64-bit `printf`/`sscanf` formats (§0.4). | Each function nobody provides is code you carry; each 64-bit format goes through `snprintf`. |
+| 5 | **Does it resolve usernames?** `getpwnam`/`getpwuid` | First call crashes in the stock shared libc; link `amix-pwgr.c` (§0.3, §3.1). |
+| 6 | **Curses / screen?** | Stock SVR4 curses (static) or the `ncurses` package, without wide characters (§3.4). |
 | 7 | **`/proc` or kernel statistics?** | Rewrite against `PIOC*` ioctls; `nlist()` is untrustworthy and the count is off by one (§3.2, §3.3). |
 | 8 | **Float parsing?** `atof`/`strtod` on user input? | Exact below 1e50, drifting above, DBL_MAX catastrophically wrong (§3.5). Document the limit. |
-| 9 | **Shell scripts in the package?** | Pre-POSIX sh (§3.6). Install scripts are an **unproven** path — prefer pure file payloads. |
+| 9 | **Shell scripts in the package?** | Pre-POSIX sh (§3.6). Install scripts go through `INSTALL_SCRIPTS`; prefer pure file payloads. |
 | 10 | **Size on target?** | **~44 MB free root** (§1) is the binding disk constraint; RAM is generous on the guests this family actually runs — **64 MB on the stock 030 bench golden, 128 MB on 040/060 metal** (§1; the old 16 MB RAM ceiling is retracted) — so budget disk, not RAM, unless targeting a minimally-configured low-RAM stock box (courtesy figure **8 MB**). Budget **~1.10×** the payload byte sum for s5 on-disk footprint (`userland/pkgtools/NOTES.md:240-241`). |
 | 11 | **Filenames?** Two files in one directory sharing a 14-byte prefix? Any path with a space, `=` or `$`? Any symlinks? | s5 truncation, `prototype` grammar, and `pkgproto`'s silent symlink omission (§5.7, §5.8). |
 | 12 | **License text included?** | GPL/BSD upstream is fine to build and distribute; **each package carries its own license text** (`CONTRIBUTING.md`). Nothing SVR4-derived is ever committed here. |
-| 13 | **Dependency packages?** | Dependencies are **catalog-level**, not `depend(4)` files — authored host-side in `deps.conf`, resolved recursively by `apkg` (`userland/pkgtools/NOTES.md:372-374`). Order the campaign provider-before-consumer. |
+| 13 | **Dependency packages?** | Dependencies are **catalog-level**, not `depend(4)` files: `DEPENDS` in `package.sh`, from which `pkgmeta fragments` generates `deps.conf`; `apkg` resolves them recursively. `BUILD_DEPENDS` orders the build ([`first-package.md`](first-package.md)). |
 | 14 | **PKG name ≤ 9 chars? `ARCH=Amiga`?** | Longer names are **silently dropped** by stock `pkgadd`; `ARCH=m68k` is wrong (`userland/pkgtools/docs/kernel-packages.md:147-149`). |
 
 ---
@@ -819,6 +1052,11 @@ several together mean *pick a different version* or *write a native tool instead
 
 **Bench first, then metal.** The golden 68030 box under Amiberry is the cheap, reproducible
 environment; the A4000 + Z3660 metal box is the verdict. Never debug a new port on metal.
+
+For a contributor: the release's ready installed disk images are described in
+[`docs/BUILDING.md`](../../../docs/BUILDING.md#the-sd-card-kit-and-the-ready-installed-disk-images);
+`tools/pkg-smoke/` stages one package with its smoke test for a run on a box. Parts of this
+section record the first test runs in 2026-08, on the engine and tools of the time.
 
 ### Transfer laws
 
@@ -834,13 +1072,11 @@ environment; the A4000 + Z3660 metal box is the verdict. Never debug a new port 
   reported over FTP — and remember the box has no `md5`/`cksum` (§3.1).
 - **`/tmp` is wiped on reboot** — stage nothing there that must survive one.
 - Packages reach the box over **FTP** for the bootstrap, then over **plain HTTP/1.0 GET** via
-  `apkg` from `http://pkg.amigaux.org/` (catalog at `/catalog`, packages
-  under `/pkgs/<set>/…` — grouped by **provenance** (`stock`/`base`/`test`/`extra`), not by
-  `cats.conf` category; this repo's own packages land under `/pkgs/extra/…`, matching the `extra`
-  set in `sets.conf`) — the on-box client has no TLS, so this stays plain HTTP with an
-  explicit `Host` header, never HTTPS (`userland/pkgtools/docs/design.md:103-105`,
-  `requirements.md:23-26`; repo history: `CHANGELOG.md`; publish record:
-  `userland/pkgtools/NOTES.md` 2026-09-15).
+  `apkg` from a release's repository, `http://pkg.amigaux.org/1.1` for 1.1 (its `catalog`,
+  `catalog.md5` and one flat `pkgs/` directory, `docs/BUILDING.md`'s `release` step) — the on-box
+  client has no TLS, so this stays plain HTTP with an explicit `Host` header, never HTTPS
+  (`userland/pkgtools/docs/design.md:103-105`, `requirements.md:23-26`). A package's set and
+  category are catalog fields, not directories.
 
 ### ★ The throttle law — this shapes every test harness
 
@@ -885,9 +1121,9 @@ each object into `/var/sadm/install/contents` in sorted position and creates
 
 Two caveats:
 
-- **Test fresh install; treat upgrade as unproven.** Re-install/upgrade of a file whose basename is
-  ≥ 14 characters was broken in the deployed engine and is fixed only in source, not in any
-  deployed `/usr/apkg` (`userland/pkgtools/NOTES.md:99-102`, `:126-129`).
+- **(2026-08) Re-install and upgrade** of a file whose basename is ≥ 14 characters was broken in
+  the engine deployed then. `apkg upgrade` has since carried every 1.1 point release; test both a
+  fresh install and an upgrade over the published revision.
 - **`pkgadd -R` needs a real `/` line in `/etc/mnttab`.** `libinst`'s `get_mntinfo()` sorts the
   mount table by mount-point-name length and asserts the shortest entry is exactly `/`. A normally
   booted box always lists `/`, so this never fires there — but in a **minimal installer
@@ -935,53 +1171,24 @@ so the next one is cheaper:
 
 Recorded so the next author does not mistake silence for safety.
 
-**Six ports have now been completed** — `libamixcompat` and `patch` (2026-08-28), then `zlib`,
-`gzip`, `grep` and `less` (BATCH-1, 2026-08-30). Every one was built, packaged, installed with the
-**stock** `pkgadd` on the emulated golden 030, exercised, and verified with `pkgchk`. The removal
-path was exercised too: `libamixcompat`, `patch`, `gzip` and `grep` were `pkgrm`'d clean, and
-`zlib` and `less` stayed installed and survived those removals beside them.
-
-- ~~No port has been completed yet.~~ **Six are.** What actually bit is folded into §2.2.1 (now
-  *four* silent wrapper behaviours — the fourth is the sysroot include order that kills gnulib
-  header replacement), §2.2.2 (imported assembly, disabled and asserted), §2.4.1 (the `__STDC__`
-  gate has three keys), §3.1 (`environ` is a fourth "static-only" symbol), §3.4 (termcap over
-  terminfo, and `/usr/ccs/lib`), §3.8 (pattern matching with no POSIX regex), §4 (the zlib
-  `gzprintf` case), §4.1 (the cross-`configure` post-mortem) and §7 (stock `pkgadd`'s
-  relative-symlink defect, and the smoke loop as run). **None of the things this guide predicted
-  would be hardest actually were** — the killers were a preprocessor fallback, a header gate with
-  more keys than documented, a packaging-engine bug, and an include-ordering rule inside the
-  wrapper.
-- ~~Cross-`configure` is untried.~~ **Run four times, green four times** (§4.1) — `patch`, `gzip`,
-  `grep` and `less` all cross-configured, and zlib's hand-written `configure` ran too (§4). Six of
-  patch's seven `AC_TRY_RUN` sites needed no seeding at all.
-- ~~ncurses on Amix is untried, so the whole curses question is open.~~ **Half-answered**: the
-  SVR4-curses route works for a *termcap* client — `less` links `-lcurses` and paints correctly
-  (§3.4). Screen handling proper (`initscr`/`newwin`) and ncurses itself are still untried.
+**How the guide was built.** The first six ports — `libamixcompat` and `patch` (2026-08-28), then
+`zlib`, `gzip`, `grep` and `less` (2026-08-30) — were built with the period toolchain, installed
+with the **stock** `pkgadd` on an emulated 68030, exercised, checked with `pkgchk` and removed.
+What bit them is folded into §2.2.1, §2.2.2, §2.4.1, §3.1, §3.4, §3.8, §4, §4.1 and §7. None of the
+things this guide predicted would be hardest actually were: the killers were a preprocessor
+fallback, a header gate with more keys than documented, a packaging-engine bug, and an
+include-ordering rule inside the wrapper. Since then the userland moved to GCC 14 (§0), the
+packages are published in the 1.1 package repository, and ncurses, regex, install scripts and
+shared libraries all have recipes.
 
 Still open:
 
-- **Nothing has been run on metal.** All six packages are bench-proven only, on the emulated
-  golden 030.
-- **s5 name truncation was never exercised.** The bench golden's root is **UFS**, so the 14-byte
-  dirent limit that shaped `libacompat.a`'s name and `pkgroll.sh`'s gate did not come into play on
-  the box. The defence is by construction, not by test.
-- **No FPU-less part was tested.** The float-conversion path passed because the rig has a 68882.
-- **Upgrade/re-install is still unproven** — nothing has yet been installed over an earlier version
-  of itself; every install so far went onto a box that did not already carry the package.
-- **ncurses on Amix is untried** (§3.4), and so is any program that actually draws with curses
-  rather than with termcap escapes.
-- **SVR4 install scripts under the 1992 sh are untried** (§3.6) — all six packages are deliberately
-  pure file payloads, so the question is still open.
-- **Nothing is `published`.** Six `.pkg` datastreams exist and install from a local file; none has
-  been put in the catalog, so the remote-fetch half of the pipeline is unexercised from this side.
-- **The `atof` drift's attribution is unresolved** — stock libc or FPE, nobody knows (§3.5).
-- **`BASEDIR` / relocatable (`reloc/`) packages are unproven on Amix**; every package the family
-  ships uses absolute paths. `depend(4)` and `copyright` files are unused here — those formats exist
-  only in the vendored upstream man pages. No `.pkg` size limit, path-length limit (beyond the
-  ~110-char `-R` prefix) or per-package object limit is recorded.
+- **The first runs never exercised s5 name truncation** (their root was UFS); the roll's s5 gate
+  (`build/pkg/README.md`) defends by construction. They also ran on a 68882, not an FPU-less part.
+- **The `atof` drift's attribution is unresolved** — stock libc or FPU emulation (§3.5).
+- **`BASEDIR` / relocatable (`reloc/`) packages are unproven on Amix**; every package here uses
+  absolute paths. `depend(4)` files are unused: dependencies are catalog fields. No `.pkg` size
+  limit, path-length limit (beyond the ~110-char `-R` prefix) or per-package object limit is
+  recorded.
 - **`mmap(MAP_FIXED)` exists** in the headers (`$SYSROOT/usr/include/sys/mman.h:62`, `:104`) but
   whether a fixed mapping at a chosen address succeeds is untested.
-- **Four topics in this guide have no grimoire coverage at all** — the `__STDC__` header gate, the
-  SVR4 `/proc` ioctl model, the curses/terminfo situation, and any inventory of Amix libc exports.
-  Their evidence is this repo's own measurement. Publishing them via `/amix-brief` would be a net
-  gain to the family.

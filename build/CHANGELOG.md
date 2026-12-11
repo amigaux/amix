@@ -4,6 +4,10 @@
 
 `media/inputs/<any>.handin` pins one image (`out/handin/<kit>/<name> <sha256>`); `build/pkg/handin` put, get and check cover it, and the media step places it from HANDIN_STORE. Without such a file nothing changes.
 
+## 2026-12-11 — build/pkg/README.md: hooks, variables and every gate (733854a3)
+
+The styles, hooks and variables a recipe uses, and a table of every gate message with its meaning and remedy; build.sh is required; the prototype carries `i pkginfo`.
+
 ## 2026-12-10 — scan060-g14: tables whose cases lie before them; dist image job shows its build (c95e8036, ea0a1342)
 
 - scan060-g14 sizes a constant-index switch table whose cases all lie before the dispatch (ncdu 1.19). Every entry must land on an instruction start inside the function, and nothing the scanner finds may lead into the table's words; each accepted table gets a NOTE. Before, such a table counted as empty and the file was refused. Verdicts over the published 1.1 packages are unchanged.
@@ -186,7 +190,6 @@ Every make dist step but tools ran whatever amix-toolchain:dist (:media) was tag
 ## 2026-11-23 — make kspace keeps the amix-paula repository in out/cache (800261b4)
 
 make kspace keeps the amix-paula repository the kernel recipes read in out/cache/paula-repo, as it keeps the port's, so it is fetched once rather than at every run.
-
 
 ## 2026-11-23 — kspace keeps the amix-paula repository in out/cache (bb895bb2)
 

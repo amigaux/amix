@@ -20,37 +20,25 @@ the new one. A hash cited in `CHANGELOG.md` or a README resolves through that ma
 licence. It is generated from each package's `package.sh`, as are the catalog lines in
 [`conf/`](conf/).
 
-| Package | Prefix | What it adds over stock Amix |
-|---|---|---|
-| [`acompat`](acompat/) (the libamixcompat library) | `/usr/local` | Shim for the libc symbols and headers SVR4.0 lacks — `snprintf`, `setenv`, `strcasecmp`, `mkstemp`, `usleep`, `<stdint.h>` … |
-| [`patch`](patch/) | `/usr/local` | Supersedes the stock Larry Wall patch 12u4 (1990) in `public` |
-| [`zlib`](zlib/) | `/opt/amix` | The deflate/inflate library (static `libz.a`); stock has none |
-| [`gzip`](gzip/) | `/opt/amix` | The first `.gz` on the box; stock has only 1985 LZW `compress` |
-| [`bzip2`](bzip2/) | `/opt/amix` | `.bz2` and the static `libbz2.a` |
-| [`grep`](grep/) | `/opt/amix` | `-r`, `-o`, `--color` and a reliable `-E`; stock SVR4 `grep` has none of the first three |
-| [`less`](less/) | `/opt/amix` | Backward scroll and incremental search; stock has only `more`/`pg`/`page` |
-| [`tar`](tar/) (PKG `gtar`) | `/opt/amix` | GNU tar: base-256 sizes and ids, long names, owner names via in-executable parsers |
-| [`make`](make/) | `/opt/amix` | GNU make beside the stock SVR4 `make` |
-| [`diffutils`](diffutils/) (PKG `diffutil`) | `/opt/amix` | `diff -u`, `diff3`, `sdiff`, `cmp`; stock `diff` has no `-u` |
-| [`coreutils`](coreutils/) (PKG `coreutil`) | `/opt/amix` | GNU coreutils, including `md5sum` and `sha1sum` |
-| [`rsync`](rsync/) | `/opt/amix` | rsync, protocol 31, over rsh/ssh or its own daemon |
-| [`amix-benchmark`](amix-benchmark/) (PKG `amixbench`) | `/opt/amix` | The `amix-bench` CPU/IO benchmark suite, period toolchain |
-| [`amix-benchmark-gcc14`](amix-benchmark-gcc14/) (PKG `amixbch14`) | `/opt/amix` | The same suite built with GCC 14 |
+| Group | Packages |
+|---|---|
+| Base set (in every install) | [`dropbear`](dropbear/) (SSH), [`rdate`](rdate/), [`cdfs`](cdfs/), [`heirloom-tar`](heirloom-tar/), and fixes to stock files: [`libcfix`](libcfix/), [`libsockfix`](libsockfix/), [`ftpdfix`](ftpdfix/); the base system itself is in [`userland/base/pkg`](../base/pkg/) |
+| Utilities | [`grep`](grep/), [`less`](less/), [`coreutils`](coreutils/), [`diffutils`](diffutils/), [`patch`](patch/), [`make`](make/), [`rsync`](rsync/), [`prngd`](prngd/) |
+| Archivers | [`gzip`](gzip/), [`bzip2`](bzip2/), [`tar`](tar/) (GNU tar, PKG `gtar`) |
+| Editors and languages | [`vim`](vim/), [`python3`](python3/) |
+| Libraries | [`zlib`](zlib/), [`ncurses`](ncurses/), [`regex`](regex/), [`pth`](pth/), [`libjpeg`](libjpeg/), [`libzz9k`](libzz9k/), [`acompat`](acompat/) (the period toolchain's libc shim) |
+| X11 | [`x11r6.3`](x11r6.3/), [`motif`](motif/), [`cde`](cde/), [`x11contrib`](x11contrib/), [`xztop`](xztop/) |
+| Benchmarks | [`amix-benchmark`](amix-benchmark/) (period toolchain), [`amix-benchmark-gcc14`](amix-benchmark-gcc14/) |
 
-**Published.** Nine packages are in the family catalog at `http://pkg.amigaux.org/` under
-`pkgs/extra/`: `acompat`, `patch`, `zlib`, `gzip`, `grep`, `less`, `gtar`, `make` and `amixbench`,
-built with the period toolchain (GCC 2.7.2.3) in 2026-09. Each was bench-proven on the emulated
-68030: installed with the **stock** `/usr/sbin/pkgadd`, exercised by the package's own
-`tests/smoke.sh`, checked with `pkgchk` and removed with `pkgrm`.
-
-**Current, not published.** The recipes here build the GCC 14 revisions of the userland set
-(`TOOLCHAIN=gcc14`), and these replace the period builds when they are published. They are
-built, gated and smoke-tested in emulation. Publishing to pkg.amigaux.org is a manual maintainer
-step.
+**Published.** The packages these recipes build are in the Amix 1.1 package repository,
+`http://pkg.amigaux.org/1.1`, and install with `apkg` (`userland/pkgtools`). Each publication is
+recorded in [`release/`](../../release/) (`amix-1.1-*-published.lock`). Publishing is a
+maintainer's step; a pull request never publishes anything.
 
 Most packages install under **`/opt/amix`**, which no stock package owns, so they coexist with stock
-Amix instead of replacing it ([`docs/coexistence.md`](docs/coexistence.md)). The two oldest
-packages (`acompat`, `patch`) predate that policy and are still built at `/usr/local`.
+Amix instead of replacing it ([`docs/coexistence.md`](docs/coexistence.md)); X11 and Motif under
+`/opt/amix/X11R6`, CDE under `/opt/amix/dt`. The two oldest packages (`acompat`, `patch`) predate
+that policy and are still built at `/usr/local`.
 
 ## Building one package, the easy way
 
@@ -67,19 +55,23 @@ make recipes/grep SYSTEM=../amix-system      # grep, after any package its BUILD
 ls out/userland/pkgs/                        # grep-2.5.1a-10.pkg
 ```
 
-The build's logs and work tree are in `out/build/userland/grep/`. A package rebuilt from an
+The build's log is `out/build/userland/grep.log`; `configure.log`, `make.log` and the work tree
+are in `out/build/userland/grep/`. A package rebuilt from an
 unchanged recipe is the published package, byte for byte. To try it on a box, see
 [Installing on an Amix box](#installing-on-an-amix-box) below. To stage it with its smoke test for
 [`tools/pkg-smoke`](tools/pkg-smoke/), run
 `AMIX_BUILD_ROOT=out/build/userland sh userland/packages/tools/pkg-smoke/prepare.sh userland/packages/grep`.
 
-**A new package.** Copy the package closest to yours as a template: `gzip/` for a configure-style
+**A new package.** [`docs/first-package.md`](docs/first-package.md) walks through one, with a
+minimal skeleton. Or copy the package closest to yours as a template: `gzip/` for a configure-style
 GNU tool, or `zlib/` for a library. Then edit:
 - `package.sh`: `NAME` (the directory's name), `PKG` (at most 9 characters), `VERSION`,
-  `PKGREV=1`, `SUMMARY`, `DESC`, `LICENSE`, `URL` and `SHA256`. Delete the template's
-  `SOURCE_EPOCH`. Set `SRCDIR` only if the tarball does not unpack to `<NAME>-<VERSION>`.
-- the rest: `build.sh` for the configure arguments; `prototype` for your files (the build fails
-  while it differs from what was installed); `patches/` emptied; `tests/smoke.sh`; `README.md`.
+  `PKGREV=1`, `SUMMARY`, `DESC`, `CATEGORY`, `SET`, `LICENSE`, `URL`, `SHA256`, `DEPENDS` and
+  `BUILD_DEPENDS`. Delete the template's `SOURCE_EPOCH` and `PATCH_STRIP`. Set `SRCDIR` only if the
+  tarball does not unpack to `<NAME>-<VERSION>`.
+- the rest: `build.sh` for the configure arguments, keeping only the seeds and checks your program
+  needs; `prototype` for your files (the build fails while it differs from what was installed);
+  `patches/` emptied; `tests/smoke.sh`; `README.md`.
 
 The rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md), including the two lines that regenerate
 the index after a `package.sh` change. The platform's traps are in
@@ -107,18 +99,19 @@ Sources are **never vendored**. Each `package.sh` carries one upstream URL and o
 fetcher verifies the digest *before* extracting; our own code (`acompat`, the libamixcompat library; `amix-benchmark`)
 is in the package's `src/`.
 
-Every build ends in object-code gates rather than an exit status: an m68k SVR4 ELF check, the
-undefined-symbol listing, a no-imported-assembly check, and the strict 68060 gate (no 64-bit
-multiply or divide, `movep`, `cmp2`, `chk2` or `cas2`). On this toolchain a clean exit proves
-nothing; see [`docs/porting.md`](docs/porting.md) §2.2.
+Every build ends in object-code gates rather than an exit status: an m68k SVR4 ELF check, every
+undefined symbol resolved by a library the binary loads, a no-imported-assembly check, the 68060
+gate (no 64-bit multiply or divide, `movep`, `cmp2`, `chk2` or `cas2`), the FPU and 64-bit `printf`
+gates, and the check that the prototype is the staged payload. Each gate's message, and what to
+change, is in [`build/pkg/README.md`](../../build/pkg/README.md#gates-what-fails-a-build-and-what-to-change).
 
 ## Installing on an Amix box
 
-The easy way is `apkg install <name>` from the catalog at `http://pkg.amigaux.org/` (see
-`userland/pkgtools`). By hand: transfer the `.pkg` (FTP in **binary** mode), then, as root:
+The easy way is `apkg install <name>` from the 1.1 repository (see `userland/pkgtools`). By hand:
+transfer the `.pkg` (FTP in **binary** mode, or scp), then, as root:
 
 ```sh
-pkgadd -n -a ./admin -d ./grep-2.5.1a-7.pkg grep
+pkgadd -n -a ./admin -d ./grep-2.5.1a-10.pkg grep
 pkgchk grep                       # re-checks every object against the DB; returns 0
 /opt/amix/bin/grep --version
 pkgrm grep                        # cleanly reverses the install
@@ -141,11 +134,88 @@ export PATH
 No package here edits `/etc/profile` or symlinks into a stock directory. The reasoning, and the
 `pkgadd` conflict behaviour behind it, is in [`docs/coexistence.md`](docs/coexistence.md) §2–§4.
 
+## Questions porters ask
+
+**Is there a `regex.h`?** Not in libc, which has only the older `regcmp`. The [`regex`](regex/)
+package installs `regex.h`, `libregex.a` and `libregex.so.1` under `/opt/amix`. In a recipe, put
+`regex` in `BUILD_DEPENDS` and take its headers and libraries from
+`$(dep_tree regex)/dest/opt/amix/include` and `…/lib`, never from `/opt/amix`, which is the build
+host's. `-lregex` links the shared library: then `regex` also goes in `DEPENDS` and the binary
+needs `-Wl,-rpath,/opt/amix/lib`. `-Wl,-Bstatic -lregex -Wl,-Bdynamic` links the archive instead.
+
+**Why does `make recipes/vim` rebuild ncurses every time?** `make recipes/<name>` builds every
+package the recipe's `BUILD_DEPENDS` names, and then the recipe, from their tarballs on every run.
+There is no up-to-date check today; a skip for dependencies already built is being worked on.
+
+**The build stops with `assembly in the tree and no ASM_REVIEWED`.** The source tree holds a `.s` or
+`.S` file, used or not. Make sure the build does not use it (configure switches such as
+`--disable-asm`), and say why in `build.sh`: `ASM_REVIEWED="the asm fast path is off: …"`
+(`zlib/build.sh`). Imported assembly is banned because the assembler accepts some forms
+silently and wrongly ([`docs/porting.md`](docs/porting.md) §2.2.2).
+
+**"implicit declaration of `socket`" (or `select`, `syslog`, `gethostname`).** The stock headers do
+not declare them all. Add `MAKE_CFLAGS="-include $AMIX_GCC14_DECLS"` to `build.sh`, and link
+`-lsocket -lnsl` in that order. Do not silence the error with `-Wno-error`: the build refuses it
+([`docs/porting.md`](docs/porting.md) §0.2).
+
+**Which functions does libc have?** List them from the sysroot in the build container:
+
+```sh
+docker run --rm "$(tools/amix-cc --image)" sh -c \
+  's=$(m68k-elf-gcc -print-sysroot); m68k-elf-nm --defined-only "$s/usr/lib/libc.so.1"; m68k-elf-nm --defined-only "$s/usr/ccs/lib/libc.so"'
+```
+
+The first is the shared libc; the second holds the members linked statically (`select`,
+`syslog`, `gettimeofday`, `realpath`, …). `nm -D` prints nothing for this libc. Every GCC 14
+binary also gets `snprintf`, `vsnprintf`, `usleep`, `strcasecmp`, `strncasecmp` and `strsignal`
+from libamixc99 ([`docs/porting.md`](docs/porting.md) §0.3).
+
+**What about `mkstemp`, `setenv`, `fnmatch`, `strtoll`?** Nobody provides them under GCC 14, and
+`acompat` is refused there. Use the program's own replacement (gnulib's, with a declaration patch
+if needed, as in `coreutils/`), or carry the function in the recipe, as `heirloom-tar/port/` does
+for `strtoll` and `mkstemp`.
+
+**What about `%lld`, `%zu`, `%j` and `sscanf`?** The stock `printf` family prints `%lld` as `%ld`
+and knows no `%z`, and its `sscanf` stores 32 bits into a `long long` (`heirloom-tar/README.md`).
+Format these with `snprintf`: libamixc99's handles `ll` and `z`, but reads `%j` as 32 bits, so cast
+an `intmax_t` to `long long` and use `%lld`. Parse 64-bit numbers with your own code (`strtoll`
+is missing too). The LLPRINTF gate fails a binary that imports the stock `printf` and holds a 64-bit
+format; when every such site is safe, say why in `AMIX_LL_PRINTF_REVIEWED`
+([`docs/porting.md`](docs/porting.md) §0.4).
+
+**How do I depend on another package?** For its headers or a static library: `BUILD_DEPENDS` only.
+For a shared library or a program used at run time: `BUILD_DEPENDS` and `DEPENDS`, with an RPATH
+for the library. A binary that needs `libamixrt.so.1` or `libstdc++.so.6` must name `amixrt` or
+`cxxrt` in `DEPENDS`. Details: [`docs/first-package.md`](docs/first-package.md) §7.
+
+**Which package provides a header?** Search the prototypes, from the top of amix:
+`grep -l 'include/zlib.h' userland/packages/*/prototype*`. The ncurses headers are under
+`/opt/amix/include/ncurses`.
+
+**Where do man pages and licences go?** Pages to `/opt/amix/man/<sect>/<name>`, with a
+`whatis.d/<PKG>` fragment, by `tools/manpages.sh` ([`docs/man-pages.md`](docs/man-pages.md)).
+The licence text and other docs to `<prefix>/doc/<tool>/`, not `share/doc`.
+
+**How do I test without Amiga hardware?** The release's ready installed disk images and the SD card
+kit are described in
+[`docs/BUILDING.md`](../../docs/BUILDING.md#the-sd-card-kit-and-the-ready-installed-disk-images).
+Copy the package over with FTP (binary mode) or scp and install it as above.
+
+**Where do I ask, and why is CI red on my pull request?** Questions go to the project's Discussions
+or an issue (the top-level [`CONTRIBUTING.md`](../../CONTRIBUTING.md)), or on the pull request
+itself. CI is not yet required for a merge ([`docs/ci.md`](../../docs/ci.md)). Its `distfiles`
+job checks that every new source has a copy on `amigaux/amix-distfiles`, so for a new package or
+version it stays red until a maintainer uploads the copy.
+
 ## The documents
 
 | File | What it is |
 |---|---|
-| [`docs/porting.md`](docs/porting.md) | The constraints every recipe inherits, probe-verified against the real toolchain: the wrapper traps, the `__STDC__` header gate, the libc gap, the packaging rules |
+| [`docs/first-package.md`](docs/first-package.md) | A new package from start to finish: the skeleton, patches, hooks, dependencies, the prototype, tests and the epoch |
+| [`docs/porting.md`](docs/porting.md) | The constraints every recipe inherits: what GCC 14 and Amix's libc give a port (§0), and the period toolchain's traps |
+| [`build/pkg/README.md`](../../build/pkg/README.md) | Every `package.sh` key, the hooks and their variables, and every gate's message with what to change |
+| [`docs/man-pages.md`](docs/man-pages.md) | Where a package's man pages go, and the `whatis` fragment |
+| [`docs/build-tools.md`](../../docs/build-tools.md) | Which build-host tools a recipe may run, and where they come from |
 | [`docs/coexistence.md`](docs/coexistence.md) | How these packages sit beside stock Amix — the `/opt/amix` prefix, the never-overwrite rule, PATH order, and the stock-userland audit |
 | [`docs/recipes.md`](docs/recipes.md) | The traps the recipes encode, and why they are written by hand |
 | [`docs/history-map.txt`](docs/history-map.txt) | Old amix-packages commit hashes → amix hashes |

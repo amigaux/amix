@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — Contributor docs for GCC 14 (a6d6e00a, b75899ab, ad2a4890)
+
+porting.md opens with what new packages use (§0) and marks the gcc 2.7.2.3 rules period-only; new docs/first-package.md walk-through; README lists every package, the 1.1 repository and twelve porting questions; CONTRIBUTING gains a pull-request checklist and the literal SOURCE_EPOCH rule.
+
 ## 2026-12-11 — prngd 0.9.29-6: says that 1.1 has /dev/random (ad6ef80e, 035d2da7)
 
 The catalog line, the description, the README and prngd(1) say that the kernel's `random` module gives /dev/random and /dev/urandom, that nothing in 1.1 needs prngd, and what it is kept for. The programs are unchanged. `release/carried-1.1` keeps 0.9.29-5 as the carried revision.
