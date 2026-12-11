@@ -80,6 +80,11 @@ if [ "$1" = "${REFUSE_STEP:-}" ]; then
 	echo "assemble-release: refused: grep 2.5.1a-10 (userland): version 2.5.1a-10 is published with other bytes (grep-2.5.1a-10.pkg, md5 0123); a published version never changes" >&2
 	exit 1
 fi
+if [ "$1" = "${SAY_STEP:-}" ]; then
+	mkdir -p "$o/build/media/log"; echo "the end of the media log" > "$o/build/media/log/release-media.log"
+	echo "$SAY" >&2
+	exit "$SAY_RC"
+fi
 if [ "$1" = "${LOCK_FAIL:-}" ]; then
 	echo "[FAIL] mklock: old-1-1.pkg: an older version not in release/carried-1.1" >&2
 	exit 1
@@ -240,6 +245,32 @@ try:
               "with other bytes")
           and "stopped at release: grep" in read(os.path.join(root, "summary")),
           out + read(os.path.join(d1 + "-r5", "result")) + read(os.path.join(d1 + "-r5", "fail.txt")))
+
+    # a line that names no recipe is given as it stands, not its first word
+    def said(step, text, rc):
+        before = set(os.listdir(root))
+        run("master", NIGHTLY_FORCE="1", NIGHTLY_STEPS="kit lock media", SAY_STEP=step, SAY=text, SAY_RC=rc)
+        d = os.path.join(root, (set(os.listdir(root)) - before).pop())
+        r, f, s = result(d), read(os.path.join(d, "fail.txt")), read(os.path.join(root, "summary"))
+        shutil.rmtree(d)
+        return r, f, s
+    r, f, s = said("media", "[FAIL] a tool's line, not the step's\n[MISSING] media: the pinned RAM-disk images do not hold "
+                   "this kspace's modules: new images and new media/inputs pins", "3")
+    check("a media gap: the summary gives its whole [MISSING] line, no recipe named",
+          r.get("failed_step") == "media" and r.get("failed_recipe") == "" and r.get("rc") == "3"
+          and "stopped at media: the pinned RAM-disk images do not hold this kspace's modules: new images and "
+          "new media/inputs pins (gaps: media), " in s
+          and f.startswith("media: [MISSING] media: the pinned RAM-disk images"), s + f)
+    r, f, s = said("media", "[FAIL] media: build-release-media.sh (log out/build/media/log/release-media.log)", "1")
+    check("a media failure: its line without the log's name, and the log's tail in fail.txt",
+          r.get("failed_recipe") == "" and r.get("failed_log", "").endswith("/out/build/media/log/release-media.log")
+          and "stopped at media: build-release-media.sh, " in s and "the end of the media log" in f, s + f)
+    r, f, s = said("lock", "[FAIL] release: the host apkg did not build; log out/build/apkg-host.log", "1")
+    check("a sentence about a tool names no recipe", r.get("failed_recipe") == ""
+          and "stopped at lock: the host apkg did not build, " in s, s + f)
+    r, f, s = said("lock", "[MISSING] lock: kernel/k30 has no pkg/build.sh yet", "3")
+    check("a directory named without a colon is the recipe", r.get("failed_recipe") == "kernel/k30"
+          and "stopped at lock: kernel/k30 (gaps: lock), " in s, s + f)
 
     # the published tree per line
     prev = os.path.join(tmp, "published")

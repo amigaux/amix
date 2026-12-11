@@ -710,12 +710,27 @@ with open(os.path.join(o, "catalog.md5"), "w") as f:
     # apkg and release, with stand-ins for pkgtools' make dist, its host
     # apkg and engine, and assemble-release.py (which records its arguments)
     pt = os.path.join(top, "userland", "pkgtools")
-    write(os.path.join(pt, "Makefile"), "dist:\n\tmkdir -p $(OUT)\n\techo a > $(OUT)/APKG-0.3.6.pkg\n"
+    # both write what the real ones leave in their own tree: the engine, its
+    # objects, the host and the Amix apkg
+    write(os.path.join(pt, "Makefile"), "dist:\n\tcd heirloom && ./build-host.sh\n\techo obj > heirloom/pkgmk.o\n"
+          "\techo amix > src/apkg/apkg.amix\n\techo $$AMIX_PKGMK $$AMIX_PKGTRANS > engine-used\n\tmkdir -p $(OUT)\n\techo a > $(OUT)/APKG-0.3.6.pkg\n"
           "\techo e > $(OUT)/APKGENG-1.12.6.pkg\n\techo c > $(OUT)/names.conf\n")
     write(os.path.join(pt, "src", "apkg", "Makefile"), "apkg:\n\techo host > apkg\n")
     write(os.path.join(pt, "heirloom", "build-host.sh"),
           "#!/bin/sh\nmkdir -p build-host/bin\nfor t in pkgmk pkgtrans; do printf '#!/bin/sh\\n' > build-host/bin/$t;"
           " chmod +x build-host/bin/$t; done\n", 0o755)
+    hosts = {"heirloom/build-host/bin/pkgmk": b"host pkgmk\0/home/me/heirloom/build-host/bindir\0",
+             "heirloom/build-host/bin/pkgtrans": b"host pkgtrans\0", "heirloom/pkgmk.o": b"host object\0",
+             "src/apkg/apkg": b"host apkg\0", "src/apkg/apkg.amix": b"an apkg cross-built before\0"}
+    write(os.path.join(pt, ".gitignore"), "heirloom/build-host/\n*.o\nsrc/apkg/apkg\nsrc/apkg/apkg.amix\n")
+    for f, data in hosts.items():
+        os.makedirs(os.path.dirname(os.path.join(pt, f)), exist_ok=True)
+        with open(os.path.join(pt, f), "wb") as fp:
+            fp.write(data)
+
+    def pkgtools_tree():
+        return {os.path.relpath(os.path.join(d, f), pt): (open(os.path.join(d, f), "rb").read(),
+                os.stat(os.path.join(d, f)).st_mtime_ns) for d, _, fs in os.walk(pt) for f in fs}
     argrel = os.path.join(tmp, "assemble.args")
     write(os.path.join(pt, "tools", "repo", "assemble-release.py"),
           "import os, sys\nopen(os.environ['ASSEMBLE_ARGS'], 'w').write('\\n'.join(sys.argv[1:]))\n"
@@ -731,8 +746,18 @@ with open(os.path.join(o, "catalog.md5"), "w") as f:
     os.makedirs(os.path.join(g14root, "usr", "lib"))
     write(os.path.join(g14, "prefix", "bin", "m68k-elf-gcc"), "#!/bin/sh\necho %s\n" % g14root, 0o755)
     o = os.path.realpath(os.path.join(top, "out"))
+    was = pkgtools_tree()
     rc, out = run("apkg")
+    now = pkgtools_tree()
+    check("apkg: built in out/build/pkgtools-apkg; the engine and apkg built in the checkout before it are "
+          "byte-identical after it, and nothing is added there", rc == 0 and now == was
+          and os.path.isfile(os.path.join(o, "build", "pkgtools-apkg", "pkgtools", "heirloom", "build-host", "bin", "pkgmk"))
+          and not set(hosts) - set(was), out + " ".join(sorted(f for f in set(was) | set(now) if was.get(f) != now.get(f))))
     apkgs = sorted(os.listdir(os.path.join(o, "apkg"))) if os.path.isdir(os.path.join(o, "apkg")) else []
+    ap = os.path.join(o, "build", "pkgtools-apkg", "pkgtools")
+    used = open(os.path.join(ap, "engine-used")).read().split() if os.path.exists(os.path.join(ap, "engine-used")) else []
+    check("apkg: the roll is given the copy's pkgmk and pkgtrans, not the checkout's",
+          used == [os.path.join(ap, "heirloom", "build-host", "bin", t) for t in ("pkgmk", "pkgtrans")], " ".join(used))
     check("apkg: pkgtools' make dist into out/apkg, its catalog layer left out",
           rc == 0 and apkgs == ["APKG-0.3.6.pkg", "APKGENG-1.12.6.pkg"], out + " ".join(apkgs))
     for d in ("userland", "kspace"):
@@ -749,13 +774,14 @@ with open(os.path.join(o, "catalog.md5"), "w") as f:
     want = ["--userland", o + "/userland", "--kspace", o + "/kspace", "--apkg", o + "/apkg",
             "--stock", stock, "--release", "1.1", "--out", o + "/release/1.1",
             "--release-check", os.path.realpath(top) + "/tools/release-check",
-            "--apkg-bin", os.path.realpath(top) + "/userland/pkgtools/src/apkg/apkg"]
+            "--apkg-bin", o + "/build/apkg-host/pkgtools/src/apkg/apkg"]
     check("release: assemble-release.py over out/{userland,kspace,apkg} and STOCK, into out/release/1.1",
           rc == 0 and a == want, out + "\n" + " ".join(a))
     sr = open(argrel + ".sysroot").read() if os.path.exists(argrel + ".sysroot") else ""
     check("release: AMIX_SYSROOT is GCC 14's sysroot, for scan060-g14's known stock data", sr == g14root, sr)
-    check("release: the host apkg is built for it",
-          os.path.isfile(os.path.join(pt, "src", "apkg", "apkg")), out)
+    check("release: the host apkg is built for it in out/build/apkg-host, the checkout's left alone",
+          open(os.path.join(o, "build", "apkg-host", "pkgtools", "src", "apkg", "apkg")).read() == "host\n"
+          and pkgtools_tree() == was, out)
     rc, out = run("release", G14=g14, ASSEMBLE_ARGS=argrel, STOCK=stock, ASSEMBLE_RC="0", OLDER_ARGS=argold)
     ao = open(argold).read().strip() if os.path.exists(argold) else ""
     check("release: older-apkg-check.sh reads the written tree", rc == 0 and ao == o + "/release/1.1", out + "\n" + ao)
