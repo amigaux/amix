@@ -1,3 +1,7 @@
+## 2026-12-11 — apkg 0.3.30: admin files the stock pkgadd reads to the end (f7bea250)
+
+The stock pkgadd and pkgrm stop reading an admin file at an empty `mail=`, which was the first line of apkg's. Where APKGENG's pkgadd is missing, every upgrade and every package with scripts or a shared file was therefore refused. `mail=` is now the last line and `basedir=default` is gone, because the stock pkgadd takes it for an empty base. An edited /var/apkg/admin is kept, and the stock tools get a corrected copy, admin.engine. docs/stock-pkg-system.md is corrected: the admin file does decide. APKG-0.3.30.pkg md5 de74e78f; APKGENG 1.12.12 unchanged. Row E2514f (k30).
+
 ## 2026-12-09 — apkg 0.3.29: the loader plan and the pending note survive a power cut (1df7215a)
 
 The loader plan `apkg recover` reads after an interrupted loader boot, and the kernel-space pending note, are on the disk before they are renamed into place, like apkg's other files (fsync, rename, directory fsync). APKG-0.3.29.pkg md5 c7cee8c4; APKGENG 1.12.12 unchanged. Rows E2513d/e (k30, k46) and an engine-step cut, E2513f.
