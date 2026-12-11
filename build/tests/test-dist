@@ -618,6 +618,65 @@ clean:
     kcat = open(os.path.join(top, "out", "kspace", "catalog")).read() if rc == 0 else ""
     check("catalogs: kernel/conf is the kspace layer: zeth46 is catalogued as z3660eth-k46",
           rc == 0 and "\nz3660eth-k46|1.0.0-6|zeth46|" in kcat, out + kcat)
+    # recipes/<name> in an out/ that holds an earlier version: one file of the
+    # package is left, and a failed roll removes nothing. A stand-in pkgbuild.sh
+    # rolls the file STREAM; ROLL_FAIL fails it after the roll, as a late gate does
+    up = os.path.join(top, "out", "userland", "pkgs")
+    toyd = os.path.join(top, "userland", "packages", "toy")
+    shutil.copytree(os.path.join(TOP, "userland", "packages", "diffutils"), toyd)
+    toysh = [l for l in open(os.path.join(toyd, "package.sh")).read().splitlines()
+             if not l.startswith(("NAME=", "PKG=", "BUILD_DEPENDS=", "VERSION=", "PKGREV="))]
+    write(os.path.join(top, "build", "pkg", "pkgbuild.sh"), """\
+b=$AMIX_BUILD_ROOT; mkdir -p "$b/pkg" "$b/toy"
+. "$1/package.sh"
+cp "$STREAM" "$b/pkg/$PKG-$VERSION-$PKGREV.pkg"
+[ -z "${ROLL_FAIL:-}" ] || { echo "[FAIL] a gate"; exit 1; }
+echo "pkg $b/pkg/$PKG-$VERSION-$PKGREV.pkg md5 0 size 0" > "$b/toy/BUILD.txt"
+""")
+
+    def toy(rev, **env):
+        write(os.path.join(toyd, "package.sh"), "\n".join(
+            toysh + ["NAME=toy", "PKG=toy", "VERSION=1.0", "PKGREV=%s" % rev, 'BUILD_DEPENDS=""']) + "\n")
+        stream = os.path.join(tmp, "stream")
+        with open(stream, "wb") as fp:
+            fp.write(datastream("toy", "1.0-%s" % rev))
+        rc, out = run("recipes/toy", STREAM=stream, **env)
+        return rc, out, sorted(f for f in os.listdir(up) if f.endswith(".pkg"))
+    # other packages, one with toy's name in front of its own and one in a
+    # file called as toy's would be; and toy in the other space
+    for f, p in (("toybox-2.0-1.pkg", "toybox"), ("toy-9.9-9.pkg", "other")):
+        with open(os.path.join(up, f), "wb") as fp:
+            fp.write(datastream(p, "1.0"))
+    with open(os.path.join(top, "out", "kspace", "pkgs", "toy-1.0.pkg"), "wb") as fp:
+        fp.write(datastream("toy", "1.0"))
+    others = ["toy-9.9-9.pkg", "toybox-2.0-1.pkg"]
+    rc, out, have = toy(5)
+    check("recipes/<name>: the rolled file replaces the package's earlier one, one line naming it",
+          rc == 0 and have == ["toy-1.0-5.pkg"] + others
+          and out.count("removed from") == 1
+          and "userland: removed from out/userland/pkgs: toy-1.0.pkg (toy-1.0-5.pkg replaces it)\n" in out,
+          out + " ".join(have))
+    check("recipes/<name>: the other space's file of that name stays",
+          os.path.isfile(os.path.join(top, "out", "kspace", "pkgs", "toy-1.0.pkg")))
+    os.remove(os.path.join(top, "out", "kspace", "pkgs", "toy-1.0.pkg"))
+    rc, out, have = toy(6, ROLL_FAIL="1")
+    check("recipes/<name>: a roll that fails removes nothing and adds nothing",
+          rc == 1 and have == ["toy-1.0-5.pkg"] + others and "removed from" not in out, out + " ".join(have))
+    rc, out, have = toy(7)
+    check("recipes/<name>: after a bump only the new file, not one an earlier roll left in out/build",
+          rc == 0 and have == ["toy-1.0-7.pkg"] + others
+          and "userland: removed from out/userland/pkgs: toy-1.0-5.pkg (toy-1.0-7.pkg replaces it)\n" in out,
+          out + " ".join(have))
+    rc, out = run("catalogs")
+    ucat = open(os.path.join(top, "out", "userland", "catalog")).read() if rc == 0 else ""
+    check("recipes/<name>: and the catalogs step passes on that out/, the package in it once",
+          rc == 0 and ucat.count("\ntoy|") == 1 and "\ntoy|1.0-7|" in ucat, out + ucat)
+    rc, out, have = toy(7)
+    check("recipes/<name>: the same version again: nothing to remove, nothing said",
+          rc == 0 and have == ["toy-1.0-7.pkg"] + others and "removed from" not in out, out)
+    shutil.rmtree(toyd)
+    os.remove(os.path.join(top, "build", "pkg", "pkgbuild.sh"))
+
     gc = os.path.join(top, "userland", "pkgtools", "tools", "repo", "gen-catalog.py")
     real_gc = open(gc).read()
     write(gc, """import os, sys

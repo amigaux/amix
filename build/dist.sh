@@ -689,6 +689,25 @@ build_order() {
 	echo "$_bo"
 }
 
+pkg_instance() {	# pkg_instance <file.pkg>: the package its datastream header names
+	dd if="$1" bs=512 count=1 2>/dev/null | tr -d '\0' | LC_ALL=C sed -n '2s/ .*//p'
+}
+
+# replace_older <file name>: out/userland/pkgs keeps this file alone of its
+# package, for recipes/<name> in an out/ that holds an earlier version: the
+# catalogs step takes one file a package. By the package the files name, not by
+# how they are called
+replace_older() {
+	_ro_p=$(pkg_instance "$out/userland/pkgs/$1") _ro_gone=
+	[ -n "$_ro_p" ] || { echo "[FAIL] userland: $1 names no package in its header" >&2; exit 1; }
+	for p in "$out/userland/pkgs/"*.pkg; do
+		[ "${p##*/}" != "$1" ] && [ "$(pkg_instance "$p")" = "$_ro_p" ] || continue
+		rm -f "${p:?}"
+		_ro_gone="$_ro_gone ${p##*/}"
+	done
+	[ -z "$_ro_gone" ] || say "userland: removed from out/userland/pkgs:$_ro_gone ($1 replaces it)"
+}
+
 roll_recipe() {	# roll_recipe <package dir> <i> <n>: a line as it starts, and as it ends
 	_rr=$(basename "$1") _rs=$(date +%s)
 	# the shared variant builds in <name>-shared (pkgbuild.sh)
@@ -700,14 +719,18 @@ roll_recipe() {	# roll_recipe <package dir> <i> <n>: a line as it starts, and as
 		echo "[FAIL] userland: $_rr did not build; log out/build/userland/$_rr.log" >&2
 		exit 1
 	}
+	# the file this roll made, not the earlier ones beside it
 	mkdir -p "$out/userland/pkgs"
-	for p in "$out/build/userland/pkg/"*.pkg; do
-		cmp -s "$p" "$out/userland/pkgs/${p##*/}" 2>/dev/null || cp "$p" "$out/userland/pkgs/"
-	done
+	_rp=$(sed -n 's/^pkg .*\/\([^/]*\.pkg\) md5 .*/\1/p' "$out/build/userland/$_rr/BUILD.txt")
+	[ -n "$_rp" ] || { echo "[FAIL] userland: $_rr: its BUILD.txt names no package" >&2; exit 1; }
+	cmp -s "$out/build/userland/pkg/$_rp" "$out/userland/pkgs/$_rp" 2>/dev/null ||
+		cp "$out/build/userland/pkg/$_rp" "$out/userland/pkgs/"
+	[ -z "$replace" ] || replace_older "$_rp"
 	grep '^pkg ' "$out/build/userland/$_rr/BUILD.txt" | sed "s|$out/||"
 	say "userland: $_rr done in $(took "$_rs")"
 }
 
+replace=	# set by recipes/<name>: replace_older after each roll
 roll_all() {	# roll_all <package dir>...: each, in this order
 	_ra_n=$# _ra_i=0
 	say "userland: $_ra_n package(s); each one's build log is out/build/userland/<name>.log; follow the newest with:"
@@ -1029,6 +1052,7 @@ run() {
 		order=$(build_order "${1#recipes/}") || exit 1
 		host_pkgtools
 		mkdir -p "$out/build/userland"
+		replace=1
 		roll_all $order
 		;;
 	catalogs) step_catalogs ;;
