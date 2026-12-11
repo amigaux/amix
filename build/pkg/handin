@@ -14,7 +14,9 @@ A kernel-space recipe whose line is built with a kit make dist does not
 carry (KM_<LINE>_KIT in its pin.sh) takes that line's object from
 out/handin/<kit>/<name> (KM_<LINE>_OBJ), checked against KM_<LINE>_SHA; a
 kernel recipe takes its kernel's files from out/handin/<kit>/<name>
-(<LINE>M_SRC in kernel/<dir>/pkg/kernel-<line>-m/pin.sh). The store keeps
+(<LINE>M_SRC in kernel/<dir>/pkg/kernel-<line>-m/pin.sh). The media take an
+input image from there by a pin file media/inputs/<any>.handin: one line
+`out/handin/<kit>/<name> <sha256>`, and `#` comment lines. The store keeps
 those objects where every checkout and every build finds them: the store is
 DIR, else HANDIN_STORE; never in the repository.
 
@@ -213,6 +215,28 @@ def handin_rel(top, p):
     return m.group(1), m.group(2)
 
 
+def media_pins(top):
+    """The hand-ins media/inputs/*.handin name, one a file; any other form is refused."""
+    found = []
+    d = os.path.join(top, "media", "inputs")
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if not f.endswith(".handin"):
+            continue
+        rel = "media/inputs/" + f
+        with open(os.path.join(d, f), errors="replace") as fp:
+            lines = [l.rstrip("\n") for l in fp if l.strip() and not l.startswith("#")]
+        if len(lines) != 1:
+            raise Refused("%s: %d pin lines; it holds one, `out/handin/<kit>/<name> <sha256>`" % (rel, len(lines)))
+        w = lines[0].split(" ")
+        kn = handin_rel(top, w[0]) if len(w) == 2 and SHA_RE.match(w[1]) else None
+        if not kn:
+            raise Refused("%s: %r is not `out/handin/<kit>/<name> <sha256>` (lower-case letters, digits,"
+                          " '.' in the kit, '_' and '-' in the name)" % (rel, lines[0]))
+        found.append(dict(kit=kn[0], name=kn[1], kind="file", key=w[1], build=None,
+                          keyvar="sha256", pin=rel, dir="media"))
+    return found
+
+
 def pins(top):
     """Every hand-in a pin in TOP names: dicts with kit, name, key or build, kind, pin, dir."""
     found = []
@@ -247,7 +271,7 @@ def pins(top):
             found.append(dict(kit=kn[0], name=kn[1], kind="file", key=v["KM_%s_SHA" % line] or None,
                               build=None, keyvar="KM_%s_SHA" % line, pin=rel,
                               dir=v["KM_REPO"] or owner(rel)))
-    return found
+    return found + media_pins(top)
 
 
 def what(p):

@@ -887,6 +887,32 @@ with open(os.path.join(o, "catalog.md5"), "w") as f:
     check("kspace: a damaged store stops the step, exit 1",
           hrc == 1 and "the store is damaged" in hout and "[FAIL] make dist: kspace: the hand-in store" in hout, hout)
     write(hobjs, hx)
+    # and the media step, whose input images media/inputs/*.handin pin
+    mi = "a RAM-disk image\n"
+    misha = hashlib.sha256(mi.encode()).hexdigest()
+    mpin, mplaced = os.path.join(top, "media", "inputs", "ni.handin"), os.path.join(top, "out", "handin", "k30.3", "ni-k30")
+    write(mpin, "out/handin/k30.3/ni-k30 %s\n" % misha)
+    write(os.path.join(top, "media", "build.sh"),
+          'cat "$AMIX_TOP/out/handin/k30.3/ni-k30" && exit 0\necho "[MISSING] media: its own word"; exit 3\n')
+    mrc, mout = run("media", HANDIN_STORE=hstore)
+    check("media with HANDIN_STORE: an image the store lacks is named, and media/build.sh's gap is the step's",
+          mrc == 3 and "[MISSING] hand-in k30.3/ni-k30 sha256 %s is in no hand-in store: media hands it in" % misha in mout
+          and "[MISSING] media: its own word" in mout and "[FAIL]" not in mout, mout)
+    write(hobj, mi)
+    subprocess.run(["python3", "-I", os.path.join(top, "build", "pkg", "handin"), "--store", hstore,
+                    "put", "k30.3", "ni-k30", hobj], check=True, stdout=subprocess.DEVNULL)
+    mrc, mout = run("media", HANDIN_STORE=hstore)
+    check("media with HANDIN_STORE: the pinned image is placed before media/build.sh runs",
+          mrc == 0 and "handin: k30.3/ni-k30 %s placed" % misha[:12] in mout and mi in mout, mout)
+    os.remove(mplaced)
+    mrc, mout = run("media")
+    check("media without HANDIN_STORE: out/handin is left as it is, no word of a store",
+          mrc == 3 and not os.path.exists(mplaced) and "handin:" not in mout and "hand-in" not in mout, mout)
+    write(mpin, "out/handin/k30.3/ni-k30\n")
+    mrc, mout = run("media", HANDIN_STORE=hstore)
+    check("media: a malformed pin stops the step, exit 1",
+          mrc == 1 and "media/inputs/ni.handin: " in mout and "[FAIL] make dist: media: the hand-in store" in mout, mout)
+    shutil.rmtree(os.path.join(top, "media"))
 
     fake = os.path.join(tmp, "bin", "docker")
     # the image's passwd and group, which name no one but root

@@ -55,7 +55,9 @@
 #   media        CD, netinstall, floppies: media/build.sh in the media image
 #                (toolchain/Containerfile.media), into out/media/; MEDIA_TEST,
 #                when set, reaches media/build.sh (its label for test media).
-#                It exits 3 while there is no media/build.sh or no media image
+#                It exits 3 while there is no media/build.sh or no media image.
+#                With HANDIN_STORE=<dir>, the input images media/inputs/*.handin
+#                pin come from that store first, as for kspace
 #   lock         out/lock, every input and output (release/README.md); with
 #                LOCK=<file>, refuses a build that is not that lock
 #
@@ -298,15 +300,16 @@ if [ -z "${AMIX_IN_CONTAINER:-}" ]; then
 		echo "       is its directory's last commit, so make dist needs the history" >&2
 		exit 1
 	}
-	# HANDIN_STORE=<dir>: the kspace step takes the objects the pins name under
-	# out/handin/ from that store (build/pkg/handin get, on this host); one it
-	# lacks is a [MISSING] line naming the directory that hands it in, and the
-	# recipe's own gap. Without it, out/handin/ is as it was left
-	if [ "$1" = kspace ] && [ -n "${HANDIN_STORE:-}" ]; then
+	# HANDIN_STORE=<dir>: the kspace and media steps take the objects the pins
+	# name under out/handin/ from that store (build/pkg/handin get, on this
+	# host); one it lacks is a [MISSING] line naming the directory that hands it
+	# in, and the recipe's (media/build.sh's) own gap. Without it, out/handin/
+	# is as it was left
+	if { [ "$1" = kspace ] || [ "$1" = media ]; } && [ -n "${HANDIN_STORE:-}" ]; then
 		case $HANDIN_STORE in /*) ;; *) HANDIN_STORE=$top/$HANDIN_STORE ;; esac
 		hrc=0
 		python3 -I "$here/pkg/handin" --store "$HANDIN_STORE" --top "$top" --out "$out" get || hrc=$?
-		case $hrc in 0|3) ;; *) echo "[FAIL] make dist: kspace: the hand-in store (above)" >&2; exit 1 ;; esac
+		case $hrc in 0|3) ;; *) echo "[FAIL] make dist: $1: the hand-in store (above)" >&2; exit 1 ;; esac
 	fi
 	if [ -n "${DIST_HOST:-}" ]; then
 		AMIX_SYSTEM=$sys AMIX_IN_CONTAINER=host exec sh "$0" "$@"

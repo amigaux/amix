@@ -200,6 +200,44 @@ try:
           rc == 3 and "MISSING k30.3/kern30m" in o and "build 68030-261208-1125-sd1c2016" in o, o + e)
     write(kpin, kpin_text)
 
+    # a media input image: media/inputs/<any>.handin, beside files of other kinds
+    img = b"a RAM-disk image" * 64
+    fi = os.path.join(tmp, "ni.img")
+    write(fi, img)
+    mpin = os.path.join(top, "media/inputs/ramdisk-ni.handin")
+    mline = "out/handin/k30.3/ni-k30 %s\n" % sha(img)
+    write(os.path.join(top, "media/inputs/ramdisk-rdm.distfile"), "https://example.org/x %s\n" % ("2" * 64))
+    write(mpin, "# the netinstall RAM disk\n" + mline)
+    placed = os.path.join(out, "handin/k30.3/ni-k30")
+    rc, o, e = run("--store", store, "check", "--top", top)
+    check("media pin: check lists it, missing, with media as its directory",
+          rc == 3 and [l.split() for l in o.splitlines() if l.startswith("MISSING")]
+          == [["MISSING", "k30.3/ni-k30", sha(img), "(media,", "media/inputs/ramdisk-ni.handin)"]], o + e)
+    rc, o, e = run("--store", store, "get", "--top", top)
+    check("media pin: get names the image the store lacks, exit 3",
+          rc == 3 and not os.path.exists(placed)
+          and "[MISSING] hand-in k30.3/ni-k30 sha256 %s is in no hand-in store: media hands it in"
+              " (build/pkg/handin put k30.3 ni-k30 <object>); its pin media/inputs/ramdisk-ni.handin" % sha(img) in e,
+          o + e)
+    rc, o, e = run("--store", store, "put", "k30.3", "ni-k30", fa, "--top", top)
+    check("media pin: put says when the pin names other bytes",
+          rc == 0 and "media/inputs/ramdisk-ni.handin names sha256 " + sha(img) in e, o + e)
+    rc, o, e = run("--store", store, "put", "k30.3", "ni-k30", fi, "--top", top)
+    rc2, o2, e2 = run("--store", store, "get", "--top", top)
+    rc3, o3, e3 = run("--store", store, "check", "--top", top)
+    check("media pin: put, get and check: the image is placed, 4 of 4 there",
+          (rc, rc2, rc3) == (0, 0, 0) and "note:" not in e and open(placed, "rb").read() == img
+          and "k30.3/ni-k30 %s placed" % sha(img)[:12] in o2 and "4 of 4 hand-in(s)" in o3, o + e + o2 + e2 + o3 + e3)
+    for why, text in (("no pin line", "# only a comment\n"), ("two pin lines", mline + mline),
+                      ("no sha256", "out/handin/k30.3/ni-k30\n"), ("a short sha256", mline[:-2] + "\n"),
+                      ("a third word", mline[:-1] + " x\n"), ("another directory", mline.replace("handin", "cache")),
+                      ("a path upwards", mline.replace("ni-k30", "..")), ("a name with a dot", mline.replace("ni-k30", "ni.img"))):
+        write(mpin, text)
+        rc, o, e = run("--store", store, "get", "--top", top)
+        check("media pin: %s is refused, naming the file" % why,
+              rc == 1 and "[FAIL] handin: media/inputs/ramdisk-ni.handin: " in e, o + e)
+    shutil.rmtree(os.path.join(top, "media"))
+
     # a damaged store
     os.chmod(obj, 0o644)
     write(obj, b"rotten")
