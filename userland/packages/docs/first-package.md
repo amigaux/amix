@@ -319,9 +319,8 @@ After `make recipes/<name>`,
 `AMIX_BUILD_ROOT=out/build/userland sh userland/packages/tools/pkg-smoke/prepare.sh userland/packages/<name>`
 stages the package, its tests and an admin file in `out/pkg-smoke/stage/`; copy that directory to
 the box's `/tmp/pks`, where `sh guest.sh /tmp/pks` installs the package, runs `pkgchk` and the
-smoke test, and removes it again. Getting an
-emulated Amix is covered in
-[`docs/BUILDING.md`](../../../docs/BUILDING.md#the-sd-card-kit-and-the-ready-installed-disk-images).
+smoke test, and removes it again. Running that on an emulated Amix, from the download to the lines
+for your pull request, is in [`testing.md`](testing.md).
 
 **The README** says what the port needed and why, for the next person who changes it. The recipes
 use these sections (`bzip2/README.md`, `rsync/README.md`):

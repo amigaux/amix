@@ -196,10 +196,10 @@ for the library. A binary that needs `libamixrt.so.1` or `libstdc++.so.6` must n
 `whatis.d/<PKG>` fragment, by `tools/manpages.sh` ([`docs/man-pages.md`](docs/man-pages.md)).
 The licence text and other docs to `<prefix>/doc/<tool>/`, not `share/doc`.
 
-**How do I test without Amiga hardware?** The release's ready installed disk images and the SD card
-kit are described in
-[`docs/BUILDING.md`](../../docs/BUILDING.md#the-sd-card-kit-and-the-ready-installed-disk-images).
-Copy the package over with FTP (binary mode) or scp and install it as above.
+**How do I test without Amiga hardware?** In the Amiberry emulator, with the release's
+ready-installed 68030 disk image and your own Kickstart ROM image:
+[`docs/testing.md`](docs/testing.md) goes from the download to the test lines for your pull
+request.
 
 **Where do I ask, and why is CI red on my pull request?** Questions go to the project's Discussions
 or an issue (the top-level [`CONTRIBUTING.md`](../../CONTRIBUTING.md)), or on the pull request
@@ -212,6 +212,7 @@ version it stays red until a maintainer uploads the copy.
 | File | What it is |
 |---|---|
 | [`docs/first-package.md`](docs/first-package.md) | A new package from start to finish: the skeleton, patches, hooks, dependencies, the prototype, tests and the epoch |
+| [`docs/testing.md`](docs/testing.md) | Testing a package without an Amiga: the emulator, the ready disk image, the smoke test and what to paste into the pull request |
 | [`docs/porting.md`](docs/porting.md) | The constraints every recipe inherits: what GCC 14 and Amix's libc give a port (§0), and the period toolchain's traps |
 | [`build/pkg/README.md`](../../build/pkg/README.md) | Every `package.sh` key, the hooks and their variables, and every gate's message with what to change |
 | [`docs/man-pages.md`](docs/man-pages.md) | Where a package's man pages go, and the `whatis` fragment |
@@ -222,7 +223,7 @@ version it stays red until a maintainer uploads the copy.
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | The package directory, the rules every recipe follows, and how publishing works |
 | [`CHANGELOG.md`](CHANGELOG.md) | What landed, when, and what it cost |
 | [`INDEX.md`](INDEX.md), [`conf/`](conf/) | The package table and our catalog configuration lines, generated from each `package.sh` by `build/pkg/pkgmeta` (`index`, `fragments`); never edited by hand |
-| [`tools/`](tools/) | The on-box acceptance: `pkg-smoke/` stages one package's smoke test, `client-e2e-onbox.sh` runs `apkg` install → smoke → `pkgchk` → remove |
+| [`tools/`](tools/) | The on-box acceptance: [`pkg-smoke/`](tools/pkg-smoke/README.md) stages one package's smoke test, `client-e2e-onbox.sh` runs `apkg` install → smoke → `pkgchk` → remove |
 
 **On citations.** `../<repo>/…` citations name sibling Amix repositories. They record where a claim was measured, not a link you can follow. Commit hashes cited
 before 2026-10-13 refer to the pre-public development history.

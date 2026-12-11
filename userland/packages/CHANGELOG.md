@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — docs/testing.md: testing a package without an Amiga (6967192a)
+
+A new page: upstream Amiberry 8.5.0 or later releases, the ready-installed 68030 image from the amix-media release, amigaux.org's amigaux-a3000-030-scsi.uae, `trap '' PIPE` before starting, root's password, the copy by scp -O or tar over ssh into an emptied /tmp/pks, guest.sh over ssh, an optional apkg update/upgrade, what to paste into a pull request, troubleshooting and what is not tested. Every command was run end to end with bzip2 1.0.8-5. tools/pkg-smoke/README.md says what prepare.sh stages and what guest.sh does and prints. README.md and docs/first-package.md link the page instead of BUILDING.md.
+
 ## 2026-12-11 — Contributor docs: generated files and NOTICE are the maintainers' at merge (10bf84b4)
 
 A pull request from outside no longer regenerates INDEX.md and conf/. The maintainers regenerate them at merge, and also add the licence to NOTICE, upload the source copy and run the package on an Amix system. Until the merge, "host tests" is red on such a pull request, and that is expected. The docs also now say that first-time CI runs wait for approval, that a new package sets no SOURCE_EPOCH, that pkgmeta check does not report upstream's man layout, that a static library goes in BUILD_DEPENDS only, how to seed configure for a function the recipe carries, and which fnmatch copies are in the tree.
