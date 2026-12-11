@@ -1,0 +1,33 @@
+Ours.  The server no longer hangs after a reset when a local client connects
+just as the last one leaves.
+
+WaitForSomething queues EstablishNewConnections with a pointer to
+LastSelectMask.  When the last client's departure resets the server before that
+work runs, the reset replaces the UNIX-domain listener (on Amix at every reset:
+its node is a pipe node, not the S_IFSOCK that SocketUNIXResetListener looks
+for) and the new one gets the old descriptor number.  The stale bit in
+LastSelectMask then made the server accept on the new, empty, blocking listener
+and sleep there: no client was served any more, over TCP either.
+
+The reset now clears a listener's bit in LastSelectMask when it closes or
+replaces the listener.  The client that was waiting on the old listener is
+refused, as before, but the server goes on.
+
+--- a/programs/Xserver/os/connection.c
++++ b/programs/Xserver/os/connection.c
+@@ -354,6 +354,7 @@
+ 		 */
+ 
+ 		FD_CLR (ListenTransFds[i], &WellKnownConnections);
++		FD_CLR (ListenTransFds[i], &LastSelectMask);
+ 		ListenTransFds[i] = ListenTransFds[ListenTransCount - 1];
+ 		ListenTransConns[i] = ListenTransConns[ListenTransCount - 1];
+ 		ListenTransCount -= 1;
+@@ -368,6 +369,7 @@
+ 		int newfd = _XSERVTransGetConnectionNumber (ListenTransConns[i]);
+ 
+ 		FD_CLR (ListenTransFds[i], &WellKnownConnections);
++		FD_CLR (ListenTransFds[i], &LastSelectMask);
+ 		ListenTransFds[i] = newfd;
+ 		FD_SET(newfd, &WellKnownConnections);
+ 	    }

@@ -1,0 +1,70 @@
+dtfile: SIGCHLD is not ignored while it waits for a command.
+
+dtfile ignores SIGCHLD and reads folders in helper processes, one of which
+stays as long as dtfile runs. _DtPathFromInput runs "echo PATH" through
+popen and pclose. On SVR4, wait() in a process that ignores SIGCHLD returns
+only when its last child is gone, so pclose never came back: the second
+click on the front panel's home folder, or a path typed into a folder
+window or the Find dialog, froze the File Manager. SIGCHLD is at its
+default from before popen until after pclose, as RunFileCommand (MkDir.c)
+does it for its own wait. GetPWD, which runs "pwd", gets the same.
+
+--- a/programs/dtfile/SharedProcs.c
++++ b/programs/dtfile/SharedProcs.c
+@@ -84,6 +84,7 @@
+ 
+ #include <sys/types.h>
+ #include <sys/stat.h>
++#include <signal.h>
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <limits.h>
+@@ -1631,10 +1632,15 @@
+    {
+       FILE *pfp = NULL;
+       char command[MAXPATHLEN];
++      void (*oldSig)();
+ 
+       memset(command, 0, sizeof(command));
+       sprintf(command,"echo %s",path);
+ 
++      /* pclose() must see the command end: while SIGCHLD is ignored, an
++         SVR4 wait() returns only when no child is left */
++      oldSig = signal(SIGCHLD, SIG_DFL);
++
+       if((pfp=popen(command,"r")) != NULL)
+       {
+ 	  int read_ok = 1;
+@@ -1674,6 +1680,8 @@
+           pclose(pfp);
+           pfp = NULL;
+       }
++
++      (void) signal(SIGCHLD, oldSig);
+    }
+ 
+    /* Resolve '~' -- new memory is allocated, old memory is freed */
+--- a/programs/dtfile/Main.c
++++ b/programs/dtfile/Main.c
+@@ -3413,11 +3413,13 @@
+ {
+    FILE * pwd_file = NULL;
+    int i = 0;
++   void (*oldSig)();
+ 
+     /*  Open a pwd process and read the current working directory  */
+     /*  from it.  If the open fails or a read fails, then display  */
+     /*  the users home directory.                                  */
+ 
++      oldSig = signal (SIGCHLD, SIG_DFL);	/* for pclose(), see _DtPathFromInput */
+       pwd_file = popen ("pwd", "r");
+ 
+       if (pwd_file)
+@@ -3442,6 +3444,7 @@
+ 
+       if (pwd_file)
+           pclose (pwd_file);
++      (void) signal (SIGCHLD, oldSig);
+ 
+       current_directory[i] = '\0';
+ }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-11 — x11r6.3 6.3-17, 6.3-17.s: no hang after a reset that meets a new client (6eab759c)
+
+The X server no longer hangs when a local client connects just as the last one leaves. The reset replaced the UNIX-domain listener but left its bit in the server's select mask, and the server then slept in accept() and served nobody. That client is still refused; a second later the server takes clients again. README and Xrtg(1) describe the reset. Only the server and its man page change.
+
+## 2026-12-11 — cde 2.5.3-5, 2.5.3-5.s: the File Manager no longer freezes at the Home icon (5393cdd5)
+
+The File Manager no longer freezes at the second use of the Home icon (the first click after a login) or at a typed path. dtfile ignored SIGCHLD while it waited for a command, and SVR4 then waits for the last child, which never ends. Only dtfile changes; the manual pages and help volumes carry the new build date.
+
 ## 2026-12-11 — Contributor docs for GCC 14 (a6d6e00a, b75899ab, ad2a4890)
 
 porting.md opens with what new packages use (§0) and marks the gcc 2.7.2.3 rules period-only; new docs/first-package.md walk-through; README lists every package, the 1.1 repository and twelve porting questions; CONTRIBUTING gains a pull-request checklist and the literal SOURCE_EPOCH rule.

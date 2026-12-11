@@ -170,6 +170,7 @@ The manual pages, help volumes and catalogues of the parts not built are left ou
 | `55-dtksh-number-buffers` | dtksh's number buffers hold any `long`: `catopen` printed a catalogue's heap address, ten digits, into 10 bytes, and dtksh jumped to a broken return address (dtlp died at start) |
 | `56-dtlp-unset-options` | dtlp runs under `set -u` with its environment options (`LPDEST`, `DTPRINTSILENT` and the rest) unset, as the print actions leave them: it tested them with `${#VAR}`, which ksh93 refuses on an unset variable; `SINGLE_QUOTE`, which quotes the banner title in the `lp` line dtlp evaluates, is set; and its dialog puts the cursor after the printer name (`${#printer}`, not the unset `${#PRINTER}`) |
 | `57-ksh93-conf-getconf-answers` | dtksh's ksh93: libast's `conf.sh` asks the `getconf` a cross build names in `CONF_getconf_ask` (`host/probes/getconf`, README: dtksh), not the build machine's, whose answers include its own kernel and resource limits; the library still names the `getconf` path found (`/usr/bin/getconf`) |
+| `58-dtfile-pclose-sigchld` | dtfile has SIGCHLD at its default while it runs `echo` or `pwd` through `popen` and `pclose`, as it does for `mkdir` and the like: it ignores the signal otherwise, and an SVR4 `wait()` then returns only when the last child is gone, which the folder reader never is. The File Manager froze at the second click on the front panel's home folder, and at a path typed into a folder window or the Find dialog |
 
 Each patch has a header that says what and why.
 

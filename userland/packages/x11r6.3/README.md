@@ -102,6 +102,22 @@ The shared variant needs `amixrt` 1.0-5 or later (`amixrt>=1.0-5`): its librarie
 - The build host's tools (`xkbcomp`, `bdftopcf`, `mkfontdir`) are built from the static
   configuration.
 
+## Server reset
+
+When its last client leaves, the server resets: it frees what clients left behind, reads its
+configuration again and waits for the next client. Under `dtlogin` or `xdm` every logout does that;
+a server started alone does it after each single program. On Amix the reset also replaces the
+UNIX-domain listener.
+
+- **Before 6.3-17** a local client that connected at the moment the last one left could hang the
+  server for good: it waited for a connection on the new listener and served nobody, local or TCP.
+  Two local programs run one after the other on a server with no other client were enough.
+- **From 6.3-17** (patch 36) the server goes on. That client is still refused, and so are local
+  clients that follow it without any pause, since each of them makes the server reset again. After
+  a pause of one second the next one connects. TCP clients are not refused.
+- A client that stays, such as a window manager, keeps the server from resetting at all. Start one
+  first when several programs are to run one after the other.
+
 ## Source
 
 `xc-1.tar.gz` (the tree) and `xc-2.tar.gz` (fonts, docs) from
@@ -147,6 +163,7 @@ directory that holds both; the default is the sysroot's `usr`.
 | `33-rtg-dev.patch` | Ours: `-dev PATH`, the card's device node, for a machine with two graphics cards (a ZZ9000 beside a Z3660 is `/dev/zz9001`): the layer's `rtgDevice` and `rtgCardDevice(card)`, which a card's probe and initHW open instead of a fixed path; unset, each card opens its own node as before; with `-card auto` each card is tried on the node; a node no card answers on stops the server with a message. |
 | `34-xinit-catch-sigterm.patch` | Ours: xinit catches SIGTERM as it catches SIGHUP, SIGINT, SIGQUIT and SIGPIPE, so `kill` (TERM) of xinit runs the same shutdown as a hangup: the session's process group gets SIGHUP, the server's SIGTERM (SIGKILL after 10 s), and xinit exits 1 after "unexpected signal 15". Before, TERM killed xinit alone and the server and the session, each in a process group of its own, kept the display. |
 | `35-protos-oclock-x11perf.patch` | Ours: the prototypes gcc 14 needs in oclock and x11perf, as patch 10 gives the other small clients. |
+| `36-server-reset-stale-listener.patch` | Ours: the server no longer hangs after a reset when a local client connects just as the last one leaves. See *Server reset*. |
 
 Not taken from isoriano's overlay, done our own way or not needed here:
 - his `amix.cf` and `amix.rules`, the shared-data `.so`/`.sa` model (this package is static);

@@ -147,6 +147,12 @@ use with the RTG screen.
 MIT-SHM is not built: it would let any client have the server, which
 runs as root, read or write any shared-memory segment on the machine.
 Clients fall back to ordinary image requests.
+.SH "SERVER RESET"
+The server resets when its last client leaves.  A local client that
+connects at that very moment is refused, and so are those that follow it
+without a pause; a second later the server takes clients again.  A
+client that stays, such as a window manager, keeps the server from
+resetting.
 .SH FILES
 .TP 20
 .B /dev/zz9000
