@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — the hand-in store carries media input images (ded0ab06)
+
+`media/inputs/<any>.handin` pins one image (`out/handin/<kit>/<name> <sha256>`); `build/pkg/handin` put, get and check cover it, and the media step places it from HANDIN_STORE. Without such a file nothing changes.
+
 ## 2026-12-10 — scan060-g14: tables whose cases lie before them; dist image job shows its build (c95e8036, ea0a1342)
 
 - scan060-g14 sizes a constant-index switch table whose cases all lie before the dispatch (ncdu 1.19). Every entry must land on an instruction start inside the function, and nothing the scanner finds may lead into the table's words; each accepted table gets a NOTE. Before, such a table counted as empty and the file was refused. Verdicts over the published 1.1 packages are unchanged.
