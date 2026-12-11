@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-11 — make dist leaves the checkout's package engine alone (a7a270af)
+
+The apkg and release steps build pkgtools in copies under out/build/. Before, the container's engine and apkg replaced the ones built in userland/pkgtools on the host, which then failed with "cpio: not found" or were built again. The packages and the catalog are the same bytes.
+
+## 2026-12-11 — nightly-dist: the whole refusal in the summary (612d102b)
+
+A refusal that names no recipe is given as it stands instead of by its first word, and a step that exited 3 is quoted by its own [MISSING] line.
+
 ## 2026-12-11 — the hand-in store carries media input images (ded0ab06)
 
 `media/inputs/<any>.handin` pins one image (`out/handin/<kit>/<name> <sha256>`); `build/pkg/handin` put, get and check cover it, and the media step places it from HANDIN_STORE. Without such a file nothing changes.
