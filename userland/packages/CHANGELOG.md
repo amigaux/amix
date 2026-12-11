@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — prngd 0.9.29-6: says that 1.1 has /dev/random (ad6ef80e, 035d2da7)
+
+The catalog line, the description, the README and prngd(1) say that the kernel's `random` module gives /dev/random and /dev/urandom, that nothing in 1.1 needs prngd, and what it is kept for. The programs are unchanged. `release/carried-1.1` keeps 0.9.29-5 as the carried revision.
+
 ## 2026-12-09 — python3 3.11.18-7, amix-benchmark-gcc14 1.3-12 (3be74f81, 109d3792, 78c43714)
 
 python3 3.11.18-7 is built with gcc14-cross-amix 8f9dcdc, whose combine no longer narrows a memory compare through a post-increment address: in -6, re.search, re.sub, re.findall, re.split and re.finditer found nothing when the pattern began with two or more literal characters and the text held a character from U+0100 to U+FFFF. The box smoke test checks such a search. amix-benchmark-gcc14 1.3-12: BUILD-INFO and PROVENANCE name the compiler by its version, not the gcc14-cross-amix commit, so one revision has one set of bytes. Proven on the 1.1 k30 and k46 base images by apkg upgrade from the published -6.

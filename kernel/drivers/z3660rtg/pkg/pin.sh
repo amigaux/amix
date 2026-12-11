@@ -44,16 +44,21 @@
 # 1.1.2-4 (2026-11-22): module 1.1.2-3 unchanged; zz9k_monsw, rtg-kbdback,
 # ztop and zz9k_probe linked by gcc14-cross-amix 276ef49, whose programs
 # export environ and _environ: the same code at shifted addresses.
+# 1.1.2-5 (2026-12-10): the module 1.1.2-4 (fork e8a7358): on k46 kvfb=0 maps
+# the most whole MiB, at most 8, that leave the kernel a free run of 1 MiB of
+# its map arena, where 1.1.2-3's 4 MiB left a Zorro III ZZ9000's box too
+# little with X up; the page zz9000(7) says so.  The k30 object is unchanged;
+# the same kit and tools.
 
 KM_NAME=z3660rtg
 KM_SHORT=zrtg
 KM_REPO=kernel/drivers/z3660rtg
-KM_VERSION=1.1.2-3
-KM_PKG_VERSION=1.1.2-4
+KM_VERSION=1.1.2-4
+KM_PKG_VERSION=1.1.2-5
 KM_VERSION_FILE=out/cache/forks/z3660rtg/module/VERSION
 
 KM_K30_SHA=f53a0a088fb7cef3631b9d6be16f64d01875fd181cad27bb3b2a8f422acd4b17
-KM_K46_SHA=ed5f48988f92f41a0a74908bc313322aeda162d1749a85b7a57517c8520ab592
+KM_K46_SHA=0232fe94c444d71c0865fe1e1e3e02827165752868589aae1cc1ed60e083ff1b
 # modcheck resolves depend=monsw against the monsw make dist builds
 KM_K30_DEPS="out/modules/k30/monsw 4bc8f57089b80baec94fa64e0a65dfd6a3b27a2ab4a66c63db345e9e35233a20"
 KM_K46_DEPS="out/modules/k46/monsw f9f6ed6b6a31a20d689f5cb8a30d53bf5804eae8b639ccf316b5feb1628f7623"
@@ -82,7 +87,7 @@ KM_FILES_COMMON="\
 /opt/amix/bin/zz9k_probe $_zr/bin/zz9k_probe bb5097ec97ccbb936142c0a93b33709c71c403493861892650e9d14c2ffc2794 0755
 /opt/amix/man/1/ztop $_zr/man/1/ztop a7bbd8208aa29ad79a74044fc1e9077567d8f89a80de23ebdf2b4aa2c5197876 0644
 /opt/amix/man/1m/zz9k_probe $_zr/man/1m/zz9k_probe 0daaef3a9630883a81a663e48fd61560f3651dd1990e3e458b9938e7332130e3 0644
-/opt/amix/man/7/zz9000 $_zr/man/7/zz9000 7acd9a07af91d9ea73f3b9c238a98efc4252ce178ef148f0fe6bec7fb5bbd530 0644
+/opt/amix/man/7/zz9000 $_zr/man/7/zz9000 6a851645bd6d514f82c13fd4250ad081d9dfb5081cc1dea60f69f7f90efdf64f 0644
 /opt/amix/man/whatis.d/@PKG@ $_zr/man/whatis f4675380f5a5bf8e494836c811cd25a6c16cbb3f69e9db628670d9c72584b9f3 0644
 /etc/display.d/z3660 $_zr/display.d/z3660 9ad6feaf42a609a5ace770b8e8e6fb8a2ae466c3e152a07905558bb36a7f8048 0444
 /etc/display.d/zz9000 $_zr/display.d/zz9000 9886ce82d4f660159ead5c7ad322efa29236fb4d83e86226cb7728f5fef29ce1 0444
@@ -95,4 +100,4 @@ kdrv_prepare() {
 		sh "$AMIX_REPO_ROOT/kernel/drivers/z3660rtg/pkg/tools.sh"
 }
 
-KM_SOURCE_EPOCH=1795305600	# 2026-11-22 00:00 UTC
+KM_SOURCE_EPOCH=1796860800	# 2026-12-10 00:00 UTC

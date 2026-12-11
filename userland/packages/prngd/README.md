@@ -1,8 +1,12 @@
 # prngd — prngd 0.9.29 for Amix
 
+**You probably do not need this package.** Amix 1.1 has `/dev/random` and `/dev/urandom`, from the
+`random` kernel module, and nothing shipped in 1.1 needs prngd. It is kept only for old software
+that takes its randomness solely from an EGD socket.
+
 `/opt/amix/sbin/prngd` is the pseudo-random number gathering daemon. It speaks the EGD
-protocol on a unix socket, so that ssh and TLS software have entropy on a box with no
-`/dev/random`. It feeds its pool by sampling the output of system commands. The package also
+protocol on a unix socket, for ssh and TLS software of its time. It feeds its pool by sampling
+the output of system commands. The package also
 ships `/opt/amix/bin/prngd-ctl`, upstream's command-line client (`get`, `read`, `readb`,
 `pid`), and `/opt/amix/etc/init.d/prngd`, with the pages `prngd(1)` and `prngd-ctl(1)`.
 
@@ -30,8 +34,8 @@ declare this as a package dependency, since the kernel is not a package on a sto
 ## Version: 0.9.29
 
 The last release. An Amix build of it already existed (Michael Parson's archive), so this is a
-re-mint. OpenSSH 3.9p1 on Amix is documented working against it. It is the interim entropy
-answer until a real `/dev/random`. It is self-contained: its own SHA-1 and pool, no OpenSSL.
+re-mint. OpenSSH 3.9p1 on Amix is documented working against it. It was the entropy
+answer before 1.1 had a `/dev/random`. It is self-contained: its own SHA-1 and pool, no OpenSSL.
 
 Source: `https://downloads.sourceforge.net/project/prngd/prngd/0.9.29/prngd-0.9.29.tar.gz`,
 sha256 `e48669c3…25842e7c`. Upstream signs nothing; the hash is pinned at first fetch, and the
@@ -43,6 +47,7 @@ tarball's own mtime (13 Jul 2004) matches the release.
 |---|---|
 | `01-config-h-amix.patch` | An `AMIX` block for `config.h` (the cross compiler defines `AMIX`): `snprintf`/`vsnprintf` from libamixc99; no `O_RSYNC`; `int` socket lengths; and the files `seed.c` hashes at startup where Amix keeps them: `/var/adm/wtmpx`, `/var/adm/utmpx`, syslog's `/var/log/notice` (`/etc/syslog.conf`), `/var/cron/log`. It also defines `DONT_CHMOD_SOCKET` (next row). |
 | `02-honour-dont-chmod-socket.patch` | **Found on the box.** prngd chmods its socket to 0777. On Amix a bound AF_UNIX socket is a FIFO of mode 000, and a chmod on it makes **every later `connect()` fail with ENOTSOCK** (errno 95, measured with a plain C test). The daemon ran and gathered, but `prngd-ctl` and `prngd --kill` could never reach it. `DONT_CHMOD_SOCKET` exists in `config.h` from the UnixWare 1 port but nothing read it by 0.9.29, so the patch makes `prngd.c` honour it again. |
+| `03-man-amix-random.patch` | `prngd(1)` says that Amix 1.1 has `/dev/random` and `/dev/urandom`, and what prngd is kept for. |
 
 **Consequence:** the socket keeps the mode `bind()` gave it, `p---------`, whatever the umask
 (000, 022 and 077 all tried). That does no harm: Amix does not check those bits on a unix socket,
@@ -85,8 +90,8 @@ The package installs and starts nothing: it has no install scripts. To run it at
 
 ## Limits
 
-- **Entropy quality:** a quiet 1992 box changes little between samples. This is a bridge to a
-  real `/dev/random`, not a replacement for one.
+- **Entropy quality:** a quiet 1992 box changes little between samples. Use
+  `/dev/urandom` where the software can read it.
 - **TCP service** (`tcp/localhost:port`) is in the binary but not tested.
 - **FPU:** prngd has 53 FPU instructions (pool accounting), none of them a 040/060-only form.
   It needs an FPU, or the kernel's FPE on an FPU-less part. prngd-ctl has none.

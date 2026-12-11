@@ -1,0 +1,18 @@
+Amix 1.1 has /dev/random and /dev/urandom (the random kernel module), and
+nothing shipped in 1.1 needs prngd: say so first in prngd(1).
+
+--- a/prngd.man
++++ b/prngd.man
+@@ -155,6 +155,12 @@
+ [ \fI/path/to/other_socket\fR ]
+ .SH "DESCRIPTION"
+ .IX Header "DESCRIPTION"
++\fBOn Amix 1.1 you probably do not need this program.\fR
++The system has /dev/random and /dev/urandom, from the random kernel module,
++and nothing shipped in 1.1 needs prngd.
++It is kept only for old software that takes its randomness solely from an
++\s-1EGD\s0 socket.
++.PP
+ \&\s-1PRNGD\s0 is the Pseudo Random Number Generator Daemon.
+ It offers an \s-1EGD\s0 compatible interface to obtain random data and is
+ intended to be used as an entropy source to feed other software,

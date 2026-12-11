@@ -1,15 +1,15 @@
 PKG=zrtg30
-NAME=z3660rtg-k30 1.1.2-4 - Z3660 and MNT ZZ9000 RTG graphics module, k30 line
+NAME=z3660rtg-k30 1.1.2-5 - Z3660 and MNT ZZ9000 RTG graphics module, k30 line
 ARCH=Amiga
-VERSION=1.1.2-4
+VERSION=1.1.2-5
 CATEGORY=system
 CLASSES=none z3660rtg
 VENDOR=amix
-PSTAMP=amix-zrtg30-1.1.2-4
+PSTAMP=amix-zrtg30-1.1.2-5
 # Kernel space (amix-dlm C2-2, C3-5 v4 sec 1): a role=module entry of the
 # #ext kpkg block (line=k30, kabi=k30.1.2), never an ordinary entry.  Catalog
-# name z3660rtg-k30, pkginst zrtg30; VERSION 1.1.2-4 is a package revision
-# of the module's 1.1.2-3 (the fork's module/VERSION at
+# name z3660rtg-k30, pkginst zrtg30; VERSION 1.1.2-5 is a package revision
+# of the module's 1.1.2-4 (the fork's module/VERSION at
 # kernel/drivers/z3660rtg/z3660rtg.pin), its object
 # built with the gcc-2.7.2.3-33ebadc kit, rolled from amix.  depend=monsw:
 # composable only beside monsw30.  Major c 49 is 1.1's, so no APKG_KBOOTSET.

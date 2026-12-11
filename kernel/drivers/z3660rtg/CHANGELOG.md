@@ -1,3 +1,7 @@
+## 2026-12-11 — packages 1.1.2-5: the kernel keeps its map room on the 68040/68060 (e875a767)
+
+The fork is pinned at e8a7358 (module 1.1.2-4). On the 68040/68060 kernel the module mapped 4 MiB of the kernel's 8 MiB map window for a Zorro III ZZ9000; with the X server up about 10 pages were left, large writes were refused, CDE did not start, and a `kbootset commit` with X up could stop the machine. With `kvfb=0` (the default) the module now maps as many MiB as fit, at most 8, while 1 MiB (256 pages) stays free: 3 MiB on a 128 MB machine, about 280 pages free with X up. `kvfb=N` still sets it by hand. The 68030 object is unchanged. Packages 1.1.2-5: zrtg46 0bc57bb3, zrtg30 1065a63b. Upgrade on such a machine from the text console with X not started since boot. Checked on an emulated 68060 with a Zorro III ZZ9000, not on a real card.
+
 ## 2026-11-22 — packages 1.1.2-4: the tools re-pinned for gcc14 276ef49 (88685a88)
 
 gcc14 276ef49 exports environ and _environ from every program, so zz9k_monsw (da870e56), rtg-kbdback (4262960a), ztop (16b4e513) and zz9k_probe (bb5097ec) link with a larger dynamic symbol table: the same code at shifted addresses. startx-rtg is unchanged. Package revision 1.1.2-4 of module 1.1.2-3 (module unchanged): zrtg30 afb7da79, zrtg46 ef244d3e, two rolls identical.

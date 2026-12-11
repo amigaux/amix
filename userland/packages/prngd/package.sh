@@ -2,10 +2,11 @@
 NAME=prngd
 PKG=prngd
 VERSION=0.9.29
-PKGREV=5   # -5: gcc14-cross-amix c806d49 (release-1.1): library names first in .dynstr
-SOURCE_EPOCH=1795097888   # -5's published build (2026-11-19 14:18:08 UTC), kept when only docs change
+PKGREV=6   # -6: the description, README and prngd(1) say that Amix 1.1 has /dev/random; the programs are unchanged
+SOURCE_EPOCH=1796860800   # -6 (2026-12-10 00:00:00 UTC), kept when only docs change
 SUMMARY="prngd 0.9.29 entropy daemon"
-DESC="PRNGD 0.9.29, the pseudo-random number gathering daemon: an EGD-protocol socket (/var/run/egd-pool) for ssh/TLS on a box with no /dev/random, fed by sampling system commands. Always give it a socket argument. Not started by the package: see /opt/amix/etc/init.d/prngd. Installs /opt/amix/sbin/prngd and /opt/amix/bin/prngd-ctl."
+DESC="PRNGD 0.9.29, the pseudo-random number gathering daemon, kept only for old software that takes its randomness solely from an EGD socket. Amix 1.1 has /dev/random and /dev/urandom from the random kernel module, and nothing in 1.1 needs prngd. It serves /var/run/egd-pool, fed by sampling system commands. Always give it a socket argument. Not started by the package: see /opt/amix/etc/init.d/prngd. Installs /opt/amix/sbin/prngd and /opt/amix/bin/prngd-ctl."
+APKG_DESC="prngd 0.9.29 entropy daemon, only for old software that needs an EGD socket: Amix 1.1 has /dev/random and /dev/urandom, and nothing in 1.1 needs prngd."
 CATEGORY=system
 SET=extra
 LICENSE="LicenseRef-prngd AND BSD-4-Clause-UC AND BSD-3-Clause AND LicenseRef-sha1-freely"
