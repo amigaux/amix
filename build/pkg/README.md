@@ -11,6 +11,8 @@ so each fact about a package is written in one place.
 | `layout.sh` | where the harness finds the toolchains, pkgtools and the build output in this checkout |
 | `hosttools.sh` | the shared host tools (`build/hosttools`) first on a recipe's `PATH`, and the gate that the recipe used them |
 | `common/` | the harness: environment, fetcher, gates and roll |
+| `common/compat/`, `common/compat.sh` | the `COMPAT` calls: one source file a call, with its test, and the headers that declare them; the step that builds a package's archive and checks what its binaries took |
+| `compatmeta` | checks `common/compat/` and answers for one package: the calls it takes, their digests, headers and notices |
 | `pkgmeta` | checks `package.sh` and writes pkginfo, the catalog line, our catalog configuration lines and the index; also the one-version guard |
 | `stock-pages` | the page names of the stock man index (names only), for the man-page warning; `pkgmeta stock-pages <whatis>` writes it |
 | `check-packages` | CI's check of `userland/packages` and `userland/base/pkg`, and of the shared directories in `kernel/`'s prototypes |
@@ -53,6 +55,7 @@ so each fact about a package is written in one place.
 | `PREFIX=/opt/amix` | the install prefix |
 | `SYSTEM_PATHS=""` | the paths outside `PREFIX`, `/opt/amix/man`, `/etc` and `/var` that the package may own, space-separated: each a directory (everything under it) or a file, at least two levels deep (`/usr/sbin`, `/usr/bin/patch`); one level deep only for a mount point, a single `d` line with nothing under it (cdfs's `/cdrom`). For a base package's boot-path tools; a package without it stays in those four trees |
 | `DEPENDS=""`, `BUILD_DEPENDS=""` | catalog names, space-separated. A `DEPENDS` word may carry a floor, `name>=version` (`amixrt>=1.0-5`), the lowest version of it the package works with: it goes into the catalog line and `deps.conf` as written, apkg 0.3.14 upgrades an installed dependency below it, and an older apkg refuses the package as a missing dependency. `BUILD_DEPENDS` takes names only |
+| `COMPAT=""` | the libc calls the program uses and Amix lacks, names of `common/compat/`'s members, space-separated (`strtoll mkstemp`). They are compiled into an archive of the package's own; `configure` links it by itself, `make` and `hooks` recipes name `$AMIX_COMPAT_LIB`. `TOOLCHAIN=gcc14` only. The build refuses a listed call no staged binary holds, and adds the notices file `/opt/amix/doc/<NAME>/COMPAT-NOTICES` |
 | `STOCK_ETC=""` | stock `/etc` files the package carries as shipped, space-separated absolute paths (`/etc/inittab`). Each is one `f` or `e` line of the prototype and a regular file of amix-system's `etc/` in `system/MANIFEST.sha256`. After the stage hook the driver copies each from the amix-system checkout (`AMIX_SYSTEM`) into the payload, refusing one whose sha256 differs from the manifest's. The bytes never enter this repository (`tools/privacy-check` refuses them), only the path |
 | `STOCK_PATCHED=""` | stock files the package ships patched, space-separated `<path>=<sha256>` words (`/usr/lib/libc.so.1=f57f…`, all 64 hex digits). Each path is a regular file in `system/MANIFEST.sha256` and one `f` line of the prototype, in neither `STOCK_ETC` nor `PREBUILT`; the sha256 is what the payload's file must be after the stage hook, never the stock file's. It needs `TOOLCHAIN=period`, whose tools read stock objects. The source is amix-system: no `URL`, `FORKPIN` or `SRCPKG`, and a `src/` only if the hooks use one. Before the stage hook the driver checks the amix-system file (`AMIX_SYSTEM`) against the manifest; the hook copies it into `$DEST` and patches it; after the hook the driver requires an ELF object with exactly the listed sha256. Nothing may be compiled (a compile or link line in `make.log` is refused), every ELF of the payload must be listed, and each listed one goes through the ELF, undefined-symbol and 68060 gates and is never stripped. `BUILD.txt` and the lock name the stock and the patched sha256 |
 | `MAN_REPLACES=""` | the stock binaries the package replaces and the page shown for each, `<binary path> <sect> <page name>` triples (`/usr/sbin/tar 1 heirloom-tar`). Each binary is an object of the prototype, each page `/opt/amix/man/<sect>/<page>` is in it, and so is `/opt/amix/man/replaces.d/<PKG>`, which the stage hook writes with `amix_man_replaces` (`userland/packages/tools/manpages.sh`) for amix-base's `man` (`userland/base/docs/man.md`). `check` counts such a binary as documented by its page |
@@ -110,6 +113,9 @@ the source tree, `$TREE`, after the patches.
 | `make` | nothing | `make CC="$CC" AR="$AR" RANLIB="$RANLIB" CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $MAKE_CFLAGS" $(make_args)`, output to `make.log` |
 | `hooks` | nothing | the recipe's `build` hook, which writes `make.log` itself |
 
+With `COMPAT`, configure also gets `$AMIX_COMPAT_LIB` in `LIBS` and
+`$AMIX_COMPAT_CPPFLAGS` in `CPPFLAGS`, and make the latter in `CFLAGS`.
+
 Then, for every style: `post_build`, then `stage`.
 
 | Hook | Default | What it is for |
@@ -130,7 +136,7 @@ Variables `build.sh` may set, reset to empty before it is sourced:
 | `MAKE_CFLAGS` | added to make's `CFLAGS` only; `-include $AMIX_GCC14_DECLS` goes here (configure must not see it) |
 | `ASM_REVIEWED` | why the assembly files in the tree are safe; without it, any `.s` or `.S` file there, used or not, fails the build |
 | `ZERO_OK` | payload paths, space-separated, that may be empty files |
-| `AMIX_LL_PRINTF_REVIEWED` | why the 64-bit `printf` formats in the binaries are safe (the LLPRINTF gate). Unlike the four above, the driver does not reset it |
+| `AMIX_LL_PRINTF_REVIEWED` | why the 64-bit `printf` formats in the binaries are safe (the LLPRINTF gate) |
 
 What a hook can read:
 
@@ -145,6 +151,7 @@ What a hook can read:
 | `$AMIX_GCC14_DECLS`, `$AMIX_GCC14_RPCGEN` | headers to `-include` in make's compiles: the declarations the stock headers lack, and what rpcgen's output needs besides (`common/gcc14/`) |
 | `$AMIX_BUILD_ROOT` | where every package builds; a `BUILD_DEPENDS` package's staged tree is `$AMIX_BUILD_ROOT/<name>/dest` |
 | `$BUILD`, `$TREE`, `$DEST` | this build's directory, the source tree, the staging root; set after `build.sh` is read, so use them inside hooks only |
+| `$AMIX_COMPAT_LIB`, `$AMIX_COMPAT_CPPFLAGS` | with `COMPAT`: the calls' archive with the libraries it needs, and the flags for its headers; empty until after `build.sh` is read, so inside hooks only |
 | `dep_tree <name>` | a function: `$AMIX_BUILD_ROOT/<name>-shared` when this is the shared variant and that exists, else `$AMIX_BUILD_ROOT/<name>`; add `/dest$PREFIX` for its include and lib directories |
 
 A static library a package links in needs its package in `BUILD_DEPENDS`
@@ -308,8 +315,10 @@ sh build/pkg/pkgbuild.sh userland/packages/<name>
 ```
 
 `make recipes/<name>` runs it in the build container, for the package and those
-it builds against; once each is rolled, its file replaces any earlier version of
-that package in `out/userland/pkgs`, and a build that fails removes nothing.
+it builds against; one of those that has not changed since its last build is
+reused (`REBUILD=1` builds them all). Built or reused, each one's file replaces
+any earlier version of that package in `out/userland/pkgs`, and a build that
+fails removes nothing.
 
 The driver uses the harness in `build/pkg/common`: the build environment, the
 fetcher, the gates and the roll. `layout.sh` tells the harness where things
@@ -410,7 +419,7 @@ recipe's build log.
 | `pkgmeta: warning: …: no man page for …` | a command or config file without a page; a warning only | ship a page (`userland/packages/docs/man-pages.md`) |
 | `[FAIL] no epoch: package.sh sets no SOURCE_EPOCH and … has no commit to take it from` | a new package directory with no commit | commit it, then build |
 | `[FAIL] the harness pins gcc14-cross-amix …`; `[FAIL] no host pkgmk/pkgtrans …` | the build environment, not the recipe | `make tools`; build through `make recipes/<name>` |
-| `[FAIL] … is not the pinned source tarball` | the fetched file's sha256 is not `SHA256` (the message's mention of `pin.sh` is outdated: the pin is `package.sh`'s `SHA256`) | fix `SHA256`, or the `URL` |
+| `[FAIL] … is not the pinned source tarball` | the fetched file's sha256 is not `SHA256` | fix `SHA256`, or the `URL` |
 | `[FAIL] no source gave the pinned bytes, sha256 …` | neither `URL` nor the distfiles copy answered with those bytes | check the URL; offline, `AMIX_DISTFILES=<dir>` ([docs/BUILDING.md](../../docs/BUILDING.md)) |
 | `[FAIL] unknown archive type: …`; `[FAIL] … not produced by the tarball` | not `.tar.gz`, `.tgz`, `.tar.bz2` or `.tar.xz`; or the tarball unpacks to another directory | `SRCDIR` |
 | `[FAIL] patch … did not apply cleanly` | a patch needs fuzz or does not match (`--fuzz=0`) | regenerate it against the pinned source; `PATCH_STRIP` |
@@ -425,6 +434,11 @@ recipe's build log.
 | `[FAIL] TOOLCHAIN=none, but the build compiled or linked:`; `… but the payload holds objects:` (the same for `STOCK_PATCHED`) | a package declared to compile nothing compiled something | `TOOLCHAIN`, or the hooks |
 | `[FAIL] build.sh defines no stage hook`; `[FAIL] STYLE=hooks and build.sh defines no build hook` | a required hook is missing | define it |
 | `[FAIL] …: the build host's tools come before the shared set (…) on PATH:`; `[FAIL] the build ran the build host's own tools, not the shared set's (…):` | a hook changed `PATH`, or ran `/usr/bin/gencat` and the like by path | call those tools by name ([docs/build-tools.md](../../docs/build-tools.md)) |
+| `pkgmeta: …: COMPAT: no call … in build/pkg/common/compat`; `COMPAT: … is in the member …; list that`; `COMPAT: … is in … already; nothing to list`; `COMPAT lists … twice` | a word in `COMPAT` that is no member | the member's name ([the table](../../userland/packages/README.md#calls-that-amixs-libc-lacks-compat)), or drop it |
+| `[FAIL] COMPAT: … did not compile; see …`; `[FAIL] COMPAT: compat/….c defines …, its Defines line says …` | a fault in the shared source, not in the recipe | report it |
+| `[FAIL] COMPAT lists …, but no staged program or shared library holds it: …` | nothing in the package calls it, or the link does not name the archive | drop it from `COMPAT`, or link `$AMIX_COMPAT_LIB` |
+| `[FAIL] COMPAT: … is a shared library and holds …, which is for programs only` | the call keeps state that the program would have twice | do not call it from the library |
+| `[FAIL] COMPAT: the stage hook staged …, which the driver writes` | the recipe stages its own `COMPAT-NOTICES` | drop that line from `stage` |
 | `[FAIL] STOCK_PATCHED …`, `[FAIL] STOCK_ETC …: the stage hook staged it too` | a stock file's rules (above) | the stage hook or the sha256 |
 | `[FAIL] prototype and staged tree differ (left: prototype only, right: staged only):` | the paths of the prototype and of `$DEST` differ; modes are not compared | add the right-hand paths to the prototype or stop staging them; stage the left-hand ones or drop their lines |
 | `[FAIL] empty file in the payload: … (regenerated by config/missing?)` | a 0-byte file, often a man page or info file `missing` replaced | fix the cause, or list it in `ZERO_OK` |
@@ -442,7 +456,7 @@ recipe's build log.
 | `[FAIL] CONFFILES: the prototype does not hold each listed path once` | `CONFFILES` and the prototype disagree | one line per conffile |
 | `[FAIL] dsnorm: …` | the datastream is not reproducible: a time stamp, owner or build-host path | a host path baked into a file; report anything else |
 | `one-version: … is already listed with other bytes:`, then `[FAIL] one-version: … not written to … (left as it was)` | this version was rolled before with other bytes | a new `PKGREV` |
-| `pkgmeta: …/INDEX.md is out of date; run pkgmeta index …`; `names.conf, … out of date …; run pkgmeta fragments …`; `BUILD_DEPENDS cycle: …`; one-version and one-owner messages (`make -C build check-packages`) | the generated files or the recipe set disagree | run the printed `pkgmeta` command and commit the result |
+| `pkgmeta: …/INDEX.md is out of date; run pkgmeta index …`; `names.conf, … out of date …; run pkgmeta fragments …`; `BUILD_DEPENDS cycle: …`; one-version and one-owner messages (`make -C build check-packages`) | the generated files or the recipe set disagree | a maintainer's step at the merge: run the printed `pkgmeta` command and commit the result. In a pull request leave these files alone |
 | `…: … is published (…), and its epoch has moved: … pin it: SOURCE_EPOCH=N in package.sh (the epoch of H; the published package's md5 decides)` | a commit after a published version changes its bytes | a new `PKGREV`, or `SOURCE_EPOCH=N` as printed, a literal number |
 | `[FAIL] carried: …` | a published version the recipes no longer build lacks its `release/carried-*` line | add the line the message prints (a maintainer's step) |
 | `[FAIL] <recipe>: <url> has no copy on amix-distfiles` (CI's distfiles job) | the new source has no copy on the distfiles mirror yet | nothing: a maintainer uploads the copy |

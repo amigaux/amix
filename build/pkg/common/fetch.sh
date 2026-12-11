@@ -10,8 +10,8 @@
 #      digest; it never knows what any digest should be.  The 040-060 lane's
 #      note is exactly right -- "a check whose expected value exists in several
 #      copies is a check that will eventually disagree with itself" -- so each
-#      recipe's pin.sh holds one URL and one sha256, and everything else reads
-#      it from there.
+#      recipe's package.sh holds one URL and one SHA256, and everything else
+#      reads it from there.
 #
 #   2. VERIFY BEFORE EXTRACT, NOT AFTER.  The digest is checked on the file on
 #      disk before any caller is allowed to touch it.  Extracting first and
@@ -53,8 +53,8 @@ amix_verify() {
 		echo "       sha256   $_av_got" >&2
 		echo "       expected $_av_want" >&2
 		echo "       Different bytes are different upstream source, and everything this" >&2
-		echo "       recipe measured was measured on the pinned ones.  The pin is the" >&2
-		echo "       recipe's own pin.sh; do not edit it to match a download." >&2
+		echo "       recipe measured was measured on the pinned ones.  The pin is" >&2
+		echo "       SHA256 in the recipe's package.sh; do not edit it to match a download." >&2
 		exit 1
 	}
 	echo "      source sha256 $_av_got  (pinned, verified)"

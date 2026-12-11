@@ -44,10 +44,10 @@ fi
 AMIX_SIBLINGS=$(cd "$AMIX_REPO_ROOT/.." && pwd)
 
 # --- which toolchain ---------------------------------------------------------
-# TOOLCHAIN=period (the default): gcc-cross-amix, gcc 2.7.2.3 behind the
-# fix_asm wrapper -- the toolchain every published package was built with.
-# TOOLCHAIN=gcc14: gcc14-cross-amix, GCC 14 (the USERLAND compiler; kernel
-# space stays on the period one).
+# TOOLCHAIN=gcc14, a recipe's default (pkgbuild.sh sets it): gcc14-cross-amix,
+# GCC 14 (the USERLAND compiler; kernel space stays on the period one).
+# TOOLCHAIN=period: gcc-cross-amix, gcc 2.7.2.3 behind the fix_asm wrapper;
+# also what a script gets that sources this file itself and sets no TOOLCHAIN.
 # Everything gcc14 changes is in gcc14-env.sh.  A recipe opts in by setting
 # AMIX_RECIPE_TOOLCHAINS="period gcc14" before sourcing this file; one that
 # has not been ported refuses gcc14 rather than half-building.
@@ -58,7 +58,7 @@ AMIX_TOOLCHAIN="${TOOLCHAIN:-${AMIX_TOOLCHAIN:-period}}"
 case "$AMIX_TOOLCHAIN" in
 period|gcc14|none) ;;
 *)
-	echo "[FAIL] TOOLCHAIN=$AMIX_TOOLCHAIN -- known: period (default), gcc14, none" >&2
+	echo "[FAIL] TOOLCHAIN=$AMIX_TOOLCHAIN -- known: gcc14, period, none" >&2
 	exit 1
 	;;
 esac

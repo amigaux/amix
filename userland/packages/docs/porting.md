@@ -102,50 +102,40 @@ After make, the driver also fails the build if `make.log` shows `implicit declar
 `pointer from integer` or `integer from pointer`. Code that `rpcgen` writes needs
 `$AMIX_GCC14_RPCGEN` as well ([`docs/build-tools.md`](../../../docs/build-tools.md)).
 
-### 0.3 libamixc99, and the functions nobody provides
+### 0.3 libamixc99, and the functions Amix lacks
 
 **libamixc99**, the toolchain's runtime, is linked into every binary. It provides `snprintf`,
 `vsnprintf`, `usleep`, `strcasecmp`, `strncasecmp` and `strsignal`, and the fixed headers declare
 them. Link nothing for these.
 
-**libacompat is refused.** The `acompat` package's library, libamixcompat, overlaps libamixc99,
-so a GCC 14 build whose link line names `-lacompat` fails (`gcc14 build links libacompat`).
-Recipes keep one owner per symbol.
+**libacompat is refused.** The `acompat` package's library (`libacompat.a`, also called
+libamixcompat) overlaps libamixc99, so a GCC 14 build whose link line names `-lacompat` fails
+(`gcc14 build links libacompat`). Recipes keep one owner per symbol.
 
-**No shared owner yet.** These are missing from the stock libc, and neither libamixc99 nor any
-package provides them: `setenv`/`unsetenv`, `mkstemp`, `strtoll`/`strtoull`, `fnmatch`,
-`getaddrinfo`, `inet_pton`, `strtok_r`, `vasprintf`, `strnlen`, `nanosleep` and the wide-character
-functions. A recipe that needs one carries its own copy today, in one of two ways:
+**COMPAT.** `strtoll`, `mkstemp`, `setenv`, `fnmatch`, `getaddrinfo`, `inet_pton`, `vasprintf`,
+`nanosleep` and some twenty more are in neither. Their sources are in
+[`build/pkg/common/compat`](../../../build/pkg/common/compat/); a recipe lists the ones it needs in
+`package.sh`, `COMPAT="strtoll mkstemp"`, and the build compiles them into the package. The table of
+the calls, how to link them, what is found elsewhere and how to add a call are in
+[the packages README](../README.md#calls-that-amixs-libc-lacks-compat).
 
-- a small C file of the package's own, compiled and linked by a hook (`heirloom-tar/port/` and
-  `dropbear/port/` have `amix-compat.c`; `python3/port/` has several files);
-- the package's own gnulib replacement, plus a patch that declares it (`coreutils/README.md`,
-  `diffutils/README.md`).
+Two of them replace a stock function that is there but harmful. List them when the program makes
+the call:
 
-Say in the package's README which functions you carry and why. A shared source for these
-functions is being worked on separately.
+- **`pwgr`**: `getpwnam` crashes on its first call in the stock shared libc (§3.1).
+- **`ftruncate`** can panic the stock kernel when it shrinks a large file to an unaligned length;
+  the reason is at the top of `compat/ftruncate.c`.
 
-**`fnmatch`, as the tree has it today.** The stock system has the shell's pattern matcher,
-`gmatch(3G)` in libgen (`-lgen`), and no `fnmatch`. The recipes carry their own:
+Older recipes predate COMPAT: they compile `build/pkg/common/amix-pwgr.c` or `amix-ftruncate.c`
+(the same sources) in a hook, carry a C file of their own (`dropbear/port/`, `heirloom-tar/port/`,
+`python3/port/`), or use the program's own gnulib replacement with a patch that declares it
+(`coreutils/README.md`, `diffutils/README.md`). They stay so, because a change of their bytes needs
+a new package revision.
 
-- `dropbear/port/include/fnmatch.h` and `dropbear/port/amix-compat.c`: `fnmatch` with no flags,
-  passed on to `gmatch` (scp passes none); the link line adds `-lgen`;
-- `cde/compat/fnmatch.h` and `cde/compat/lib/fnmatch.c`: a full POSIX `fnmatch`, with
-  `FNM_NOESCAPE`, `FNM_PATHNAME` and `FNM_PERIOD`, in CDE's compat library;
-- `make` and `diffutils` build the copy bundled with their source (`make/build.sh` checks that it
-  is linked in).
-
-Until there is a shared one, a recipe may carry its own small copy the same way, with its
-declaration in a header of the package's own.
-
-Two more functions every port meets have a fix in the harness:
-
-- **`getpwnam`** crashes on its first call in the stock shared libc (§3.1). Compile
-  `build/pkg/common/amix-pwgr.c` and add the object to `LIBS` (`coreutils/build.sh`,
-  `rsync/build.sh`).
-- **`ftruncate`** can panic the stock kernel when it shrinks a large file to an unaligned length.
-  Link `build/pkg/common/amix-ftruncate.c` the same way (`coreutils/build.sh`); the reason is at
-  the top of that file.
+Their `fnmatch` shows the three ways: `dropbear/port/` passes a flagless one on to the stock
+`gmatch(3G)` in libgen (`-lgen`), `cde/compat/` has a full POSIX one, and `make` and `diffutils`
+build the copy bundled with their source. A new recipe lists `fnmatch` in `COMPAT`, which has every
+POSIX flag. Wide characters are still nobody's.
 
 ### 0.4 64-bit integers in formats
 
@@ -157,7 +147,9 @@ Two more functions every port meets have a fix in the harness:
   here). They also read `j` as 32 bits, but `intmax_t` is a 64-bit `long long`, so cast to
   `long long` and use `%lld`.
 
-So format 64-bit values only with `snprintf`, and parse them without `sscanf`'s `%lld`.
+So format 64-bit values with `snprintf`, or list `printf` in `COMPAT`, which prints them right in
+`printf`, `fprintf`, `vprintf` and `vfprintf` (not in `sprintf`). Parse them with `strtoll`
+(`COMPAT="strtoll"`), not with `sscanf`'s `%lld`.
 
 The **LLPRINTF gate** fails a binary that imports `printf`, `fprintf`, `vprintf`, `vfprintf`,
 `vsprintf` or `_doprnt` and has an `ll`, `j`, `q` or `L` integer conversion in its data. Fix the
@@ -180,10 +172,10 @@ The build then prints the reason instead of failing. Six recipes set it (`vim`, 
   and hides them again. §2.4 applies to the period compiler only.
 - **Missing headers.** The sysroot has no `inttypes.h`, `wchar.h`, `wctype.h`, `alloca.h`,
   `fnmatch.h`, `glob.h`, `regex.h`, `strings.h`, `getopt.h`, `err.h`, `paths.h`, `iconv.h` or
-  `termcap.h`. `stdint.h` comes from the toolchain's sysroot, and `stdbool.h` from GCC. Three ways
-  to deal with a missing header: seed configure's check as absent, patch the include, or ship a
-  small header of your own (`heirloom-tar/port/include/` has `alloca.h`, `inttypes.h` and
-  `wchar.h`). `regex.h` comes from the `regex` package (§0.7).
+  `termcap.h`. `stdint.h` comes from the toolchain's sysroot, and `stdbool.h` from GCC. Any
+  `COMPAT` line brings `inttypes.h` and `strings.h`, and `fnmatch.h` or `getopt.h` with their
+  calls (§0.3). For another: seed configure's check as absent, patch the include, or ship a
+  small header of your own (`heirloom-tar/port/include/` has `alloca.h` and `wchar.h`). `regex.h` comes from the `regex` package (§0.7).
 
 ### 0.6 configure under GCC 14
 
@@ -195,7 +187,8 @@ CC="$CC" CPP="$CC -E" CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $AMIX_CONFIGURE_LENIENT
   ./configure --host=m68k-cbm-sysv4 --prefix=$PREFIX --disable-nls $(configure_args)
 ```
 
-and then `make CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $MAKE_CFLAGS" $(make_args)`.
+and then `make CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $MAKE_CFLAGS" $(make_args)`. With `COMPAT`, the
+calls' archive is added to `LIBS` and their header directory to `CPPFLAGS` and make's `CFLAGS`.
 
 - **configure is lenient.** Probes of that era call functions they never declare, so under GCC 14
   a probe would fail on the declaration and report a library as missing when it is there.
@@ -217,7 +210,8 @@ and then `make CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $MAKE_CFLAGS" $(make_args)`.
 | a program path (`ed_PROGRAM=/usr/bin/ed`) | `AC_PATH_PROG` finds the build host's program and compiles its path in | patch |
 
 Check what configure found on the host by mistake. `grep`'s `post_configure` fails when
-`config.h` defines `HAVE_STRINGS_H`, a header Amix does not have.
+`config.h` defines `HAVE_STRINGS_H`, a header Amix does not have. Do not copy that check into a
+recipe with `COMPAT`, which supplies `strings.h` and `inttypes.h`.
 
 **configure stops on a header or function the recipe carries itself.** When configure refuses to
 go on without, say, `fnmatch.h` and `fnmatch`, and a patch or a file of the recipe provides them,
@@ -644,7 +638,7 @@ this.**
 
 **pwgr is proven** (`tar/`, 2026-09-26): `build/pkg/common/amix-pwgr.c` defines the four
 lookups, linked as a plain object into a still-**dynamic** executable; the build asserts via `nm`
-that they are `T`, never `U`.
+that they are `T`, never `U`. A new recipe writes `COMPAT="pwgr"` instead, the same source (§0.3).
 
 Also absent from the box: **`md5` and `cksum`** (`../grimoire-amix/docs/drivers/z3660-scsi-driver.md:336-337`).
 
@@ -910,7 +904,8 @@ hand-written `./configure` probes `vs[n]printf` by linking with `$CC $CFLAGS` al
 **asserts via `nm`** that `libz.a` really references `vsnprintf`/`snprintf` — checking the artifact,
 not the configure log (`zlib/README.md:26-47`). Two lessons generalise: a `NO_*`/`HAVE_*`
 macro can silently *remove* a feature rather than fail, and a probe that does not thread the
-recipe's own `LDFLAGS` cannot see the shim every package here links.
+recipe's own `LDFLAGS` cannot see a library named there. (*Period:* that was `libacompat`; under GCC
+14 `snprintf` is in libamixc99, which every link has.)
 
 The corollary is *not* that autotools are unusable — check before assuming:
 
@@ -1063,8 +1058,8 @@ several together mean *pick a different version* or *write a native tool instead
 | 1 | **Language level?** C99? **C++?** | GCC 14: gnu17 and C++ are fine (§0.1). Period: C99 declarations/loop-vars are parse errors and there is no C++ (§2.1). |
 | 2 | **Floating point?** Any FP comparison; any FP whose execution is load-bearing? | Needs an FPU or the kernel's emulation (§0.1, §1). Period: `fcmp` reversal (§2.2), constant-folding (§2.3); gate the build by disassembly. |
 | 3 | **Does it print a float?** | On an FPU-less part that alone is fatal — SIGSYS inside `_doprnt` (§1). |
-| 4 | **Missing libc calls?** `grep` the source against §0.3's list; 64-bit `printf`/`sscanf` formats (§0.4). | Each function nobody provides is code you carry; each 64-bit format goes through `snprintf`. |
-| 5 | **Does it resolve usernames?** `getpwnam`/`getpwuid` | First call crashes in the stock shared libc; link `amix-pwgr.c` (§0.3, §3.1). |
+| 4 | **Missing libc calls?** `grep` the source against the COMPAT table (§0.3); 64-bit `printf`/`sscanf` formats (§0.4). | A call in the table is a word in `COMPAT`, one that is not is code you carry (the README's [table](../README.md#calls-that-amixs-libc-lacks-compat) says how others did); each 64-bit format goes through `snprintf`. |
+| 5 | **Does it resolve usernames?** `getpwnam`/`getpwuid` | First call crashes in the stock shared libc; `COMPAT="pwgr"` (§0.3, §3.1). |
 | 6 | **Curses / screen?** | Stock SVR4 curses (static) or the `ncurses` package, without wide characters (§3.4). |
 | 7 | **`/proc` or kernel statistics?** | Rewrite against `PIOC*` ioctls; `nlist()` is untrustworthy and the count is off by one (§3.2, §3.3). |
 | 8 | **Float parsing?** `atof`/`strtod` on user input? | Exact below 1e50, drifting above, DBL_MAX catastrophically wrong (§3.5). Document the limit. |

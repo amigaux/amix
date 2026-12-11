@@ -46,6 +46,8 @@
 #   ZERO_OK            payload paths allowed to be empty files (else a
 #                      failure: a cross build's config/missing leaves a
 #                      regenerated man page or info file empty, exit 0)
+#   AMIX_LL_PRINTF_REVIEWED  why a binary that imports a libc printf function
+#                      and holds 64-bit conversions is right (else a failure)
 #
 # STOCK_PATCHED (package.sh, TOOLCHAIN=period): `<path>=<sha256>' words, each
 # a stock object of amix-system that the stage hook copies from $AMIX_SYSTEM
@@ -53,6 +55,15 @@
 # system/MANIFEST.sha256 before the stage, the payload's against the listed
 # sha256 after it; nothing may be compiled, every ELF of the payload must be
 # listed, and the listed ones are gated but never stripped.
+#
+# COMPAT (package.sh, TOOLCHAIN=gcc14): the libc calls the source needs and
+# Amix lacks, names of common/compat/'s members. They are compiled into an
+# archive of the package's own before configure (common/compat.sh);
+# STYLE=configure links it by itself, another style's recipe puts
+# $AMIX_COMPAT_LIB last on its link lines and $AMIX_COMPAT_CPPFLAGS on its
+# compile lines. After the stage every listed call must be in a staged
+# binary, and the notices file /opt/amix/doc/<NAME>/COMPAT-NOTICES is added
+# to the payload and its prototype.
 #
 # VARIANT=shared (the default) or static: a recipe with a prototype.shared
 # beside its prototype builds its shared variant with VARIANT=shared, the
@@ -103,7 +114,7 @@ fi
 python3 -I "$PKGDIR/pkgmeta" check "$HERE" >/dev/null
 STYLE=configure TOOLCHAIN=gcc14 PREFIX=/opt/amix DEPENDS= BUILD_DEPENDS= SRCDIR= PATCH_STRIP=1
 URL= SHA256= SRCPKG= APKG_DESC= CONFFILES= SYSTEM_PATHS= ESSENTIAL=no STOCK_ETC= SOURCE_EPOCH= PREBUILT= FORKPIN= FORKDIRS=
-MAN_REPLACES= STOCK_PATCHED= INSTALL_SCRIPTS=
+MAN_REPLACES= STOCK_PATCHED= INSTALL_SCRIPTS= COMPAT=
 SHARED_PKGREV= SHARED_SUMMARY= SHARED_DESC= SHARED_DEPENDS= SHARED_BUILD_DEPENDS=
 . "$HERE/package.sh"
 PROTO=$HERE/prototype BUILDNAME=$NAME
@@ -161,8 +172,10 @@ AMIX_RECIPE_TOOLCHAINS=$TOOLCHAIN
 . "$COMMON/fetch.sh"
 . "$COMMON/pkgroll.sh"
 . "$COMMON/gates.sh"
+[ -z "$COMPAT" ] || . "$COMMON/compat.sh"
+AMIX_COMPAT_CALLS= AMIX_COMPAT_LIB= AMIX_COMPAT_CPPFLAGS= AMIX_COMPAT_PRINTF_IN=
 . "$PKGDIR/styles/$STYLE.sh"
-EXTRA_CFLAGS= MAKE_CFLAGS= ASM_REVIEWED= ZERO_OK=
+EXTRA_CFLAGS= MAKE_CFLAGS= ASM_REVIEWED= ZERO_OK= AMIX_LL_PRINTF_REVIEWED=
 configure_args() { :; }
 make_args() { :; }
 pre_configure() { :; }
@@ -327,6 +340,12 @@ echo
 
 cd "$TREE"
 [ "$LAYOUT" != amix ] || amix_gate_hosttools_path "before the build" || exit 1
+# --- 2b. the libc calls Amix lacks: COMPAT (common/compat.sh) ------------------------
+if [ -n "$COMPAT" ]; then
+	echo "--- compat ---"
+	amix_compat_build || exit 1
+	echo
+fi
 # --- 3. configure (the style's) ------------------------------------------------------
 style_configure
 
@@ -416,6 +435,8 @@ if [ "$LAYOUT" = amix ]; then
 	amix_gate_hosttools_path "after the stage" || exit 1
 	amix_gate_hosttools_logs "$BUILD" || exit 1
 fi
+# COMPAT: what the payload holds of it, its notices and their prototype lines
+[ -z "$COMPAT" ] || amix_compat_payload || exit 1
 # and the payload's, the listed sha256 of an ELF object
 for e in $STOCK_PATCHED; do
 	p=${e%=*}
@@ -623,6 +644,7 @@ amix_pkgroll "$WORK" "$DEST" "$PKG" "$PKGVERSION" "$PKGOUT/$PKG-$PKGVERSION.pkg"
 	[ -z "$FORKPIN" ] || echo "source $FORKPIN $_fp_url $_fp_c digest $SRCDIGEST"
 	[ -z "$FD_LINES" ] || echo "${FD_LINES#?}"
 	LC_ALL=C sort "$BUILD/stock.list" | sed 's/^/stock /'
+	[ -z "$COMPAT" ] || amix_compat_records
 	echo "pkg $PKGOUT/$PKG-$PKGVERSION.pkg md5 $(md5sum "$PKGOUT/$PKG-$PKGVERSION.pkg" | cut -d' ' -f1) size $(stat -c%s "$PKGOUT/$PKG-$PKGVERSION.pkg")"
 	for b in $BINS; do
 		echo "sum-r $(sum -r "$b" | awk '{print $1}') $(stat -c%s "$b") ${b#$DEST}"

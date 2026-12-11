@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — make recipes/<name>: reuse and replacement together (merge of master)
+
+A reused dependency's file also replaces earlier versions of its package in out/userland/pkgs; only the file a package's own build names is copied there. `make dist` and `make userland` reuse nothing.
+
 ## 2026-12-11 — make recipes/<name> replaces the package's earlier file (79810022)
 
 Rolling one recipe after a version bump left both versions in out/userland/pkgs, and the catalogs step refused them. The rolled file now replaces the others of its package there, with one line naming them; a failed build removes nothing.
@@ -15,6 +19,13 @@ A refusal that names no recipe is given as it stands instead of by its first wor
 ## 2026-12-11 — the hand-in store carries media input images (ded0ab06)
 
 `media/inputs/<any>.handin` pins one image (`out/handin/<kit>/<name> <sha256>`); `build/pkg/handin` put, get and check cover it, and the media step places it from HANDIN_STORE. Without such a file nothing changes.
+
+## 2026-12-11 — COMPAT: the libc calls Amix lacks; unchanged dependencies are kept (59c26e70, b4751d4a, 9cc6ef51, b75c62d4)
+
+- A recipe lists the missing libc calls it needs, `COMPAT="strtoll mkstemp"`, and the build compiles them into the package from build/pkg/common/compat: 29 calls with their headers, a licence notice in the package, and gates that refuse an unknown or unused one. Each has a test that runs as m68k code on the build host and, in the compat-test package, on Amix.
+- `make recipes/<name>` no longer rebuilds a dependency that has not changed. It prints "reused", or what changed. `REBUILD=1` builds them all; `make dist` and `make userland` reuse nothing.
+- check-packages looks at INDEX.md and conf/ last, so stale generated files on a pull request hide no other fault.
+- The fetcher's message names package.sh's SHA256 as the pin. docs/ci.md says when "host tests" is expected to be red.
 
 ## 2026-12-11 — build/pkg/README.md: hooks, variables and every gate (733854a3)
 

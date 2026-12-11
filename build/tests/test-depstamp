@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+# test-depstamp: host test of build/depstamp and of what dist.sh does with it.
+#
+# MIT licence, see LICENSE at the top of the repository.
+# A throwaway checkout holds dist.sh, depstamp, pkgmeta and COMPAT's sources,
+# three recipes (top builds against mid, mid against low) and a stand-in
+# pkgbuild.sh that notes each build. make recipes/top must reuse mid and low
+# only while nothing they are made of has changed, and leave one file a package
+# in out/userland/pkgs; make userland and REBUILD=1 reuse nothing. Prints "N/N passed"; exits non-zero on any failure.
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+TOP = os.path.dirname(os.path.dirname(HERE))
+
+passed = failed = 0
+
+
+def check(what, ok, detail=""):
+    global passed, failed
+    if ok:
+        passed += 1
+    else:
+        failed += 1
+        print("FAIL %s%s" % (what, ("\n    " + detail.strip().replace("\n", "\n    ")) if detail else ""))
+
+
+def write(path, text, mode=0o644):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fp:
+        fp.write(text)
+    os.chmod(path, mode)
+
+
+def append(path, text):
+    with open(path, "a") as fp:
+        fp.write(text)
+
+
+tmp = tempfile.mkdtemp(prefix="test-depstamp.")
+try:
+    top = os.path.join(tmp, "amix")
+    for f in ("build/dist.sh", "build/depstamp", "build/pkg/layout.sh", "build/pkg/pkgmeta", "build/pkg/compatmeta",
+              "build/pkg/common/pkgtools-host.sh",
+              "build/hosttools/build.sh", "system/check-amix-system", "tools/host-setup", "toolchain/check-image",
+              "toolchain/gcc-cross-amix.pin", "toolchain/gcc14-cross-amix.pin"):
+        os.makedirs(os.path.dirname(os.path.join(top, f)), exist_ok=True)
+        shutil.copy2(os.path.join(TOP, f), os.path.join(top, f))
+    for d in ("build/pkg/styles", "build/pkg/common/compat"):
+        shutil.copytree(os.path.join(TOP, d), os.path.join(top, d))
+    log = os.path.join(tmp, "built")
+    write(os.path.join(top, "build", "pkg", "pkgbuild.sh"), """\
+. "$1/package.sh"
+n=${1##*/}; [ "$VARIANT" = static ] || [ ! -f "$1/prototype.shared" ] || n=$n-shared
+echo $n >> "%s"
+[ ! -f "%s/fail-$n" ] || exit 1
+[ ! -f "%s/edit-$n" ] || echo "# edited" >> "$1/build.sh"
+b=$AMIX_BUILD_ROOT/$n; rm -rf "$b"; mkdir -p "$b/dest" "$AMIX_BUILD_ROOT/pkg"
+f=$AMIX_BUILD_ROOT/pkg/$n-$PKGREV.pkg
+echo lib > "$b/dest/lib"; printf '# PaCkAgE DaTaStReAm\\n%%s 1 8\\n' "$PKG" > "$f"
+echo "pkg $f md5 x size 1" > "$b/BUILD.txt"
+""" % (log, tmp, tmp))
+    hb = os.path.join(top, "userland", "pkgtools", "heirloom")
+    write(os.path.join(hb, "build-host.sh"), '#!/bin/sh\nmkdir -p build-host/bin\n'
+          'for t in pkgmk pkgtrans; do echo "#!/bin/sh" > build-host/bin/$t; chmod 755 build-host/bin/$t; done\n', 0o755)
+    pkgs = os.path.join(top, "userland", "packages")
+    for name, dep, extra in (("low", "", 'COMPAT="strtoll"'), ("mid", "low", ""), ("top", "mid", "")):
+        write(os.path.join(pkgs, name, "package.sh"), """\
+NAME=%s
+PKG=%s
+VERSION=1.0
+PKGREV=1
+SUMMARY="%s 1.0 - a test"
+DESC="A test."
+CATEGORY=library
+SET=extra
+LICENSE=MIT
+URL=https://example.invalid/%s-1.0.tar.gz
+SHA256=%s
+SRCDIR=%s-1.0
+STYLE=hooks
+TOOLCHAIN=gcc14
+PREFIX=/opt/amix
+DEPENDS=""
+BUILD_DEPENDS="%s"
+%s
+""" % (name, name, name, name, "0" * 64, name, dep, extra))
+        write(os.path.join(pkgs, name, "prototype"), "i pkginfo\n")
+        write(os.path.join(pkgs, name, "build.sh"),
+              'do_build() { :; }\ndo_install() {\n\t. "$HERE/../tools/manpages.sh"\n}\n')
+        write(os.path.join(pkgs, name, "patches", "01-x.patch"), "x\n")
+    write(os.path.join(pkgs, "tools", "manpages.sh"), "# pages\n")
+    write(os.path.join(pkgs, "LICENSE"), "MIT\n")
+    write(os.path.join(top, "userland", "base", "pkg", "README"), "none here\n")
+    write(os.path.join(top, ".gitignore"), "/out/\n")
+    sysdir = os.path.join(tmp, "system")
+    write(os.path.join(sysdir, "usr", "include", "x.h"), "x\n")
+    os.makedirs(os.path.join(sysdir, "etc"))
+    write(os.path.join(top, "system", "MANIFEST.sha256"), "%s  usr/include/x.h\n" % subprocess.run(
+        ["sha256sum", os.path.join(sysdir, "usr", "include", "x.h")], stdout=subprocess.PIPE).stdout.decode()[:64])
+    write(os.path.join(top, "system", "SYMLINKS"), "")
+    for g in ("gca", "g14"):
+        write(os.path.join(tmp, g, "prefix", "bin", "m68k-elf-gcc"), "#!/bin/sh\n", 0o755)
+    write(os.path.join(tmp, "gca", "env.sh"), "")
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+                       + list(args), cwd=top, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    git("init", "-q")
+    git("add", ".")
+    git("commit", "-q", "-m", "one")
+    append(os.path.join(top, "README"), "two\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "two")
+
+    base = {k: v for k, v in os.environ.items()
+            if not k.startswith(("AMIX_", "GIT_")) and k not in ("SYSTEM", "REBUILD", "VARIANT", "DIST_OUT")}
+    base.update(SYSTEM=sysdir, DIST_HOST="1", GCA=os.path.join(tmp, "gca"), G14=os.path.join(tmp, "g14"))
+
+    def run(step="recipes/top", **env):
+        """(the packages built, the output)"""
+        write(log, "")
+        p = subprocess.run(["sh", os.path.join(top, "build", "dist.sh"), step], env=dict(base, **env),
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        with open(log) as fp:
+            return p.returncode, fp.read().split(), p.stdout.decode("utf-8", "replace")
+
+    ALL = ["low", "mid", "top"]
+    rc, built, out = run()
+    check("the first build: every package, each dependency saying why",
+          rc == 0 and built == ALL and "low is built again: it has no stamp" in out, out)
+    rc, built, out = run()
+    check("nothing changed: the dependencies are reused, with their stamps, the package asked for is built",
+          rc == 0 and built == ["top"] and "userland: low (1 of 3) reused (stamp " in out
+          and "userland: mid (2 of 3) reused (stamp " in out, out)
+    copies = os.path.join(top, "out", "userland", "pkgs")
+    shutil.rmtree(copies)
+    rc, built, out = run()
+    check("the packages of reused dependencies are in out/userland/pkgs again",
+          rc == 0 and built == ["top"] and sorted(os.listdir(copies)) == ["low-1.pkg", "mid-1.pkg", "top-1.pkg"], out)
+    # one file a package, built or reused: an earlier version goes
+    low1, low2 = "low-1.pkg", "low-2.pkg"
+    shutil.copy2(os.path.join(copies, low1), os.path.join(copies, "low-0.pkg"))
+    rc, built, out = run()
+    check("a reused dependency's file replaces an earlier one of its package",
+          rc == 0 and built == ["top"] and sorted(os.listdir(copies)) == [low1, "mid-1.pkg", "top-1.pkg"]
+          and "userland: removed from out/userland/pkgs: low-0.pkg (low-1.pkg replaces it)\n" in out, out)
+    recipe = os.path.join(pkgs, "low", "package.sh")
+    had = open(recipe).read()
+    write(recipe, had.replace("PKGREV=1", "PKGREV=2"))
+    write(os.path.join(tmp, "fail-low"), "")
+    rc, built, out = run()
+    os.unlink(os.path.join(tmp, "fail-low"))
+    check("a dependency's next version that does not build: the earlier file stays",
+          rc == 1 and built == ["low"] and sorted(os.listdir(copies)) == [low1, "mid-1.pkg", "top-1.pkg"]
+          and "removed from" not in out, out)
+    rc, built, out = run()
+    check("a dependency's next version: built, and its file replaces the earlier one",
+          rc == 0 and built == ALL and sorted(os.listdir(copies)) == [low2, "mid-1.pkg", "top-1.pkg"]
+          and "userland: removed from out/userland/pkgs: low-1.pkg (low-2.pkg replaces it)\n" in out, out)
+    rc, built, out = run()
+    check("the next version reused: the earlier one, still in out/build, does not come back",
+          rc == 0 and built == ["top"] and sorted(os.listdir(copies)) == [low2, "mid-1.pkg", "top-1.pkg"]
+          and os.path.isfile(os.path.join(top, "out", "build", "userland", "pkg", low1)) and "removed from" not in out, out)
+    write(recipe, had)
+    rc, built, out = run()
+    check("back at the earlier version: built again, one file of it",
+          rc == 0 and built == ALL and sorted(os.listdir(copies)) == [low1, "mid-1.pkg", "top-1.pkg"], out)
+    rc, built, out = run(REBUILD="1")
+    check("REBUILD=1: every package is built, and says so",
+          rc == 0 and built == ALL and "low is built again: REBUILD is set" in out, out)
+    rc, built, out = run("userland")
+    check("make userland: every package is built, whatever the stamps",
+          built == ALL and "reused" not in out, out)
+
+    def changed(what, path, why, want, text="# a change\n"):
+        """A change to PATH: WANT are built, the first saying WHY; undone, and all built again."""
+        rc, built, out = run()
+        full = path if os.path.isabs(path) else os.path.join(top, path)
+        had = open(full).read() if os.path.exists(full) else None
+        write(full, (had or "") + text, os.stat(full).st_mode & 0o777 if had is not None else 0o644)
+        rc, built, out = run()
+        check("%s: built again" % what, rc == 0 and built == want and why in out, "%s\n%s" % (built, out))
+        if had is None:
+            os.unlink(full)
+        else:
+            write(full, had, os.stat(full).st_mode & 0o777)
+
+    changed("a dependency's package.sh changed", "userland/packages/low/package.sh",
+            "low is built again: recipe changed", ALL)
+    changed("a patch changed", "userland/packages/low/patches/01-x.patch", "low is built again: recipe changed", ALL)
+    changed("a new file in the recipe, not committed", "userland/packages/low/patches/02-y.patch",
+            "low is built again: recipe changed", ALL)
+    changed("the dependency in the middle changed: not what it builds against", "userland/packages/mid/build.sh",
+            "mid is built again: recipe changed", ["mid", "top"])
+    changed("a COMPAT call it lists changed", "build/pkg/common/compat/strtoll.c",
+            "low is built again: compat strtoll changed", ALL, "/* a change */\n")
+    changed("a COMPAT call that one uses changed", "build/pkg/common/compat/strtoull.c",
+            "low is built again: compat strtoull changed", ALL, "/* a change */\n")
+    changed("a COMPAT header changed", "build/pkg/common/compat/include/stdlib.h",
+            "low is built again: compat include/ changed", ALL, "/* a change */\n")
+    changed("a file its build.sh takes from beside it changed", "userland/packages/tools/manpages.sh",
+            "low is built again: shared tools/manpages.sh changed", ALL)
+    changed("the packaging harness changed", "build/pkg/pkgbuild.sh", "low is built again: harness changed", ALL)
+    changed("the gcc14 pin changed", "toolchain/gcc14-cross-amix.pin",
+            "low is built again: toolchain changed", ALL, "\n")
+    changed("the compiler is another one", os.path.join(tmp, "g14", "prefix", "bin", "m68k-elf-gcc"),
+            "low is built again: toolchain changed", ALL)
+    changed("the host pkgtools changed", "userland/pkgtools/heirloom/NOTES",
+            "low is built again: pkgtools changed", ALL)
+    run()
+    rc, built, out = run(AMIX_IMAGE_ID="sha256:other")
+    check("another container image: built again",
+          built == ALL and "low is built again: image changed" in out, out)
+    run()
+    rc, built, out = run(VARIANT="static")
+    check("the other variant: built again", built == ALL and "low is built again: variant changed" in out, out)
+
+    run()
+    append(os.path.join(top, "build", "pkg", "common", "compat", "round.c"), "/* a change */\n")
+    rc, built, out = run()
+    check("a COMPAT call none of them lists changed: reused", built == ["top"], out)
+
+    # a commit moves the package's date where SOURCE_EPOCH is not set
+    append(os.path.join(pkgs, "low", "build.sh"), "\n")
+    run()
+    git("add", "userland/packages/low/build.sh")
+    git("commit", "-q", "-m", "three")
+    rc, built, out = run()
+    check("the recipe committed, the files the same: built again, for its date",
+          built == ALL and "low is built again: recipe's commit changed" in out, out)
+
+    # what the last build left
+    tree = os.path.join(top, "out", "build", "userland")
+    for what, act, why in (
+            ("a file of the build tree edited", lambda: append(os.path.join(tree, "low", "dest", "lib"), "x"),
+             "build tree is not as the build left it"),
+            ("a file of the build tree gone", lambda: os.unlink(os.path.join(tree, "low", "dest", "lib")),
+             "build tree is not as the build left it"),
+            ("the build tree gone", lambda: shutil.rmtree(os.path.join(tree, "low")), "it has no build tree"),
+            ("the package gone", lambda: os.unlink(os.path.join(tree, "pkg", "low-1.pkg")), "its package is gone"),
+            ("the package edited", lambda: append(os.path.join(tree, "pkg", "low-1.pkg"), "x"),
+             "package low-1.pkg is not as the build left it"),
+            ("the stamp cut short", lambda: write(os.path.join(tree, "stamps", "low"), "variant\tshared\n"),
+             "low is built again: ")):
+        run()
+        act()
+        rc, built, out = run()
+        check("%s: built again" % what, rc == 0 and "low" in built and why in out, "%s\n%s" % (built, out))
+
+    run()
+    write(os.path.join(tmp, "fail-low"), "")
+    rc, built, out = run(REBUILD="1")
+    os.unlink(os.path.join(tmp, "fail-low"))
+    rc2, built2, out2 = run()
+    check("a failed build leaves no stamp", rc == 1 and built == ["low"] and rc2 == 0 and built2[0] == "low"
+          and "low is built again: it has no stamp" in out2, out + out2)
+    write(os.path.join(tmp, "edit-low"), "")
+    run(REBUILD="1")
+    os.unlink(os.path.join(tmp, "edit-low"))
+    rc, built, out = run()
+    check("a recipe edited while it built leaves no stamp",
+          built[0] == "low" and "low is built again: it has no stamp" in out, out)
+
+    append(os.path.join(pkgs, "low", "build.sh"), 'X="$REPO/kernel"\n')
+    run()
+    rc, built, out = run()
+    check("a build.sh that reads the checkout ($REPO): never reused",
+          built == ALL and "low is built again: its build.sh reads the checkout by $REPO" in out, out)
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+print("%d/%d passed" % (passed, passed + failed))
+sys.exit(1 if failed else 0)

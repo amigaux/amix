@@ -202,7 +202,9 @@ def lock(top, out):
     # which, with the package's name and version; and the directories of
     # pinned forks a recipe copies into its source (FORKDIRS), as its BUILD.txt
     # names them: `source <pin> <url> <commit> <path> digest <sha256>`
-    stock, forkdirs = [], []
+    # `compat <call> sha256 <sha256>' and `compat include/ digest <sha256>' are
+    # the shared sources of missing libc calls it was built with (COMPAT)
+    stock, forkdirs, compat = [], [], []
     built_root = os.path.join(out, "build", "userland")
     if os.path.isdir(built_root):
         for name in sorted(os.listdir(built_root)):
@@ -219,8 +221,11 @@ def lock(top, out):
             forkdirs += ["source userland %s-%s %s" % (f[0], f[1], l[7:])
                          for l in text if l.startswith("source ") and len(l.split()) == 7
                          and l.split()[5] == "digest"]
+            compat += ["compat userland %s-%s %s" % (f[0], f[1], l[7:])
+                       for l in text if l.startswith("compat ")]
     sections.append(sorted(stock))
     sections.append(sorted(forkdirs))
+    sections.append(sorted(compat))
     # outputs
     digests = os.path.join(out, "kit", "kit.digests")
     if os.path.isfile(digests):

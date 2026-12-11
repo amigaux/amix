@@ -63,6 +63,10 @@ Commands:
                             commit moved the epoch, so a rebuild is no longer
                             the published bytes. Needs the git history of the
                             ROOTs: a shallow clone or no checkout is refused.
+                            And a published version's COMPAT members: the
+                            locks' compat lines of it must be the records
+                            common/compat gives now, since a changed member
+                            changes the package with no commit of its own.
                             A note (never a failure) names the published
                             TOOLCHAIN=gcc14 versions no published lock's run
                             built with the gcc14-cross-amix that DIR/../
@@ -86,6 +90,8 @@ Exit status: 0 good, 1 refused (each reason on stderr), 2 usage error.
 
 import argparse
 import hashlib
+import importlib.machinery
+import importlib.util
 import os
 import glob
 import re
@@ -110,7 +116,7 @@ DEFAULTS = (("STYLE", "configure"), ("TOOLCHAIN", "gcc14"),
             ("APKG_DESC", ""), ("CONFFILES", ""), ("SYSTEM_PATHS", ""),
             ("ESSENTIAL", "no"), ("STOCK_ETC", ""), ("SOURCE_EPOCH", ""),
             ("PREBUILT", ""), ("FORKPIN", ""), ("FORKDIRS", ""), ("MAN_REPLACES", ""),
-            ("STOCK_PATCHED", ""), ("INSTALL_SCRIPTS", ""),
+            ("STOCK_PATCHED", ""), ("INSTALL_SCRIPTS", ""), ("COMPAT", ""),
             ("SHARED_PKGREV", ""), ("SHARED_SUMMARY", ""), ("SHARED_DESC", ""),
             ("SHARED_DEPENDS", ""), ("SHARED_BUILD_DEPENDS", ""))
 KEYS = REQUIRED + SOURCE + tuple(k for k, _ in DEFAULTS)
@@ -498,6 +504,35 @@ def stock_problems(m, objs):
 
 
 STOCK_PATCHED_RE = re.compile(r"^(.*)=([0-9a-f]{64})$")
+
+
+def compatmeta():
+    """compatmeta, loaded as a module: what common/compat holds."""
+    path = os.path.join(HERE, "compatmeta")
+    loader = importlib.machinery.SourceFileLoader("compatmeta", path)
+    spec = importlib.util.spec_from_loader("compatmeta", loader)
+    mod = importlib.util.module_from_spec(spec)
+    sys.dont_write_bytecode = True      # no __pycache__ in the checkout
+    loader.exec_module(mod)
+    return mod
+
+
+def compat_problems(m):
+    """COMPAT: calls of common/compat, each a member that passes its own
+    checks, listed once, and only where gcc14 compiles the source."""
+    calls = words(m["COMPAT"])
+    if not calls:
+        return []
+    out = []
+    if m["TOOLCHAIN"] != "gcc14":
+        out.append("COMPAT needs TOOLCHAIN=gcc14 (TOOLCHAIN=%s)" % m["TOOLCHAIN"])
+    if m["STOCK_PATCHED"]:
+        out.append("COMPAT is set, but STOCK_PATCHED compiles nothing")
+    cm = compatmeta()
+    try:
+        return out + cm.list_problems(cm.DIR, calls)
+    except cm.Refused as e:
+        return out + str(e).split("\n")
 
 
 def stock_patched_problems(m, objs):
@@ -903,6 +938,7 @@ def problems(recipe, m):
             if not TOKEN_RE.match(d):
                 out.append("%s: '%s' is not a package name%s" % (
                     k, d, " (a floor goes in DEPENDS)" if ">=" in d else ""))
+    out += compat_problems(m)
     out += scripts_problems(recipe, m)
     out += prototype_problems(recipe, m)
     out += shared_problems(recipe, m)
@@ -1568,6 +1604,52 @@ def epoch_problems(loaded, published):
     return bad, pinned, held
 
 
+def compat_record_problems(loaded, release, locks=()):
+    """The published versions whose COMPAT sources are not those they were
+    built from. A lock that names the package file and carries `compat
+    userland <NAME>-<version> <record>' lines must carry the records of
+    today's common/compat; with no such line in any lock, the published
+    package was built without COMPAT."""
+    paths = [os.path.join(release, f) for f in sorted(os.listdir(release))
+             if re.match(r"^amix-.*\.lock$", f)] + list(locks)
+    seen = []
+    for path in paths:
+        files, recs = set(), {}
+        with open(path, errors="replace") as fp:
+            for line in fp:
+                w = line.split()
+                if len(w) >= 3 and w[0] == "pkg" and w[1].startswith("release/"):
+                    files.add(w[2])
+                elif len(w) >= 4 and w[:2] == ["compat", "userland"]:
+                    recs.setdefault(w[2], []).append(" ".join(w[3:]))
+        seen.append((os.path.basename(path), files, recs))
+    bad = []
+    for r, m in loaded:
+        calls = words(m["COMPAT"])
+        for variant in VARIANTS if has_shared(r) else ("static",):
+            v = variant_view(r, m, variant)
+            filename = "%s-%s.pkg" % (v["PKG"], pkgversion(v))
+            named = [(lock, recs.get("%s-%s" % (m["NAME"], pkgversion(v)), []))
+                     for lock, files, recs in seen if filename in files]
+            if not named:
+                continue
+            now = []
+            if calls:
+                cm = compatmeta()
+                now = cm.records(cm.DIR, calls)
+            have = [(lock, recs) for lock, recs in named if recs] or [(named[0][0], [])]
+            wrong = [(lock, recs) for lock, recs in have if sorted(recs) != sorted(now)]
+            if not wrong:
+                continue
+            lock, recs = wrong[0]
+            diff = sorted(set(w.split()[0] for w in set(recs) ^ set(now)))
+            bad.append("%s (%s): %s is published (%s), and its COMPAT sources are "
+                       "not the ones it was built from: %s; a rebuild is not the "
+                       "published bytes, so it takes a new PKGREV"
+                       % (m["NAME"], r, filename, lock, " ".join(diff)))
+    return bad
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="pkgmeta", description=__doc__.split(
         "\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1711,6 +1793,7 @@ def main(argv):
             raise Refused("epochs: cannot tell whether a published version's "
                           "epoch moved: " + "; ".join(why))
         bad, pinned, held = epoch_problems(loaded, published)
+        bad += compat_record_problems(loaded, a.release, a.locks)
         if bad:
             raise Refused("\n".join(bad))
         print("pkgmeta: %d published version(s) of %d recipe(s): %d pinned by "

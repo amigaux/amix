@@ -2,7 +2,12 @@
 
 `.github/workflows/ci.yml` runs on every push to `master` and on every pull
 request against it. It is not required for a merge yet; a red run is a
-finding to fix, not a gate.
+finding to fix, not a gate. One red is expected: the job "host tests" on an
+outside pull request that adds a package or changes a `package.sh`. Its last
+step wants `INDEX.md` and `conf/` regenerated, and a new revision of a
+published package needs its `release/carried-*` line already in
+`make -C build test`. The maintainers add both when they merge
+([CONTRIBUTING](../userland/packages/CONTRIBUTING.md#ci-on-a-pull-request)).
 
 ## What it runs
 
@@ -26,15 +31,15 @@ finding to fix, not a gate.
 | tests | kernel/drivers z3660eth host test (its parameter parser) | `make -C kernel/drivers/z3660eth/module test` |
 | tests | kernel/drivers xsurf host tests | `make -C kernel/drivers/xsurf/module test` |
 | tests | kernel/drivers zz9knet host tests | `make -C kernel/drivers/zz9knet/module test` |
-| tests | build/pkg host tests (pkgmeta, the driver, the roll's normaliser); the carried lists of this checkout (`build/pkg/check-carried`) | `make -C build test` |
+| tests | build/pkg host tests (pkgmeta, the driver, the roll's normaliser, the COMPAT members, the dependency stamps); the carried lists of this checkout (`build/pkg/check-carried`) | `make -C build test` |
 | tests | pkgtools: the host engine, then its eight suites (apkg, the kbootset consumer, conffile end to end, the no-http variant, conffile, contents-fsck, migrate, the repository tools) | `PKGTOOLS_REQUIRE="objdump fakeroot compress engine" make -C userland/pkgtools test` |
 | tests | toolchain host tests (the distfile fetch, the m68k-gnu-bin shim, check-image, the image manifest) | `sh toolchain/test-tools` |
-| tests | userland/packages and userland/base/pkg: every package.sh; `INDEX.md` and `conf/` in userland/packages current; a published version's epoch has not moved (reads the full history); every published version the recipes no longer build has its `release/carried-*` line | `make -C build check-packages` |
+| tests | userland/packages and userland/base/pkg: every package.sh; the COMPAT members and their table in the README; the shared directories and the amix pins of the kernel-space recipes; a published version's epoch has not moved (reads the full history); every published version the recipes no longer build has its `release/carried-*` line; last, `INDEX.md` and `conf/` in userland/packages current: they are stale, and the job red, on an outside pull request that changes a `package.sh`, until the maintainers regenerate them at the merge | `make -C build check-packages` |
 | kit | amix-system at its pin, checked | `system/fetch-amix-system DIR` |
 | kit | the published build container, when it is the checkout's pins; else built here (or the cached build) | `toolchain/image-pull --use dist toolchain/image.ref`, `toolchain/check-image`; else `toolchain/container-build.sh DIR amix-toolchain:ci` |
 | kit | the image's gcc14 is the pinned build (`toolchain/gcc14-cross-amix.tree`) | `toolchain/extract-g14.sh --check amix-toolchain:ci` |
 | kit | the dlm kit, its tests and every module, in the container | `toolchain/container-kit.sh amix-toolchain:ci` |
-| kit | the packaging harness selftests (68060 and gcc14 gates, one-version guard, the reproducible roll), in the container | `make -C build selftests` |
+| kit | the packaging harness selftests (68060 and gcc14 gates, one-version guard, the COMPAT calls run as m68k code, the reproducible roll, the host tools), in the container | `make -C build selftests` |
 
 The range of the privacy check is the pull request's base to its head, or for
 a push the previous tip of `master` to the new one. When a push has no previous

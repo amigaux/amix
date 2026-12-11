@@ -1,0 +1,42 @@
+#
+# prototype -- compat-test: the tests of build/pkg/common/compat/tests.
+# The driver adds the lines of the COMPAT notices file.
+#
+i pkginfo
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+d none /opt/amix/bin 0755 root sys
+d none /opt/amix/lib 0755 root sys
+d none /opt/amix/lib/compat-test 0755 root sys
+f none /opt/amix/bin/compat-test 0755 root bin
+f none /opt/amix/lib/compat-test/LIST 0644 root bin
+f none /opt/amix/lib/compat-test/asprintf 0755 root bin
+f none /opt/amix/lib/compat-test/atoll 0755 root bin
+f none /opt/amix/lib/compat-test/clock_gettime 0755 root bin
+f none /opt/amix/lib/compat-test/fnmatch 0755 root bin
+f none /opt/amix/lib/compat-test/ftruncate 0755 root bin
+f none /opt/amix/lib/compat-test/getaddrinfo 0755 root bin
+f none /opt/amix/lib/compat-test/getopt_long 0755 root bin
+f none /opt/amix/lib/compat-test/getpagesize 0755 root bin
+f none /opt/amix/lib/compat-test/gmtime_r 0755 root bin
+f none /opt/amix/lib/compat-test/include 0755 root bin
+f none /opt/amix/lib/compat-test/inet_aton 0755 root bin
+f none /opt/amix/lib/compat-test/inet_ntop 0755 root bin
+f none /opt/amix/lib/compat-test/inet_pton 0755 root bin
+f none /opt/amix/lib/compat-test/isblank 0755 root bin
+f none /opt/amix/lib/compat-test/localtime_r 0755 root bin
+f none /opt/amix/lib/compat-test/mkstemp 0755 root bin
+f none /opt/amix/lib/compat-test/nanosleep 0755 root bin
+f none /opt/amix/lib/compat-test/printf 0755 root bin
+f none /opt/amix/lib/compat-test/pwgr 0755 root bin
+f none /opt/amix/lib/compat-test/round 0755 root bin
+f none /opt/amix/lib/compat-test/setenv 0755 root bin
+f none /opt/amix/lib/compat-test/strndup 0755 root bin
+f none /opt/amix/lib/compat-test/strnlen 0755 root bin
+f none /opt/amix/lib/compat-test/strtof 0755 root bin
+f none /opt/amix/lib/compat-test/strtoimax 0755 root bin
+f none /opt/amix/lib/compat-test/strtok_r 0755 root bin
+f none /opt/amix/lib/compat-test/strtoll 0755 root bin
+f none /opt/amix/lib/compat-test/strtoull 0755 root bin
+f none /opt/amix/lib/compat-test/strtoumax 0755 root bin
+f none /opt/amix/lib/compat-test/vasprintf 0755 root bin

@@ -17,6 +17,10 @@ make tools SYSTEM=../amix-system             # the build container
 make recipes/grep SYSTEM=../amix-system
 ```
 
+For a pull request, work in a clone of your fork and on a branch, never on `master`:
+`git checkout -b add-foo master`
+([the git steps](../CONTRIBUTING.md#the-git-steps-from-a-fork)).
+
 What the host needs is in [`docs/BUILDING.md`](../../../docs/BUILDING.md#what-you-need). A build
 leaves:
 
@@ -28,14 +32,15 @@ leaves:
 | `out/userland/pkgs/<PKG>-<VERSION>-<PKGREV>.pkg` | the rolled package |
 
 Each run starts again from the tarball: it unpacks a fresh tree, applies the patches, configures
-and builds. `make recipes/<name>` also builds every package the recipe's `BUILD_DEPENDS` names,
-before it, on every run.
+and builds. `make recipes/<name>` first builds every package the recipe's `BUILD_DEPENDS` names,
+unless its last build still holds ([what is built again](../README.md#what-is-built-again)).
 
 ## 2. Choose the tool and its name
 
-- Read [`porting.md`](porting.md) §0.3 and §0.7 against the program: libc functions nobody
-  provides, wide characters, large files, locales. A program that needs many of them may be easier
-  in an older release (§4).
+- Read [`porting.md`](porting.md) §0.3 and §0.7 against the program: libc functions Amix lacks (most
+  are a word in `package.sh`'s [`COMPAT`](../README.md#calls-that-amixs-libc-lacks-compat)), wide
+  characters, large files, locales. A program that needs many of them may be easier in an older
+  release (§4).
 - `NAME` is the catalog name and the directory's name. `PKG`, the SVR4 package instance, is at
   most 9 characters. [`../INDEX.md`](../INDEX.md) lists the names taken.
 
@@ -77,10 +82,11 @@ TOOLCHAIN=gcc14
 PREFIX=/opt/amix
 DEPENDS=""
 BUILD_DEPENDS=""
+COMPAT=""                # missing libc calls, e.g. "strtoll mkstemp"
 ```
 
 - **Required:** `NAME`, `PKG`, `VERSION`, `PKGREV` (digits only), `SUMMARY`, `DESC`, `CATEGORY`,
-  `SET`, `LICENSE`, and `URL` with `SHA256` unless the source is in the tree. The last five lines
+  `SET`, `LICENSE`, and `URL` with `SHA256` unless the source is in the tree. The last six lines
   above are the defaults written out.
 - `SUMMARY` and `DESC` are one line each, without `|`.
 - **`CATEGORY`** is one of: system, network, utility, archive, library, shell, language, text,
@@ -173,13 +179,15 @@ All hooks run in the source tree. `STYLE=make` is for a plain Makefile: it passe
 - `ZERO_OK`: payload paths allowed to be empty files;
 - `AMIX_LL_PRINTF_REVIEWED`: why the 64-bit `printf` formats are safe (§0.4).
 
-**Variables a hook may use.** At the top of `build.sh`: every `package.sh` key (`$NAME`,
-`$VERSION`, `$PREFIX`, …), `$HERE` (the package directory), `$COMMON` (`build/pkg/common`),
-`$REPO` (the checkout), `$VARIANT` (`static` or `shared`), and the toolchain: `$CC`, `$CXX`, `$AR`,
-`$RANLIB`, `$LD`, `$NM`, `$STRIP`, `$OBJDUMP`, `$READELF`, `$AMIX_CFLAGS`, `$AMIX_SYSROOT`,
-`$AMIX_BUILD_ROOT`, `$AMIX_GCC14_DECLS`. Inside a hook, also `$BUILD` (this build's directory),
-`$TREE` (the source tree), `$DEST` (the staging root) and the function `dep_tree`. These four are
-set after `build.sh` is read, so use them only inside hooks.
+**Variables a hook may use.** At the top of `build.sh`: every `package.sh` key (`$NAME`, `$VERSION`,
+`$PREFIX`, …), `$HERE` (the package directory), `$COMMON` (`build/pkg/common`), `$REPO` (the
+checkout), `$VARIANT` (`static` or `shared`), and the toolchain: `$CC`, `$CXX`, `$AR`, `$RANLIB`,
+`$LD`, `$NM`, `$STRIP`, `$OBJDUMP`, `$READELF`, `$AMIX_CFLAGS`, `$AMIX_SYSROOT`, `$AMIX_BUILD_ROOT`,
+`$AMIX_GCC14_DECLS`. Inside a hook, also `$BUILD` (this build's directory), `$TREE` (the source
+tree), `$DEST` (the staging root) and the function `dep_tree`. These four are set after `build.sh`
+is read, so use them only inside hooks. The same goes for `$AMIX_COMPAT_LIB` and
+`$AMIX_COMPAT_CPPFLAGS`, the archive and the header flags of the `COMPAT` calls, which a
+configure-style build gets without your help.
 
 ## 6. Patches
 
@@ -281,8 +289,8 @@ layout; write a page of your own where upstream has none. The rules are in
 
 > **Warning: `pkgmeta check` does not report upstream's layout as wrong.** A page staged the way
 > upstream installs it, `$PREFIX/man/man1/<name>.1`, counts as a page, and nothing in the build
-> complains, but the box's `man` does not find it there. Relay it in `stage()` with the last
-> three lines of the skeleton's hook (section 4):
+> complains, but the box's `man` does not find it there. Move it to its place in `stage()`
+> with the last three lines of the skeleton's hook (section 4):
 >
 > ```sh
 > . "$HERE/../tools/manpages.sh"

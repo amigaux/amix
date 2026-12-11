@@ -15,8 +15,9 @@ STEPS = dist tools kit kernel-k30 kernel-k46 modules drivers kspace userland apk
 # passed on to dist.sh in the environment: two rolls at once each take a
 # DIST_OUT of their own (make recipes/cde DIST_OUT=out/roll2).
 # DIST_NETWORK=none runs the steps' containers with no network, every input
-# from the caches.
-export SYSTEM LOCK VARIANT DIST_OUT DIST_NETWORK
+# from the caches. REBUILD=1 makes recipes/<name> build every package it
+# depends on again (dist.sh).
+export SYSTEM LOCK VARIANT DIST_OUT DIST_NETWORK REBUILD
 
 $(STEPS):
 	sh dist.sh $@
@@ -27,6 +28,7 @@ recipes/% drivers/%:
 test:
 	python3 -I pkg/tests/test-pkgmeta
 	python3 -I pkg/tests/test-pkgbuild
+	python3 -I pkg/tests/test-compat
 	python3 -I pkg/tests/test-s5mark
 	python3 -I pkg/tests/test-conffile
 	python3 -I pkg/tests/test-dsnorm
@@ -43,6 +45,7 @@ test:
 	python3 -I pkg/tests/test-manpages
 	python3 -I tests/test-dist
 	python3 -I tests/test-nightly
+	python3 -I tests/test-depstamp
 	python3 -I tests/test-lock
 	python3 -I tests/test-together
 	python3 -I tests/test-carried

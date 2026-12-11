@@ -8,6 +8,12 @@
 style_configure() {
 	echo "--- cross-configure ---"
 	pre_configure
+	# COMPAT's archive after whatever the recipe links, its header overlay
+	# before what the recipe's CPPFLAGS add
+	if [ -n "${AMIX_COMPAT_LIB:-}" ]; then
+		export LIBS="${LIBS:+$LIBS }$AMIX_COMPAT_LIB"
+		export CPPFLAGS="$AMIX_COMPAT_CPPFLAGS${CPPFLAGS:+ $CPPFLAGS}"
+	fi
 	CC="$CC" CPP="$AMIX_CPP" \
 	CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $AMIX_CONFIGURE_LENIENT" \
 	./configure --host="$AMIX_HOST_TRIPLET" --prefix="$AMIX_PREFIX" --disable-nls \
@@ -22,5 +28,6 @@ style_configure() {
 
 # style_make: make with the recipe's make_args; configure chose the tools.
 style_make() {
-	make CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $MAKE_CFLAGS" $(make_args)
+	# a Makefile need not use CPPFLAGS: the overlay is in CFLAGS as well
+	make CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $MAKE_CFLAGS${AMIX_COMPAT_CPPFLAGS:+ $AMIX_COMPAT_CPPFLAGS}" $(make_args)
 }

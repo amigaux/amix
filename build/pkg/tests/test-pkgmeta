@@ -791,6 +791,19 @@ try:
     rc, out = check_packages(cp)
     check("check-packages refuses after a package.sh change", rc == 1, out)
 
+    # --- COMPAT: the libc calls Amix lacks, from common/compat ------------------------
+    cr = os.path.join(tmp, "compat")
+    rc, out, err = run("check", recipe(cr, "cgood", COMPAT='"ftruncate, pwgr"'))
+    check("COMPAT: two members, a comma between", rc == 0, err)
+    refused("COMPAT: a call that is no member", ("check", recipe(cr, "cnone", COMPAT="nosuch")),
+            "COMPAT: no call nosuch in build/pkg/common/compat")
+    refused("COMPAT: a symbol inside a member names the member", ("check", recipe(cr, "cin", COMPAT="getpwnam")),
+            "COMPAT: getpwnam is in the member pwgr; list that")
+    refused("COMPAT: a call twice", ("check", recipe(cr, "ctwice", COMPAT='"pwgr pwgr"')),
+            "COMPAT lists pwgr twice")
+    refused("COMPAT: only gcc14", ("check", recipe(cr, "cperiod", COMPAT="pwgr", TOOLCHAIN="period")),
+            "COMPAT needs TOOLCHAIN=gcc14 (TOOLCHAIN=period)")
+
     # --- epochs: a published version's epoch has not moved ---------------------------
     def git(where, *args, env=None):
         e = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
@@ -878,6 +891,37 @@ try:
     check("epochs: --lock adds a lock's published versions",
           rc == 0 and "carry-2.0-2.pkg" in out, err or out)
     os.remove(os.path.join(erel, "x.lock"))
+    # a published version's COMPAT sources: the records in its lock
+    compatmeta = os.path.join(os.path.dirname(HERE), "compatmeta")
+    recs = subprocess.run([sys.executable, "-I", compatmeta, "records", "ftruncate"], check=True,
+                          stdout=subprocess.PIPE).stdout.decode().splitlines()
+    with_compat = read(pkgsh) + "COMPAT=ftruncate\n"
+    without = read(pkgsh)
+    clock = os.path.join(erel, "amix-1.1-x.lock")
+
+    def lock_of(lines):
+        write(clock, "#amix-lock 1\n" + "".join("compat userland pubd-1.0-2 %s\n" % l for l in lines)
+              + "pkg release/1.1 pubd-1.0-2.pkg 10 %s\n" % ("0" * 64))
+    write(pkgsh, with_compat)
+    refused("epochs: COMPAT added to a published version is refused",
+            ("epochs", eroot, "--release", erel),
+            "pubd-1.0-2.pkg is published (amix-1.1-published.lock), and its COMPAT sources are not the ones "
+            "it was built from: ftruncate include/")
+    lock_of(recs)
+    rc, out, err = epochs()
+    check("epochs: COMPAT as the lock records it passes", rc == 0, err or out)
+    lock_of(["ftruncate sha256 " + "0" * 64] + recs[1:])
+    refused("epochs: a member changed since the published build is refused, named",
+            ("epochs", eroot, "--release", erel), "built from: ftruncate; a rebuild is not the published bytes")
+    lock_of(recs)
+    write(pkgsh, without)
+    refused("epochs: COMPAT dropped from a published version is refused",
+            ("epochs", eroot, "--release", erel), "its COMPAT sources are not the ones")
+    write(pkgsh, with_compat.replace("PKGREV=2", "PKGREV=3"))
+    rc, out, err = epochs()
+    check("epochs: with a new PKGREV it passes", rc == 0, err or out)
+    write(pkgsh, without)
+    os.remove(clock)
     shallow = os.path.join(tmp, "epochs-shallow")
     subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + ep, shallow], check=True,
                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)

@@ -21,7 +21,7 @@ in [`build/pkg/README.md`](../../build/pkg/README.md).
   - `tests/smoke.sh`: the on-box acceptance check;
   - `README.md`: what the port needed, and why.
 - **The shared harness** (the build environment, the fetcher, the gates, the roll, `amix-cpp`,
-  the `amix-pwgr.c` and `amix-ftruncate.c` shims) is in `build/pkg/common/`, and the driver is
+  the libc calls `COMPAT` takes) is in `build/pkg/common/`, and the driver is
   `build/pkg/pkgbuild.sh`. Both belong to the build framework; a change there is a change to
   `build/`, not to a package.
 - **The generated files**, `INDEX.md` and the catalog fragments in `conf/`, are made from every
@@ -97,9 +97,10 @@ A pull request for a package touches only that package's directory:
 - [ ] A changed published package has a new `PKGREV`, or a literal `SOURCE_EPOCH` (rule 8). A new
       package sets no `SOURCE_EPOCH`
       ([`docs/first-package.md`](docs/first-package.md#11-the-epoch-commit-first)).
-- [ ] `python3 -I build/pkg/pkgmeta check userland/packages/<name>` and `make -C build test` pass
-      on your machine. `make -C build check-packages` passes only with the generated files
-      regenerated; to run it anyway, see
+- [ ] `python3 -I build/pkg/pkgmeta check userland/packages/<name>` and `make -C build test` pass on
+      your machine (a new revision of a published package: see
+      [CI on a pull request](#ci-on-a-pull-request)). `make -C build check-packages` passes only with
+      the generated files regenerated; to run it anyway, see
       [The generated files](#the-generated-files-for-maintainers-and-to-check-locally).
 - [ ] `make recipes/<name> SYSTEM=…` builds the package with every gate passing.
 - [ ] The README's **Test result** says what you ran on an Amix system. A smoke test run on a box
@@ -111,6 +112,7 @@ A pull request for a package touches only that package's directory:
 ### What the maintainers do when they merge
 
 - regenerate `INDEX.md` and `conf/` with the two commands below, and commit them;
+- for a new revision of a published package, add the old one's line to `release/carried-*`;
 - add the package's licence to [`NOTICE`](NOTICE);
 - upload the copy of a new source (`URL` and `SHA256`) to `amigaux/amix-distfiles`, which the CI
   job "source copies of changed pins" checks;
@@ -126,8 +128,17 @@ A pull request for a package touches only that package's directory:
 - **"host tests" is red until the merge** on a pull request that adds a package or changes a
   `package.sh`. Its last step, "userland packages check (packages, base/pkg)", runs
   `make -C build check-packages`, which fails because `INDEX.md` and `conf/` are not regenerated
-  in the pull request. That is expected and nothing for you to fix; the other steps of the job
-  should pass.
+  in the pull request. That is expected and nothing for you to fix when its last message says that
+  `INDEX.md` or `conf/` is out of date: they are checked last, so everything before them passed.
+  Any other message is about your change.
+- **A new revision of a published package also fails `make -C build test`**, on your machine and in
+  the step "build/pkg host tests", with `[FAIL] carried: …`. The published revision needs a line in
+  `release/carried-*`, which a maintainer adds at the merge. The job stops at that step, so run
+  `make -C build check-packages` yourself: it should get as far as the same message.
+- **"privacy check (public classes)" refuses private network addresses** (10.x, 172.16–31.x,
+  192.168.x) in any line a commit adds. Use 192.0.2.x or 127.0.0.1 in tests and examples. Run it
+  before you push: `tools/privacy-check --range upstream/master..HEAD`. A later commit that takes
+  the line out does not help: amend the commit that added it.
 - **"source copies of changed pins" is red for a new source** until a maintainer uploads its copy.
 - CI is not yet required for a merge.
 

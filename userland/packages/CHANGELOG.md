@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — Docs: missing libc calls, what is built again, CI on a pull request (bd4d64b7, c9903f43, 97940a20, 09d00814)
+
+README has a section on COMPAT with the table of calls, what is found elsewhere and how to add one, and says when a dependency is built again. The porting guides send missing calls there. CONTRIBUTING says which CI failures to expect, also for a new revision of a published package, and that private network addresses are refused. cde's build.sh renames its COMPAT variable to CDE_COMPAT; the package is the same bytes.
+
 ## 2026-12-11 — docs/testing.md: testing a package without an Amiga (6967192a)
 
 A new page: upstream Amiberry 8.5.0 or later releases, the ready-installed 68030 image from the amix-media release, amigaux.org's amigaux-a3000-030-scsi.uae, `trap '' PIPE` before starting, root's password, the copy by scp -O or tar over ssh into an emptied /tmp/pks, guest.sh over ssh, an optional apkg update/upgrade, what to paste into a pull request, troubleshooting and what is not tested. Every command was run end to end with bzip2 1.0.8-5. tools/pkg-smoke/README.md says what prepare.sh stages and what guest.sh does and prints. README.md and docs/first-package.md link the page instead of BUILDING.md.

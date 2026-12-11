@@ -20,14 +20,14 @@ RROOT="$AMIX_BUILD_ROOT/regex/dest/opt/amix"
 # headers and the calls CDE uses that Amix's libc lacks; built under $BUILD,
 # which the harness sets after this file is read (cde_vars)
 cde_vars() {
-	COMPAT="$BUILD/compat"
-	CDE_CPPFLAGS="-I$COMPAT -I$XROOT/include -I$MROOT/include -I$JROOT/include -I$RROOT/include"
+	CDE_COMPAT="$BUILD/compat"
+	CDE_CPPFLAGS="-I$CDE_COMPAT -I$XROOT/include -I$MROOT/include -I$JROOT/include -I$RROOT/include"
 	# the static build links libjpeg, regex and the C++ runtime from their
 	# archives: a directory holding only those comes first, as libjpeg, regex and
 	# the toolchain (libstdc++.so.6, since gcc14-cross-amix 276ef49) also have
 	# shared ones
 	ALIB="$BUILD/alib"
-	CDE_LDFLAGS="-L$ALIB -L$XROOT/lib -L$MROOT/lib -L$JROOT/lib -L$RROOT/lib -L$COMPAT/lib"
+	CDE_LDFLAGS="-L$ALIB -L$XROOT/lib -L$MROOT/lib -L$JROOT/lib -L$RROOT/lib -L$CDE_COMPAT/lib"
 	# the shared variant: CDE's libraries shared too, linked against the shared X,
 	# Motif, libjpeg and regex through one directory of links (the staged .so links
 	# name the box's paths), with the box's paths as the run-time search path
@@ -39,7 +39,7 @@ cde_vars() {
 		CDE_XLIBDIR="$SHLIB"
 		CDE_LIBKIND="--enable-shared --disable-static"
 		CDE_PIC=-fPIC
-		CDE_LDFLAGS="-L$SHLIB -L$COMPAT/lib -Wl,-rpath-link,$SHLIB -Wl,-rpath,$PREFIX/lib:/opt/amix/X11R6/lib:/opt/amix/lib"
+		CDE_LDFLAGS="-L$SHLIB -L$CDE_COMPAT/lib -Wl,-rpath-link,$SHLIB -Wl,-rpath,$PREFIX/lib:/opt/amix/X11R6/lib:/opt/amix/lib"
 		# libtool's SVR4 vendor table lacks `cbm': pass_all, as for the vendors it
 		# knows, keeps each library's dependency libraries in its link
 		CDE_SEEDS="$CDE_SEEDS lt_cv_deplibs_check_method=pass_all lt_cv_archive_cmds_need_lc=no"
@@ -154,30 +154,30 @@ mvar() {	# mvar DIR VAR
 }
 
 build_compat() {
-	rm -rf -- "${COMPAT:?}"
-	cp -R "$HERE/compat" "$COMPAT"
-	$CC $AMIX_CFLAGS $CDE_PIC -Wall -I"$COMPAT" -include "$AMIX_GCC14_DECLS" -fno-builtin-round \
-		-c -o "$COMPAT/lib/amix-compat.o" "$COMPAT/lib/amix-compat.c" || exit 1
+	rm -rf -- "${CDE_COMPAT:?}"
+	cp -R "$HERE/compat" "$CDE_COMPAT"
+	$CC $AMIX_CFLAGS $CDE_PIC -Wall -I"$CDE_COMPAT" -include "$AMIX_GCC14_DECLS" -fno-builtin-round \
+		-c -o "$CDE_COMPAT/lib/amix-compat.o" "$CDE_COMPAT/lib/amix-compat.c" || exit 1
 	# basename in a member of its own: only a link that puts compat ahead of
 	# libgen (the shared variant) takes it; mkstemp, wcslen and fnmatch too:
 	# dtksh links libast's, ahead of compat
-	_co="$COMPAT/lib/amix-compat.o"
+	_co="$CDE_COMPAT/lib/amix-compat.o"
 	for _f in basename mkstemp wcslen fnmatch; do
-		$CC $AMIX_CFLAGS $CDE_PIC -Wall -I"$COMPAT" -include "$AMIX_GCC14_DECLS" \
-			-c -o "$COMPAT/lib/$_f.o" "$COMPAT/lib/$_f.c" || exit 1
-		_co="$_co $COMPAT/lib/$_f.o"
+		$CC $AMIX_CFLAGS $CDE_PIC -Wall -I"$CDE_COMPAT" -include "$AMIX_GCC14_DECLS" \
+			-c -o "$CDE_COMPAT/lib/$_f.o" "$CDE_COMPAT/lib/$_f.c" || exit 1
+		_co="$_co $CDE_COMPAT/lib/$_f.o"
 	done
 	# the shared variant: sysinfo too (sysinfo.S: libc.so.1 does not export it),
 	# and a position-independent __fixdfdi ahead of libgcc.a's, whose absolute
 	# jsr to __fixunsdfdi is a text relocation (fixdfdi.c; it goes away when the
 	# toolchain's libgcc is position-independent)
 	if [ "$CDE_VARIANT" = shared ]; then
-		$CC $AMIX_CFLAGS -c -o "$COMPAT/lib/sysinfo.o" "$COMPAT/lib/sysinfo.S" || exit 1
-		$CC $AMIX_CFLAGS $CDE_PIC -Wall -c -o "$COMPAT/lib/fixdfdi.o" "$COMPAT/lib/fixdfdi.c" || exit 1
-		_co="$_co $COMPAT/lib/sysinfo.o $COMPAT/lib/fixdfdi.o"
+		$CC $AMIX_CFLAGS -c -o "$CDE_COMPAT/lib/sysinfo.o" "$CDE_COMPAT/lib/sysinfo.S" || exit 1
+		$CC $AMIX_CFLAGS $CDE_PIC -Wall -c -o "$CDE_COMPAT/lib/fixdfdi.o" "$CDE_COMPAT/lib/fixdfdi.c" || exit 1
+		_co="$_co $CDE_COMPAT/lib/sysinfo.o $CDE_COMPAT/lib/fixdfdi.o"
 	fi
-	$AR rc "$COMPAT/lib/libamixcompat-cde.a" $_co || exit 1
-	$RANLIB "$COMPAT/lib/libamixcompat-cde.a"
+	$AR rc "$CDE_COMPAT/lib/libamixcompat-cde.a" $_co || exit 1
+	$RANLIB "$CDE_COMPAT/lib/libamixcompat-cde.a"
 }
 
 # the build host's tools: programs the build runs that are built in this tree
@@ -428,7 +428,7 @@ build() {
 	# libtool hands that option to program links only
 	if [ "$CDE_VARIANT" = shared ]; then
 		for d in lib/DtHelp lib/DtSearch; do
-			make -C "$d" CPPFLAGS="$(sed -n 's/^CPPFLAGS = //p' Makefile) -include $AMIX_GCC14_DECLS -include $COMPAT/libm-weak.h" "$@" \
+			make -C "$d" CPPFLAGS="$(sed -n 's/^CPPFLAGS = //p' Makefile) -include $AMIX_GCC14_DECLS -include $CDE_COMPAT/libm-weak.h" "$@" \
 				> "$BUILD/make-${d#lib/}.log" 2>&1 || { tail -30 "$BUILD/make-${d#lib/}.log" >&2; echo "[FAIL] make $d" >&2; exit 1; }
 		done
 		make_cde -C util "$@" > "$BUILD/make-util.log" 2>&1 || { tail -30 "$BUILD/make-util.log" >&2; echo "[FAIL] make util" >&2; exit 1; }
@@ -457,7 +457,7 @@ build() {
 	if [ "$CDE_VARIANT" = shared ]; then
 		_po=$(find lib -path '*/.libs/*.o' | LC_ALL=C sort)
 		[ -n "$_po" ] || { echo "[FAIL] the shared variant built no PIC objects" >&2; exit 1; }
-		python3 -I "$G14TOOLS/check-got-addend.py" $_po "$COMPAT"/lib/*.o > "$BUILD/got-addend.log" 2>&1 || {
+		python3 -I "$G14TOOLS/check-got-addend.py" $_po "$CDE_COMPAT"/lib/*.o > "$BUILD/got-addend.log" 2>&1 || {
 			tail -20 "$BUILD/got-addend.log" >&2; echo "[FAIL] check-got-addend" >&2; exit 1; }
 		echo "  check-got-addend: $(echo "$_po" | wc -l) PIC objects and compat clean"
 	fi

@@ -660,6 +660,10 @@ amix_gate_datastrings() {
 # to format single conversions it has already split off (never an ll one), so
 # its presence proves nothing; with ll strings present it is reported for a
 # human to check that no ll conversion reaches libc sprintf directly.
+# A binary that holds COMPAT's printf member (its amix_compat_printf mark, or,
+# once stripped, its path in AMIX_COMPAT_PRINTF_IN, which amix_compat_payload
+# sets from the mark) defines the four names and prints ll right through them,
+# and the line says so; vsprintf and _doprnt stay libc's and still fail.
 # Only the data sections are read (amix_gate_datastrings): code bytes read as
 # text can spell a conversion ("%Lo" from an address operand and an opcode).
 amix_gate_g14_llprintf() {
@@ -668,6 +672,12 @@ amix_gate_g14_llprintf() {
 	_gl_imp=$(echo "$_gl_all" | grep -xE '_?(printf|fprintf|vprintf|vfprintf|vsprintf|_doprnt)' | tr '\n' ' ')
 	_gl_spr=$(echo "$_gl_all" | grep -xE '_?sprintf' | tr '\n' ' ')
 	_gl_fmt=$(amix_gate_datastrings "$_gl_f" | grep -E "%[-+ #0'0-9.*]*(ll|j|q|L)[diouxX]" | sort -u)
+	_gl_own=
+	case " ${AMIX_COMPAT_PRINTF_IN:-} " in
+	*" $_gl_f "*) _gl_own=yes ;;
+	*) ! "$NM" "$_gl_f" 2>/dev/null | grep ' a amix_compat_printf$' >/dev/null || _gl_own=yes ;;
+	esac
+	[ -z "$_gl_own" ] || _gl_own="; printf, fprintf, vprintf and vfprintf are COMPAT's, which print them right"
 	_gl_rc=0
 	if [ -z "$_gl_fmt" ]; then
 		echo "  LLPRINTF ok  $(basename "$_gl_f"): no ll/j/q/L integer conversion in its data sections"
@@ -680,14 +690,14 @@ amix_gate_g14_llprintf() {
 	elif [ -n "$_gl_imp" ]; then
 		echo "  LLPRINTF reviewed $(basename "$_gl_f"): $AMIX_LL_PRINTF_REVIEWED"
 	elif [ -n "$_gl_spr" ]; then
-		echo "  LLPRINTF note $(basename "$_gl_f"): 64-bit conversions present and libc sprintf imported"
+		echo "  LLPRINTF note $(basename "$_gl_f"): 64-bit conversions present and libc sprintf imported$_gl_own"
 		echo "           (libamixc99 uses it for single non-ll conversions); review that no ll"
 		echo "           conversion reaches libc sprintf directly:"
 		echo "$_gl_fmt" | sed 's/^/             /'
 	else
-		echo "  LLPRINTF ok  $(basename "$_gl_f"): 64-bit conversions present, no libc printf-family import"
+		echo "  LLPRINTF ok  $(basename "$_gl_f"): 64-bit conversions present, no libc printf-family import$_gl_own"
 	fi
-	unset _gl_f _gl_all _gl_imp _gl_spr _gl_fmt
+	unset _gl_f _gl_all _gl_imp _gl_spr _gl_fmt _gl_own
 	return $_gl_rc
 }
 

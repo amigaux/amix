@@ -141,8 +141,9 @@ Beyond that:
   (the image's packages, by date, when the images are built here), and the
   package sources' own sites. Every download is pinned by commit or sha256.
   `AMIX_DISTFILES=<dir>` names a directory of distfiles to take first. What is
-  fetched is kept in `out/cache`. The snapshot service answers 5xx at times, for
-  minutes or longer. The two packages fetched before the image build fall back
+  fetched is kept: the userland packages' tarballs in
+  `out/build/userland/<name>/src`, everything else in `out/cache`. The snapshot
+  service answers 5xx at times, for minutes or longer. The two packages fetched before the image build fall back
   to our copy on amix-distfiles, and say so in one line (`snapshot.ubuntu.com
   did not answer (…); took our copy: …`); a source whose site is down is
   taken the same way. apt inside the image build tries 4 times, 2 minutes

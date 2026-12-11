@@ -367,6 +367,16 @@ if amix_gate_g14_llprintf "$T/ll" >/dev/null 2>&1; then fail "ll-printf gate pas
 AMIX_LL_PRINTF_REVIEWED="selftest" amix_gate_g14_llprintf "$T/ll" >/dev/null 2>&1 || fail "ll-printf gate ignored AMIX_LL_PRINTF_REVIEWED"
 amix_gate_g14_llprintf "$T/llsn" >/dev/null 2>&1 || fail "ll-printf gate rejected snprintf-only use"
 ok "ll-printf gate rejects printf(\"%lld\"), honours a review, passes snprintf-only"
+# COMPAT's printf member: the four names defined in the binary, its mark in
+# the symbol table, or the path compat.sh recorded once it is stripped
+printf '#include <stdio.h>\n#include <stdarg.h>\n__asm__("amix_compat_printf = 1");\nint printf(const char *f, ...) { char b[99]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a); return fputs(b, stdout); }\nint main(int c, char **v) { printf("%%lld %%s\\n", (long long)c, v[0]); return 0; }\n' > "$T/llown.c"
+$CC $AMIX_CFLAGS -fno-builtin -o "$T/llown" "$T/llown.c"
+amix_gate_g14_llprintf "$T/llown" | grep "are COMPAT's, which print them right" >/dev/null || fail "ll-printf gate does not name COMPAT's printf"
+"$STRIP" "$T/llown"
+if amix_gate_g14_llprintf "$T/llown" | grep "COMPAT" >/dev/null; then fail "ll-printf gate names COMPAT for a stripped program nothing recorded"; fi
+AMIX_COMPAT_PRINTF_IN=" $T/llown" amix_gate_g14_llprintf "$T/llown" | grep "are COMPAT's" >/dev/null || fail "ll-printf gate ignored AMIX_COMPAT_PRINTF_IN"
+if AMIX_COMPAT_PRINTF_IN=" $T/ll" amix_gate_g14_llprintf "$T/ll" >/dev/null 2>&1; then fail "ll-printf gate passed an import of libc's printf"; fi
+ok "ll-printf gate passes a program with COMPAT's printf and says so, still fails one that imports libc's"
 # only the data sections count: "%lld" as bytes in .text (code read as text)
 # passes, the same in .data fails, and a file without section headers is
 # read whole

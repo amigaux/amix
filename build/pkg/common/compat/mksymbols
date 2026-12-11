@@ -1,0 +1,50 @@
+#!/bin/sh
+# mksymbols: the symbols file, what the stock and toolchain libraries define.
+#
+# MIT licence, see LICENSE at the top of the repository.
+#
+#     sh build/pkg/common/compat/mksymbols <gcc14 prefix> [--check]
+#
+# Writes compat/symbols: one line per global symbol, `<symbol> <library>...'
+# with the libraries comma-separated, of the four libraries every gcc14 program
+# is linked with or runs on: the stock libc.so.1 and usr/ccs/lib/libc.so (an
+# archive, whose static members -lc links in), and the toolchain's
+# libamixc99.a and libamixrt.so.1. compatmeta reads it, so a COMPAT call that
+# one of them already has is refused without the toolchain at hand. --check
+# compares instead of writing (tests/compat-selftest.sh, after a new pin).
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+[ $# -ge 1 ] && [ -x "$1/bin/m68k-elf-nm" ] || {
+	echo "usage: sh mksymbols <gcc14 prefix> [--check]" >&2
+	exit 2
+}
+nm=$1/bin/m68k-elf-nm sys=$1/m68k-elf/sysroot
+new=$(mktemp)
+trap 'rm -f -- "${new:?}" "${new:?}".*' EXIT
+for l in "$sys/usr/lib/libc.so.1" "$sys/usr/ccs/lib/libc.so" "$1/m68k-elf/lib/libamixc99.a" \
+	"$sys/usr/lib/libamixrt.so.1"; do
+	[ -f "$l" ] || { echo "[FAIL] mksymbols: no $l" >&2; exit 1; }
+	# a stripped shared object has its dynamic symbols only
+	{ "$nm" --defined-only "$l"; "$nm" -D --defined-only "$l" || :; } 2>/dev/null > "$new.one"
+	awk -v l="${l##*/}" '$1 ~ /^[0-9a-f]+$/ && NF == 3 && $2 ~ /^[A-Z]$/ && $2 != "U" && $2 != "N" &&
+		$3 ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && !($3 in s) { s[$3]; print $3, l }' "$new.one" > "$new.lib"
+	[ -s "$new.lib" ] || { echo "[FAIL] mksymbols: nm reads no symbol from $l" >&2; exit 1; }
+	cat "$new.lib" >> "$new.all"
+done
+{
+	echo "# What the stock C library and the toolchain's runtime define. Written by"
+	echo "# compat/mksymbols from the gcc14 prefix; not by hand."
+	awk '{ l[$1] = l[$1] (l[$1] == "" ? "" : ",") $2 } END { for (s in l) print s, l[s] }' "$new.all" |
+		LC_ALL=C sort
+} > "$new"
+if [ "${2:-}" = --check ]; then
+	cmp -s "$new" "$here/symbols" || {
+		echo "[FAIL] compat/symbols is not what $1 defines; run compat/mksymbols on it:" >&2
+		diff "$here/symbols" "$new" | head -20 >&2
+		exit 1
+	}
+	echo "compat/symbols is current: $(grep -vc '^#' "$new") symbols"
+else
+	cat "$new" > "$here/symbols"
+	echo "compat/symbols: $(grep -vc '^#' "$new") symbols"
+fi

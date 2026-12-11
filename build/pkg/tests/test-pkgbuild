@@ -253,6 +253,12 @@ printf 'all:\\n\\techo "$(CFLAGS)" > out.txt\\n' > Makefile
             "\n}\n", '\n\techo "$SOURCE_DATE_EPOCH" > "$STUB_LOG/build-epoch"\n'
             "\tif command -v gcc >/dev/null; then printf '__DATE__ __TIME__\\n' | gcc -E -P - "
             '> "$STUB_LOG/datetime"; fi\n}\n'))
+        # the variables build.sh sets for itself, as the build hook sees them
+        review = HOOKS_BUILD.replace("\n}\n", '\n\techo "[$EXTRA_CFLAGS][$MAKE_CFLAGS][$ASM_REVIEWED]'
+                                     '[$ZERO_OK][$AMIX_LL_PRINTF_REVIEWED]" > "$STUB_LOG/review"\n}\n')
+        package(pkgs, "review", "hooks", src={"greet.txt": "x\n"}, build=review)
+        package(pkgs, "reviewed", "hooks", src={"greet.txt": "x\n"},
+                build='AMIX_LL_PRINTF_REVIEWED="read by hand"\n' + review)
         package(pkgs, "noepoch", "hooks", build=HOOKS_BUILD, src={"greet.txt": "x\n"},
                 epoch=False)
         package(pkgs, "implicit", "hooks", src={"greet.txt": "x\n"}, build="""\
@@ -621,6 +627,18 @@ stage() {
             check("so GCC's __DATE__ __TIME__ is the package's epoch (2026-10-29T19:55:17Z)",
                   read(os.path.join(log, "datetime")).strip() == '"Oct 29 2026" "19:55:17"',
                   read(os.path.join(log, "datetime")))
+        # a value in the caller's environment reaches no recipe: the review
+        # of one recipe's printf formats would pass every other's
+        stray = dict((k, "stray") for k in ("EXTRA_CFLAGS", "MAKE_CFLAGS", "ASM_REVIEWED",
+                                            "ZERO_OK", "AMIX_LL_PRINTF_REVIEWED"))
+        rc, out = build("review", **stray)
+        check("the caller's environment sets none of build.sh's variables",
+              rc == 0 and read(os.path.join(log, "review")) == "[][][][][]\n",
+              out[-400:] + read(os.path.join(log, "review")))
+        rc, out = build("reviewed", **stray)
+        check("build.sh's own AMIX_LL_PRINTF_REVIEWED stands",
+              rc == 0 and read(os.path.join(log, "review")) == "[][][][][read by hand]\n",
+              out[-400:] + read(os.path.join(log, "review")))
         rc, out = build("noepoch")
         check("no SOURCE_EPOCH and no commit of the package: refused, whatever the environment",
               rc != 0 and "[FAIL] no epoch: package.sh sets no SOURCE_EPOCH" in out, out)

@@ -70,6 +70,13 @@
 # `recipes/<name>` (one userland package, after its BUILD_DEPENDS) and
 # `drivers/<name>`.
 #
+# recipes/<name> always builds <name>. A package it depends on is built too,
+# unless its last build in this output tree still holds: depstamp compares
+# every input, the build tree and the package, and the line says "reused" with
+# the stamp, or why not. REBUILD=1 builds them all. Built or reused, each one's
+# file replaces the earlier versions of its package in out/userland/pkgs.
+# `dist` and `userland` start from an empty tree and reuse nothing.
+#
 # VARIANT=shared (the default) or static picks the userland variant of the
 # whole build: each recipe that has a prototype.shared is rolled as that
 # variant (build/pkg/pkgbuild.sh), in BUILD_DEPENDS order of that variant,
@@ -371,7 +378,11 @@ if [ -z "${AMIX_IN_CONTAINER:-}" ]; then
 	release) inputs="STOCK RELEASE_PREVIOUS ROM_MANIFEST PRIVACY_PATTERNS"; settings="STOCK_URL RELEASE_PUBLIC" ;;
 	media) inputs="ROM_MANIFEST PRIVACY_PATTERNS"; settings="RELEASE_PUBLIC SOURCE_DATE_EPOCH MEDIA_TEST" ;;
 	lock) inputs=LOCK ;;
-	userland|recipes/*|catalogs) settings=VARIANT ;;
+	userland|catalogs) settings=VARIANT ;;
+	recipes/*)
+		# the image's id, as a tag may move: an input of depstamp's
+		settings="VARIANT REBUILD AMIX_IMAGE_ID"
+		AMIX_IMAGE_ID=$("$tool" image inspect --format '{{.Id}}' "$image" 2>/dev/null) || AMIX_IMAGE_ID=$image ;;
 	esac
 	for v in $inputs; do
 		eval "p=\${$v:-}"
@@ -708,10 +719,40 @@ replace_older() {
 	[ -z "$_ro_gone" ] || say "userland: removed from out/userland/pkgs:$_ro_gone ($1 replaces it)"
 }
 
+KEEP_FOR=	# recipes/<name>: that name, whose dependencies may be reused
+depstamp() {	# depstamp check|begin|write <package dir>
+	python3 -I "$here/depstamp" "$1" --top "$top" --out "$out" --variant "$VARIANT" "$2"
+}
+
+# userland_pkg <tree name>: the package that build tree's BUILD.txt names, into
+# out/userland/pkgs: that file only, as out/build/userland/pkg keeps the earlier
+# versions too. For recipes/<name>, whether built now or reused, it replaces
+# the other files of its package there
+userland_pkg() {
+	mkdir -p "$out/userland/pkgs"
+	_up=$(sed -n 's/^pkg .*\/\([^/]*\.pkg\) md5 .*/\1/p' "$out/build/userland/$1/BUILD.txt")
+	[ -n "$_up" ] || { echo "[FAIL] userland: $1: its BUILD.txt names no package" >&2; exit 1; }
+	cmp -s "$out/build/userland/pkg/$_up" "$out/userland/pkgs/$_up" 2>/dev/null ||
+		cp "$out/build/userland/pkg/$_up" "$out/userland/pkgs/"
+	[ -z "$KEEP_FOR" ] || replace_older "$_up"
+}
+
 roll_recipe() {	# roll_recipe <package dir> <i> <n>: a line as it starts, and as it ends
 	_rr=$(basename "$1") _rs=$(date +%s)
 	# the shared variant builds in <name>-shared (pkgbuild.sh)
 	[ "$VARIANT" = static ] || [ ! -f "$1/prototype.shared" ] || _rr=$_rr-shared
+	# a dependency of recipes/<name> whose last build still holds (depstamp)
+	if [ -n "$KEEP_FOR" ] && [ "$KEEP_FOR" != "${1##*/}" ]; then
+		if [ "${REBUILD:-0}" != 0 ]; then
+			_rk="REBUILD is set"
+		elif _rk=$(depstamp check "$1" 2> /dev/null); then
+			say "userland: $_rr ($2 of $3) reused ($_rk)"
+			userland_pkg "$_rr"
+			return 0
+		fi
+		say "userland: $_rr is built again: ${_rk:-its stamp cannot be read}"
+	fi
+	depstamp begin "$1" > /dev/null 2>&1 || :
 	say "userland: $_rr ($2 of $3) ...; log out/build/userland/$_rr.log"
 	AMIX_BUILD_ROOT=$out/build/userland AMIX_GCC14_BUILD_ROOT=$out/build/userland \
 		sh "$here/pkg/pkgbuild.sh" "$1" > "$out/build/userland/$_rr.log" 2>&1 || {
@@ -719,18 +760,14 @@ roll_recipe() {	# roll_recipe <package dir> <i> <n>: a line as it starts, and as
 		echo "[FAIL] userland: $_rr did not build; log out/build/userland/$_rr.log" >&2
 		exit 1
 	}
-	# the file this roll made, not the earlier ones beside it
-	mkdir -p "$out/userland/pkgs"
-	_rp=$(sed -n 's/^pkg .*\/\([^/]*\.pkg\) md5 .*/\1/p' "$out/build/userland/$_rr/BUILD.txt")
-	[ -n "$_rp" ] || { echo "[FAIL] userland: $_rr: its BUILD.txt names no package" >&2; exit 1; }
-	cmp -s "$out/build/userland/pkg/$_rp" "$out/userland/pkgs/$_rp" 2>/dev/null ||
-		cp "$out/build/userland/pkg/$_rp" "$out/userland/pkgs/"
-	[ -z "$replace" ] || replace_older "$_rp"
+	userland_pkg "$_rr"
+	# without a stamp it is built again next time; its log says why
+	_rk=$(depstamp write "$1" 2>&1) ||
+		echo "depstamp: no stamp: $_rk" >> "$out/build/userland/$_rr.log"
 	grep '^pkg ' "$out/build/userland/$_rr/BUILD.txt" | sed "s|$out/||"
 	say "userland: $_rr done in $(took "$_rs")"
 }
 
-replace=	# set by recipes/<name>: replace_older after each roll
 roll_all() {	# roll_all <package dir>...: each, in this order
 	_ra_n=$# _ra_i=0
 	say "userland: $_ra_n package(s); each one's build log is out/build/userland/<name>.log; follow the newest with:"
@@ -1052,7 +1089,7 @@ run() {
 		order=$(build_order "${1#recipes/}") || exit 1
 		host_pkgtools
 		mkdir -p "$out/build/userland"
-		replace=1
+		KEEP_FOR=${1#recipes/}
 		roll_all $order
 		;;
 	catalogs) step_catalogs ;;

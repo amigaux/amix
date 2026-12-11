@@ -1,0 +1,436 @@
+#!/usr/bin/env python3
+# compatmeta: what build/pkg/common/compat holds, and what one package takes.
+#
+# MIT licence, see LICENSE at the top of the repository.
+# Python 3 standard library only; reads text, runs nothing.
+"""The COMPAT calls: check them, and what a package that lists some gets.
+
+Commands (each takes --dir DIR, default build/pkg/common/compat):
+  check                     every member, its header fields, its test, the
+                            overlay headers, and the symbols they define
+                            against the symbols file
+  names                     the members, one per line
+  closure CALL...           the CALLs and the calls they use, sorted
+  programs-only CALL...     those of the CALLs no shared library may hold
+  field FIELD CALL...       that field's words over the CALLs, one per line
+  view -o OUTDIR CALL...    the overlay headers as a package listing the CALLs
+                            sees them
+  records CALL...           the lines BUILD.txt and the lock carry: the
+                            sha256 of each CALL and of each call it uses,
+                            then the headers' digest
+  notices CALL...           the notices file the package ships
+  table [-o FILE | --check FILE]
+                            the table of the calls for people, printed, or
+                            written between FILE's two `compatmeta table'
+                            comment lines, or refused when FILE's differs
+
+A member is compat/<call>.c, listed as <call> in package.sh's COMPAT. Its
+first comment begins `<call>.c -- <what it is>', up to an empty line, and
+holds these fields, one per line:
+
+  Defines: <symbol>...      every global symbol it defines
+  Origin: <where from>      `this repository', or the project, file and version
+  License: <SPDX id>        MIT, BSD-2-Clause, BSD-3-Clause, ISC or
+                            public-domain, or some of them joined by AND
+  Overrides: <symbol>...    those of Defines a stock or toolchain library also
+                            has, replaced on purpose
+  Programs-only: <why>      it keeps state, so no shared library may hold it
+  Uses: <call>...           other members it calls; a package that lists it
+                            gets them too, and need not list them
+  Needs: -l<lib>...         what its link needs after the archive
+
+compat/include/ is the header overlay. Text between `#ifdef COMPAT_<call>'
+and `#endif /* COMPAT_<call> */' is for the packages that list <call>; a
+header with a line ` * Only with: <call>' in its first comment is theirs
+whole. The rest every package with a COMPAT line sees. A view resolves both,
+so a call added later changes nothing for a package that does not list it.
+
+Exit status: 0 good, 1 refused (each reason on stderr), 2 usage error.
+"""
+
+import argparse
+import hashlib
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+DIR = os.path.join(HERE, "common", "compat")
+TOP_LICENSE = os.path.join(os.path.dirname(os.path.dirname(HERE)), "LICENSE")
+
+FIELDS = ("Defines", "Origin", "License", "Overrides", "Programs-only", "Uses", "Needs")
+REQUIRED = ("Defines", "Origin", "License")
+LICENSES = ("MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "public-domain")
+OURS = "this repository"
+CALL_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+FIELD_RE = re.compile(r"^\s*\*\s?(%s):\s*(.*?)\s*$" % "|".join(FIELDS))
+IFDEF_RE = re.compile(r"^#\s*ifdef\s+COMPAT_(\w+)\s*$")
+ENDIF_RE = re.compile(r"^#\s*endif\s*/\*\s*COMPAT_(\w+)\s*\*/\s*$")
+ONLY_RE = re.compile(r"^\s*\*\s?Only with:\s*(\S+)\s*$", re.M)
+
+
+class Refused(Exception):
+    pass
+
+
+def read(path):
+    with open(path, encoding="utf-8") as fp:
+        return fp.read()
+
+
+def members(d):
+    """The calls D holds, sorted: every <call>.c directly in it."""
+    if not os.path.isdir(d):
+        raise Refused("%s: no such directory" % d)
+    return sorted(f[:-2] for f in os.listdir(d) if f.endswith(".c"))
+
+
+def comments(text):
+    """The comments before the first line of code, each without its
+    furniture: the member's own header, then any licence kept from upstream."""
+    out, rest = [], text
+    while True:
+        rest = rest.lstrip()
+        if not rest.startswith("/*") or "*/" not in rest:
+            return out
+        body, rest = rest[2:].split("*/", 1)
+        lines = [re.sub(r"^\s*\*? ?", "", l).rstrip() for l in body.split("\n")]
+        out.append("\n".join(lines).strip("\n"))
+
+
+def fields(d, call):
+    """The fields of CALL's first comment, as {field: text}."""
+    text = read(os.path.join(d, call + ".c"))
+    head = text.split("*/", 1)[0] if text.lstrip().startswith("/*") else ""
+    out = {}
+    for line in head.split("\n"):
+        m = FIELD_RE.match(line)
+        if m:
+            if m.group(1) in out:
+                raise Refused("compat/%s.c: %s: twice in its header" % (call, m.group(1)))
+            out[m.group(1)] = m.group(2)
+    return out
+
+
+def about(d, call):
+    """What the member CALL is: its first comment's opening words."""
+    m = re.match(r"/\*\n \* %s\.c -- (.+?)\n \*\n" % re.escape(call),
+                 read(os.path.join(d, call + ".c")), re.S)
+    return re.sub(r"\s*\n \*\s*", " ", m.group(1)).rstrip(".") if m else ""
+
+
+def headers(d):
+    """The overlay headers, as paths relative to D/include, sorted."""
+    inc = os.path.join(d, "include")
+    return sorted(os.path.relpath(os.path.join(r, f), inc)
+                  for r, _, files in os.walk(inc) for f in files)
+
+
+def resolve(name, text, calls):
+    """TEXT of the overlay header NAME as a package listing CALLS sees it, or
+    None when the header belongs to a call it does not list. CALLS None: only
+    the structure is checked."""
+    only = ONLY_RE.search(text.split("*/", 1)[0])
+    if only and calls is not None and only.group(1) not in calls:
+        return None
+    out, inside = [], None
+    for n, line in enumerate(text.split("\n"), 1):
+        start, end = IFDEF_RE.match(line), ENDIF_RE.match(line)
+        if start:
+            if inside:
+                raise Refused("compat/include/%s:%d: COMPAT_%s inside COMPAT_%s"
+                              % (name, n, start.group(1), inside))
+            inside = start.group(1)
+        elif end:
+            if end.group(1) != inside:
+                raise Refused("compat/include/%s:%d: #endif of COMPAT_%s, which is not open"
+                              % (name, n, end.group(1)))
+            inside = None
+        elif re.search(r"\bCOMPAT_", line) and re.match(r"^\s*#\s*(if|elif|ifndef|ifdef)\b", line):
+            raise Refused("compat/include/%s:%d: a COMPAT_ condition that is not "
+                          "`#ifdef COMPAT_<call>' on a line of its own" % (name, n))
+        elif inside is None or (calls is not None and inside in calls):
+            out.append(line)
+    if inside:
+        raise Refused("compat/include/%s: COMPAT_%s has no `#endif /* COMPAT_%s */'"
+                      % (name, inside, inside))
+    return "\n".join(out)
+
+
+def guards(d):
+    """Every call an overlay header names, with the header."""
+    out = []
+    for h in headers(d):
+        text = read(os.path.join(d, "include", h))
+        resolve(h, text, None)
+        out += [(m.group(1), h) for l in text.split("\n") for m in [IFDEF_RE.match(l)] if m]
+        only = ONLY_RE.search(text.split("*/", 1)[0])
+        if only:
+            out.append((only.group(1), h))
+    return out
+
+
+def view(d, calls):
+    """{header: text}: the overlay a package listing CALLS gets."""
+    out = {}
+    for h in headers(d):
+        text = resolve(h, read(os.path.join(d, "include", h)), calls)
+        if text is not None:
+            out[h] = text
+    return out
+
+
+def symbols(d):
+    """The symbols file: {symbol: the libraries that define it}."""
+    path = os.path.join(d, "symbols")
+    if not os.path.isfile(path):
+        raise Refused("%s: missing (compat/mksymbols writes it)" % path)
+    out = {}
+    for line in read(path).split("\n"):
+        if line and not line.startswith("#"):
+            name, libs = line.split()
+            out[name] = libs.split(",")
+    return out
+
+
+def closure(d, calls):
+    """CALLS and every call they use, sorted."""
+    out, todo = set(), list(calls)
+    while todo:
+        c = todo.pop()
+        if c not in out:
+            out.add(c)
+            todo += fields(d, c).get("Uses", "").split()
+    return sorted(out)
+
+
+def member_problems(d, call, stock):
+    """Why the member CALL is refused."""
+    where = "compat/%s.c" % call
+    if not CALL_RE.match(call):
+        return ["%s: the name is not a-z, 0-9 and _" % where]
+    f = fields(d, call)
+    out = ["%s: no `%s:' line in its first comment" % (where, k)
+           for k in REQUIRED if not f.get(k)]
+    if out:
+        return out
+    if not about(d, call):
+        out.append("%s: its first comment does not begin `%s.c -- <what it is>'" % (where, call))
+    defines, over = f["Defines"].split(), f.get("Overrides", "").split()
+    if any(l not in LICENSES for l in f["License"].split(" AND ")):
+        out.append("%s: License: %s is not one of %s, nor some of them joined by AND" % (where, f["License"], ", ".join(LICENSES)))
+    elif f["Origin"] == OURS and f["License"] != "MIT":
+        out.append("%s: Origin: %s, so License: MIT" % (where, OURS))
+    elif f["Origin"] != OURS and f["License"] != "public-domain":
+        kept = "\n".join(comments(read(os.path.join(d, call + ".c"))))
+        if "copyright" not in kept.lower():
+            out.append("%s: from %s, but its leading comments hold no copyright "
+                       "line and licence text" % (where, f["Origin"]))
+    for w in f.get("Needs", "").split():
+        if not re.match(r"^-l\w+$", w):
+            out.append("%s: Needs: %s is not -l<library>" % (where, w))
+    for u in f.get("Uses", "").split():
+        if u == call or not os.path.isfile(os.path.join(d, u + ".c")):
+            out.append("%s: Uses: %s is not another member" % (where, u))
+    for s in over:
+        if s not in defines:
+            out.append("%s: Overrides: %s is not in Defines" % (where, s))
+        elif s not in stock:
+            out.append("%s: Overrides: %s, which no stock or toolchain library has" % (where, s))
+    for s in defines:
+        libs = stock.get(s, [])
+        if "libamixc99.a" in libs:
+            out.append("%s: %s is the toolchain's (libamixc99.a), linked into every "
+                       "program already" % (where, s))
+        elif libs and s not in over:
+            out.append("%s: %s is in %s; a call that replaces one on purpose names it "
+                       "in Overrides" % (where, s, " and ".join(libs)))
+    if not os.path.isfile(os.path.join(d, "tests", call + ".c")):
+        out.append("%s: no test, compat/tests/%s.c" % (where, call))
+    return out
+
+
+def list_problems(d, calls):
+    """Why a package's COMPAT words CALLS are refused."""
+    out, have = [], members(d)
+    stock = symbols(d)
+    for c in calls:
+        if c in have:
+            continue
+        by = [m for m in have if c in fields(d, m).get("Defines", "").split()]
+        libs = stock.get(c)
+        if by:
+            out.append("COMPAT: %s is in the member %s; list that" % (c, by[0]))
+        elif libs:
+            out.append("COMPAT: %s is in %s already; nothing to list" % (c, " and ".join(libs)))
+        else:
+            out.append("COMPAT: no call %s in build/pkg/common/compat" % c)
+    out += ["COMPAT lists %s twice" % c for c in sorted(set(calls)) if calls.count(c) > 1]
+    if not out:
+        for c in closure(d, calls):
+            out += member_problems(d, c, stock)
+    return out
+
+
+def dir_problems(d):
+    """Why the directory as a whole is refused."""
+    stock, out, owner = symbols(d), [], {}
+    have = members(d)
+    if not have:
+        return ["%s holds no member" % d]
+    for c in have:
+        out += member_problems(d, c, stock)
+        for s in fields(d, c).get("Defines", "").split():
+            if s in owner:
+                out.append("compat/%s.c: %s is defined by %s.c too" % (c, s, owner[s]))
+            owner.setdefault(s, c)
+    for c, h in guards(d):
+        if c not in have:
+            out.append("compat/include/%s: COMPAT_%s, but there is no compat/%s.c" % (h, c, c))
+    tests = os.path.join(d, "tests")
+    for f in sorted(os.listdir(tests)) if os.path.isdir(tests) else ():
+        if f.endswith(".c") and f[:-2] not in have and f != "include.c":  # the headers' own
+            out.append("compat/tests/%s: a test of no member" % f)
+    return out
+
+
+def records(d, calls):
+    """The record lines of a package listing CALLS: each member's sha256 and
+    the digest of the headers it sees."""
+    out, calls = [], closure(d, calls)
+    for c in calls:
+        with open(os.path.join(d, c + ".c"), "rb") as fp:
+            out.append("%s sha256 %s" % (c, hashlib.sha256(fp.read()).hexdigest()))
+    h = hashlib.sha256()
+    for name, text in sorted(view(d, calls).items()):
+        h.update(("%s %d\n" % (name, len(text.encode()))).encode() + text.encode())
+    return out + ["include/ digest %s" % h.hexdigest()]
+
+
+TABLE_BEGIN, TABLE_END = "<!-- compatmeta table -->\n", "<!-- /compatmeta table -->\n"
+
+
+def table(d):
+    """The calls as a Markdown table: what to list, what it is, its limits."""
+    rows = ["| In `COMPAT` | What it is | Note |", "|---|---|---|"]
+    for c in members(d):
+        f = fields(d, c)
+        note = []
+        more = [s for s in f["Defines"].split() if s != c]
+        if more:
+            note.append("defines %s" % ", ".join("`%s`" % s for s in more))
+        if f.get("Programs-only"):
+            note.append("programs only")
+        if f.get("Needs"):
+            note.append("links `%s`" % f["Needs"])
+        if f.get("Overrides"):
+            note.append("takes the place of the stock one")
+        rows.append("| `%s` | %s | %s |" % (c, re.sub(r"([|<*_])", r"\\\1", about(d, c)), "; ".join(note)))
+    return "\n".join(rows) + "\n"
+
+
+def table_in(path, new):
+    """The text of the file PATH with the table NEW in its place."""
+    text = read(path)
+    if text.count(TABLE_BEGIN) != 1 or text.count(TABLE_END) != 1 or text.index(TABLE_BEGIN) > text.index(TABLE_END):
+        raise Refused("%s: not one pair of `%s' and `%s' lines" % (path, TABLE_BEGIN.strip(), TABLE_END.strip()))
+    return text[:text.index(TABLE_BEGIN)] + TABLE_BEGIN + new + text[text.index(TABLE_END):]
+
+
+NOTICES_HEAD = """\
+Calls that the Amix C library lacks
+===================================
+
+The programs in this package hold code for the calls below, from the amix
+repository (https://github.com/amigaux/amix), build/pkg/common/compat. Each
+entry names the call, where its source comes from and its licence.
+"""
+
+
+def notices(d, calls, license_file=TOP_LICENSE):
+    """The notices file of a package listing CALLS."""
+    out, ours = [NOTICES_HEAD], []
+    for c in sorted(calls):
+        f = fields(d, c)
+        out.append("\n%s\n    Source: %s\n    Licence: %s\n" % (c, f["Origin"], f["License"]))
+        if f["Origin"] == OURS:
+            ours.append(c)
+            continue
+        kept = comments(read(os.path.join(d, c + ".c")))[1:]
+        out.append("".join("\n" + "\n".join(("    " + l).rstrip() for l in k.split("\n")) + "\n"
+                           for k in kept))
+    if ours:
+        out.append("\nThe licence of %s (Source: %s):\n\n%s" % (", ".join(ours), OURS, read(license_file)))
+    return "".join(out)
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="compatmeta", description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("check", "names", "closure", "programs-only", "field", "view", "records", "notices", "table"):
+        p = sub.add_parser(name)
+        p.add_argument("--dir", default=DIR)
+        if name == "view":
+            p.add_argument("-o", required=True, dest="out")
+        if name == "field":
+            p.add_argument("field", choices=FIELDS)
+        if name == "table":
+            p.add_argument("-o", dest="out", metavar="FILE")
+            p.add_argument("--check", metavar="FILE")
+        if name not in ("check", "names", "table"):
+            p.add_argument("calls", nargs="+")
+    a = ap.parse_args(argv)
+    if a.cmd == "check":
+        bad = dir_problems(a.dir)
+        if bad:
+            raise Refused("\n".join(bad))
+        print("compatmeta: %d members, %d overlay headers" % (len(members(a.dir)), len(headers(a.dir))))
+        return
+    if a.cmd == "names":
+        print("\n".join(members(a.dir)))
+        return
+    if a.cmd == "table":
+        if a.check and table_in(a.check, table(a.dir)) != read(a.check):
+            raise Refused("%s: its table of the COMPAT calls is stale; write it with "
+                          "python3 -I build/pkg/compatmeta table -o %s" % (a.check, a.check))
+        if a.out:
+            text = table_in(a.out, table(a.dir))
+            with open(a.out, "w", encoding="utf-8") as fp:
+                fp.write(text)
+        if not a.check and not a.out:
+            sys.stdout.write(table(a.dir))
+        return
+    bad = list_problems(a.dir, a.calls)
+    if bad:
+        raise Refused("\n".join(bad))
+    if a.cmd == "closure":
+        print("\n".join(closure(a.dir, a.calls)))
+    elif a.cmd == "programs-only":
+        print("\n".join(c for c in a.calls if "Programs-only" in fields(a.dir, c)))
+    elif a.cmd == "field":
+        seen = []
+        for c in a.calls:
+            for w in fields(a.dir, c).get(a.field, "").split():
+                if w not in seen:
+                    seen.append(w)
+                    print(w)
+    elif a.cmd == "view":
+        for h, text in sorted(view(a.dir, a.calls).items()):
+            path = os.path.join(a.out, h)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fp:
+                fp.write(text)
+    elif a.cmd == "records":
+        print("\n".join(records(a.dir, a.calls)))
+    else:
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stdout.write(notices(a.dir, a.calls))
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except Refused as e:
+        for line in str(e).split("\n"):
+            print("compatmeta: %s" % line, file=sys.stderr)
+        sys.exit(1)

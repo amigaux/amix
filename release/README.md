@@ -411,6 +411,13 @@ source userland <name>-<version> <pin> <URL> <commit> <path> digest <sha256>
                                       each directory of a pinned fork a userland package
                                       copies into its source (FORKDIRS): the path in the
                                       fork and the digest of its files; from BUILD.txt
+compat userland <name>-<version> <call> sha256 <sha256>
+compat userland <name>-<version> include/ digest <sha256>
+                                      each shared source of a missing libc call a
+                                      userland package is built with (COMPAT,
+                                      build/pkg/common/compat), and the digest of the
+                                      headers it sees; from BUILD.txt. check-packages
+                                      refuses a published version whose records differ
 
 kit <line> <kabi> <manifest> <norev> KIT_REV=<c> PORT_REV=<c>|-
                                       out/kit/kit.digests, verbatim (kernel/dlm)

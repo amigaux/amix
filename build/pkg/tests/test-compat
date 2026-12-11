@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+# test-compat: host test of COMPAT, build/pkg/common/compat and compatmeta.
+#
+# MIT licence, see LICENSE at the top of the repository.
+# Checks the directory as it is (compatmeta check), compiles every member with
+# the host's compiler and runs its test, tests/<call>.c, against it, and gives
+# compatmeta a throwaway directory for each thing it must refuse. The
+# member's symbols are renamed (-Dgetpwnam=compat_getpwnam), so a test never
+# passes on the host library's own copy; compat-host/ stands in for what only
+# Amix's libraries and headers have. What needs the cross toolchain is in
+# compat-selftest.sh. Prints "N/N passed"; exits non-zero on any failure.
+
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+PKG = os.path.dirname(HERE)
+COMPAT = os.path.join(PKG, "common", "compat")
+TOOL = os.path.join(PKG, "compatmeta")
+
+passed = failed = 0
+
+
+def check(what, ok, detail=""):
+    global passed, failed
+    if ok:
+        passed += 1
+    else:
+        failed += 1
+        print("FAIL %s%s" % (what, ("\n    " + detail.strip().replace(
+            "\n", "\n    ")) if detail else ""))
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fp:
+        fp.write(text)
+
+
+def run(cmd):
+    p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    return p.returncode, p.stdout.decode("utf-8", "replace")
+
+
+def meta(*args):
+    return run([sys.executable, "-I", TOOL] + list(args))
+
+
+def member(defines, extra="", origin="this repository", lic="MIT", after="", code="int x;\n"):
+    return ("/*\n * %s.c -- a member.\n *\n * Defines: %s\n * Origin: %s\n * License: %s\n%s */\n%s%s"
+            % (defines.split()[0], defines, origin, lic, extra, after, code))
+
+
+def host_tests(tmp):
+    cc = shutil.which(os.environ.get("HOSTCC", "cc"))
+    if not cc:
+        check("a C compiler on this host", False, "no cc on PATH; every member's test needs it")
+        return
+    # the host's headers may define a call as a macro, or declare that an
+    # argument is never NULL; Amix's do neither
+    flags = ["-O1", "-Wall", "-Werror", "-Wno-nonnull-compare", "-Wno-nonnull",
+             "-D_GNU_SOURCE", "-D__NO_CTYPE", "-I", os.path.join(HERE, "compat-host")]
+    shim = os.path.join(tmp, "amix.o")
+    rc, out = run([cc, "-O1", "-Wall", "-Werror", "-c", os.path.join(HERE, "compat-host", "amix.c"), "-o", shim])
+    check("compat-host/amix.c compiles", rc == 0, out)
+    for call in meta("names")[1].split():
+        used = meta("closure", call)[1].split()
+        names = meta("field", "Defines", *used)[1].split()
+        renames = ["-D%s=compat_%s" % (n, n) for n in names]
+        exe = os.path.join(tmp, call)
+        rc, out = run([cc] + flags + renames + ["-o", exe, os.path.join(COMPAT, "tests", call + ".c")]
+                      + [os.path.join(COMPAT, u + ".c") for u in used] + [shim])
+        check("%s: compiles on the host with its test" % call, rc == 0, out)
+        if rc == 0:
+            rc, out = run([exe])
+            check("%s: its test" % call, rc == 0 and out.splitlines()[-1].startswith("ok %s: " % call), out)
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="test-compat.")
+    try:
+        rc, out = meta("check")
+        check("build/pkg/common/compat is sound", rc == 0, out)
+        host_tests(tmp)
+        rc, out = run(["sh", "-c", '. "$0"; echo "$COMPAT"',
+                       os.path.join(HERE, "box", "compat-test", "package.sh")])
+        check("the recipe compat-test lists every call", out.split() == meta("names")[1].split(), out)
+
+        # a throwaway directory: one good member of ours, one from upstream
+        d = os.path.join(tmp, "compat")
+        bsd = "/*\n * Copyright (c) 1999 A. Person\n *\n * Redistribution is permitted.\n */\n"
+
+        def fresh():
+            shutil.rmtree(d, ignore_errors=True)
+            write(os.path.join(d, "symbols"), "# c\nputs libc.so.1\nftell libc.so.1,libc.so\n"
+                  "snprintf libamixc99.a\n")
+            write(os.path.join(d, "one.c"), member("one one_r"))
+            write(os.path.join(d, "two.c"), member("two", " * Uses: one\n * Needs: -lsocket -lnsl\n",
+                                                   "OpenBSD, two.c 1.2", "BSD-2-Clause", bsd))
+            write(os.path.join(d, "ftell.c"), member(
+                "ftell", " * Overrides: ftell\n * Programs-only: it keeps state\n"))
+            for c in ("one", "two", "ftell"):
+                write(os.path.join(d, "tests", c + ".c"), "int main(void) { return 0; }\n")
+            write(os.path.join(d, "include", "all.h"),
+                  "/* for all */\n#ifdef COMPAT_one\nint one(void);\n#endif /* COMPAT_one */\nint all;\n")
+            write(os.path.join(d, "include", "sys", "two.h"), "/*\n * Only with: two\n */\nint two(void);\n")
+
+        fresh()
+        rc, out = meta("check", "--dir", d)
+        check("a sound directory passes", rc == 0 and "3 members, 2 overlay headers" in out, out)
+
+        def refused(what, want, change, *args):
+            fresh()
+            change()
+            rc, out = meta(*(args or ("check", "--dir", d)))
+            check("refused: %s" % what, rc == 1 and want in out, "rc %d: %s" % (rc, out))
+
+        refused("a member that does not say what it is", "does not begin `one.c -- <what it is>'",
+                lambda: write(os.path.join(d, "one.c"), member("one one_r").replace(" -- a member.", "")))
+        fresh()
+        write(os.path.join(d, "two.c"), member("two", " * Uses: one\n", "OpenBSD, two.c",
+                                               "BSD-3-Clause AND ISC", bsd))
+        rc, out = meta("check", "--dir", d)
+        check("a file under two allowed licences passes", rc == 0, out)
+
+        def put(name, text):
+            return lambda: write(os.path.join(d, name), text)
+
+        refused("a member with no test", "one.c: no test", lambda: os.unlink(os.path.join(d, "tests", "one.c")))
+        refused("a test of no member", "tests/three.c: a test of no member", put("tests/three.c", "x"))
+        refused("no licence", "no `License:' line", put("one.c", member("one", lic="").replace(" * License: \n", "")))
+        refused("a licence not on the list", "License: GPL-2.0 is not one of",
+                put("one.c", member("one", lic="GPL-2.0")))
+        refused("a licence not on the list among others", "License: BSD-3-Clause AND GPL-2.0 is not one of",
+                put("two.c", member("two", " * Uses: one\n", "OpenBSD, two.c", "BSD-3-Clause AND GPL-2.0", bsd)))
+        refused("ours under another licence", "so License: MIT", put("one.c", member("one", lic="ISC")))
+        refused("an upstream file without its copyright line", "no copyright",
+                put("two.c", member("two", origin="OpenBSD, two.c", lic="ISC")))
+        refused("a stock symbol not named in Overrides", "puts is in libc.so.1", put("one.c", member("one puts")))
+        refused("a toolchain symbol, Overrides or not", "snprintf is the toolchain's",
+                put("one.c", member("one snprintf", " * Overrides: snprintf\n")))
+        refused("Overrides of a symbol no library has", "which no stock or toolchain library has",
+                put("one.c", member("one", " * Overrides: one\n")))
+        refused("Overrides of a symbol it does not define", "is not in Defines",
+                put("one.c", member("one", " * Overrides: puts\n")))
+        refused("one symbol in two members", "two.c: one is defined by one.c too",
+                put("two.c", member("one")))
+        refused("Uses of no member", "Uses: nine is not another member", put("one.c", member("one", " * Uses: nine\n")))
+        refused("a field twice", "Uses: twice in its header",
+                put("two.c", member("two", " * Uses: one\n * Uses: one\n")))
+        refused("a header for no member", "COMPAT_nine, but there is no compat/nine.c",
+                put("include/all.h", "#ifdef COMPAT_nine\n#endif /* COMPAT_nine */\n"))
+        refused("an unclosed region", "COMPAT_one has no", put("include/all.h", "#ifdef COMPAT_one\nint a;\n"))
+        refused("a region in a region", "COMPAT_two inside COMPAT_one",
+                put("include/all.h", "#ifdef COMPAT_one\n#ifdef COMPAT_two\n"))
+        refused("another kind of COMPAT_ condition", "a COMPAT_ condition that is not",
+                put("include/all.h", "#if defined(COMPAT_one)\n#endif\n"))
+        for what, want, calls in (
+                ("an unknown call", "no call nine in build/pkg/common/compat", ["nine"]),
+                ("a call another member defines", "one_r is in the member one; list that", ["one_r"]),
+                ("a call libc has", "puts is in libc.so.1 already", ["puts"]),
+                ("a call twice", "COMPAT lists one twice", ["one", "one"])):
+            refused("a package listing %s" % what, want, lambda: None, "records", "--dir", d, *calls)
+
+        # what one package gets
+        fresh()
+        check("the calls a call uses come with it", meta("closure", "--dir", d, "two") == (0, "one\ntwo\n"))
+        check("field: each word once", meta("field", "--dir", d, "Defines", "one", "two")
+              == (0, "one\none_r\ntwo\n"))
+        check("programs-only", meta("programs-only", "--dir", d, "ftell", "one") == (0, "ftell\n"))
+        v = os.path.join(tmp, "view")
+        meta("view", "--dir", d, "-o", v, "ftell")
+        check("a view without the call has neither its region nor its header",
+              open(os.path.join(v, "all.h")).read() == "/* for all */\nint all;\n"
+              and not os.path.exists(os.path.join(v, "sys", "two.h")))
+        meta("view", "--dir", d, "-o", v, "one", "two")
+        check("a view with them has both",
+              open(os.path.join(v, "all.h")).read() == "/* for all */\nint one(void);\nint all;\n"
+              and os.path.exists(os.path.join(v, "sys", "two.h")))
+        before = meta("records", "--dir", d, "ftell")
+        sha = hashlib.sha256(open(os.path.join(d, "ftell.c"), "rb").read()).hexdigest()
+        check("records: the member's sha256, then the headers' digest", before[0] == 0
+              and before[1].startswith("ftell sha256 %s\ninclude/ digest " % sha), before[1])
+        check("records of a call name the calls it uses",
+              [l.split()[0] for l in meta("records", "--dir", d, "two")[1].splitlines()]
+              == ["one", "two", "include/"])
+        write(os.path.join(d, "new.c"), member("new"))
+        write(os.path.join(d, "tests", "new.c"), "int main(void) { return 0; }\n")
+        with open(os.path.join(d, "include", "all.h"), "a") as fp:
+            fp.write("#ifdef COMPAT_new\nint new;\n#endif /* COMPAT_new */\n")
+        check("a call added later changes no record of a package that does not list it",
+              meta("records", "--dir", d, "ftell") == before)
+        with open(os.path.join(d, "include", "all.h"), "a") as fp:
+            fp.write("int more;\n")
+        check("a header every package sees does", meta("records", "--dir", d, "ftell") != before)
+        rc, out = meta("notices", "--dir", d, "one", "two")
+        check("notices: each call's source and licence, the upstream text, our licence once",
+              rc == 0 and "\ntwo\n    Source: OpenBSD, two.c 1.2\n    Licence: BSD-2-Clause\n" in out
+              and "    Copyright (c) 1999 A. Person\n" in out and out.count("Permission is hereby granted") == 1, out)
+        check("notices of an upstream call alone leave our licence out",
+              "Permission is hereby granted" not in meta("notices", "--dir", d, "two")[1])
+
+        # the table for people, and the file that carries it
+        fresh()
+        rc, out = meta("table", "--dir", d)
+        check("table: a row a call, with what it defines, links and replaces",
+              rc == 0 and "| `one` |" in out and "defines `one_r`" in out and "links `-lsocket -lnsl`" in out
+              and "programs only; takes the place of the stock one" in out, out)
+        page = os.path.join(tmp, "page.md")
+        write(page, "before\n<!-- compatmeta table -->\nold\n<!-- /compatmeta table -->\nafter\n")
+        rc, out2 = meta("table", "--dir", d, "--check", page)
+        check("table --check: a stale table is refused, with the command that writes it",
+              rc == 1 and "stale" in out2 and "table -o " + page in out2, out2)
+        rc, out2 = meta("table", "--dir", d, "-o", page)
+        with open(page) as fp:
+            text = fp.read()
+        check("table -o writes it in place, and then --check passes",
+              rc == 0 and text == "before\n<!-- compatmeta table -->\n" + out + "<!-- /compatmeta table -->\nafter\n"
+              and meta("table", "--dir", d, "--check", page)[0] == 0, text)
+        write(page, "no marks\n")
+        rc, out2 = meta("table", "--dir", d, "-o", page)
+        check("table: a file without the two marks is refused", rc == 1 and "not one pair" in out2, out2)
+    finally:
+        shutil.rmtree(tmp)
+    print("%d/%d passed" % (passed, passed + failed))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

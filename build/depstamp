@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+# depstamp: may make recipes/<name> keep a dependency's build tree?
+#
+# MIT licence, see LICENSE at the top of the repository.
+# Python 3 standard library only, with git.
+"""A stamp of everything one package build read and wrote.
+
+    depstamp check --top TOP --out OUT --variant V <recipe dir>
+    depstamp begin --top TOP --out OUT --variant V <recipe dir>
+    depstamp write --top TOP --out OUT --variant V <recipe dir>
+
+`begin', as a build starts, takes the old stamp away and notes the inputs;
+`write', after it, leaves the stamp OUT/build/userland/stamps/<tree name>, unless
+an input changed while the package built. `check', before a build, says in one
+line whether the last one can stand for it: exit 0 and "stamp ..." when every
+input below is what it was and the build tree and the package are as the build
+left them; else exit 1 and the first thing that is not. What cannot be told is
+a reason to build.
+
+The inputs:
+  variant     VARIANT
+  recipe      every file of the recipe's directory, committed or not, and its
+              last commit, whose time is the package's where SOURCE_EPOCH is
+              not set. The source archive's sha256 is in package.sh.
+  source      the src/ of another recipe it builds (SRCPKG)
+  pin         each fork pin file it names (FORKPIN, FORKDIRS)
+  shared      each file or directory beside the recipe that its build.sh names
+              ($HERE/../<name>)
+  compat      the sources and headers of the COMPAT calls it lists
+  depends     the stamp of each BUILD_DEPENDS package
+  harness     build/pkg without its tests and texts, build/hosttools, dist.sh;
+              of build/pkg/common/compat only what the harness itself includes
+  toolchain   toolchain/'s pins and image.ref, and the compilers in use
+  image       the container image's id (AMIX_IMAGE_ID, from dist.sh)
+  system      system/MANIFEST.sha256
+  pkgtools    the stamp of the host pkgtools
+
+A recipe whose build.sh names $REPO, $AMIX_REPO_ROOT, $AMIX_TOP or $TOP may read
+anything of the checkout and is always built, and so is every recipe under
+another harness (AMIX_PKG_COMMON). dist.sh asks only for the dependencies of
+make recipes/<name>: never for <name> itself, in make dist or make userland, or
+with REBUILD=1.
+"""
+
+import argparse
+import hashlib
+import importlib.machinery
+import importlib.util
+import os
+import re
+import subprocess
+import sys
+
+
+class Build(Exception):
+    """Why the package must be built."""
+
+
+def module(path):
+    """A script of this checkout, imported."""
+    name = os.path.basename(path)
+    loader = importlib.machinery.SourceFileLoader(name, path)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    sys.dont_write_bytecode = True
+    loader.exec_module(mod)
+    return mod
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def file_line(root, rel):
+    """A file's path, kind, mode and content, as a line."""
+    path = os.path.join(root, rel)
+    if os.path.islink(path):
+        return "%s -> %s\n" % (rel, os.readlink(path))
+    with open(path, "rb") as fp:
+        return "%s %d %s\n" % (rel, bool(os.stat(path).st_mode & 0o100), sha(fp.read()))
+
+
+def tracked(top, *paths):
+    """The files under PATHS git tracks or would: not the ignored ones."""
+    out = subprocess.run(["git", "-C", top, "ls-files", "-z", "-co", "--exclude-standard", "--"] + list(paths),
+                         stdout=subprocess.PIPE, check=True).stdout.decode()
+    return sorted(f for f in set(out.split("\0")) if f and os.path.lexists(os.path.join(top, f)))
+
+
+def digest(top, *paths, keep=lambda f: True):
+    files = [f for f in tracked(top, *paths) if keep(f)]
+    if not files:
+        raise Build("%s holds no file" % " ".join(paths))
+    return sha("".join(file_line(top, f) for f in files).encode())
+
+
+def harness(top):
+    """build/'s part in a package's bytes."""
+    common = "build/pkg/common/"
+    used = set()        # the COMPAT members common/*.c include
+    for f in tracked(top, common):
+        if f.endswith(".c") and not f.startswith(common + "compat/"):
+            with open(os.path.join(top, f), encoding="utf-8") as fp:
+                used |= set(common + m for m in re.findall(r'^#include "(compat/\w+\.c)"', fp.read(), re.M))
+
+    def keep(f):
+        if f.startswith(common + "compat/"):
+            return f in used
+        return not f.endswith(".md") and not re.match(r"build/(pkg|hosttools)/(.*/)?tests/", f)
+    return digest(top, "build/pkg", "build/hosttools", "build/dist.sh", keep=keep)
+
+
+def toolchain(top):
+    """The toolchain pins, and the compilers: path, size and time of each."""
+    lines = [digest(top, "toolchain", keep=lambda f: f.endswith((".pin", ".tree", "/image.ref")))]
+    for root in (os.environ.get("G14"), os.environ.get("GCA")):
+        n = 0
+        for d, dirs, files in os.walk(root or "/nonexistent"):
+            dirs[:] = sorted(x for x in dirs if x not in (".git", "src", "share"))
+            for f in sorted(files):
+                if re.match(r"(m68k.*-(gcc|g\+\+|as|ld|ar)|cc1|cc1plus|as|ld|lib\w+\.(a|so[.\d]*)|env\.sh)$", f):
+                    st = os.stat(os.path.join(d, f), follow_symlinks=False)
+                    lines.append("%s %d %d" % (os.path.join(d, f), st.st_size, st.st_mtime_ns))
+                    n += 1
+        if not n:
+            raise Build("no compiler under %s" % (root or "G14 or GCA"))
+    return sha("\n".join(lines).encode())
+
+
+def tree_name(recipe, variant):
+    name = os.path.basename(os.path.normpath(recipe))
+    shared = variant == "shared" and os.path.isfile(os.path.join(recipe, "prototype.shared"))
+    return name + ("-shared" if shared else "")
+
+
+def stamp_path(out, name):
+    return os.path.join(out, "build", "userland", "stamps", name)
+
+
+def read_stamp(path):
+    """{field: value} of a stamp, or None."""
+    try:
+        with open(path, encoding="utf-8") as fp:
+            return dict(l.rstrip("\n").split("\t", 1) for l in fp)
+    except (OSError, ValueError):
+        return None
+
+
+def inputs(top, out, variant, recipe):
+    """[(input, value)]: what the build reads."""
+    common = os.path.join(top, "build", "pkg", "common")
+    if os.path.realpath(os.environ.get("AMIX_PKG_COMMON") or common) != common:
+        raise Build("another harness is in use (AMIX_PKG_COMMON)")
+    rel = os.path.relpath(recipe, top)
+    pkgmeta = module(os.path.join(top, "build", "pkg", "pkgmeta"))
+    m = pkgmeta.load(recipe, variant)
+    hooks = ""
+    if os.path.isfile(os.path.join(recipe, "build.sh")):
+        with open(os.path.join(recipe, "build.sh"), encoding="utf-8") as fp:
+            hooks = "\n".join(l for l in fp.read().split("\n") if not l.lstrip().startswith("#"))
+    far = re.search(r"\$\{?(REPO|AMIX_REPO_ROOT|AMIX_TOP|TOP)\b", hooks)
+    if far:
+        raise Build("its build.sh reads the checkout by $%s" % far.group(1))
+    commit = subprocess.run(["git", "-C", top, "log", "-1", "--format=%H", "--", rel],
+                            stdout=subprocess.PIPE, check=True).stdout.decode().strip()
+    got = [("variant", variant), ("recipe", digest(top, rel)), ("recipe's commit", commit or "none")]
+    beside = os.path.dirname(rel)
+    if m["SRCPKG"]:
+        got.append(("source %s" % m["SRCPKG"], digest(top, os.path.join(beside, m["SRCPKG"], "src"))))
+    for p in sorted(set(([m["FORKPIN"]] if m["FORKPIN"] else []) + pkgmeta.words(m["FORKDIRS"])[0::3])):
+        got.append(("pin %s" % p, digest(top, p)))
+    for p in sorted(set(re.findall(r"\$\{?HERE\}?/\.\./([\w./+-]+)", hooks))):
+        got.append(("shared %s" % p, digest(top, os.path.normpath(os.path.join(beside, p)))))
+    calls = pkgmeta.words(m["COMPAT"])
+    if calls:
+        compat = module(os.path.join(top, "build", "pkg", "compatmeta"))
+        for line in compat.records(os.path.join(common, "compat"), calls):
+            name, _, value = line.split(" ")
+            got.append(("compat %s" % name, value))
+    for d in pkgmeta.words(m["BUILD_DEPENDS"]):
+        where = [os.path.join(r, d) for r in (os.path.dirname(os.path.normpath(recipe)),
+                                              os.path.join(top, "userland", "packages"),
+                                              os.path.join(top, "userland", "base", "pkg"))]
+        where = [r for r in where if os.path.isfile(os.path.join(r, "package.sh"))]
+        dep = read_stamp(stamp_path(out, tree_name(where[0], variant))) if where else None
+        if not dep or "id" not in dep:
+            raise Build("its dependency %s has no stamp" % d)
+        got.append(("depends %s" % d, dep["id"]))
+    got += [("harness", harness(top)), ("toolchain", toolchain(top)),
+            ("image", os.environ.get("AMIX_IMAGE_ID") or "none: built on this host"),
+            ("system", digest(top, "system/MANIFEST.sha256"))]
+    try:
+        with open(os.path.join(out, "build", "pkgtools-host", "stamp"), encoding="utf-8") as fp:
+            got.append(("pkgtools", fp.read().strip()))
+    except OSError:
+        raise Build("the host pkgtools have no stamp")
+    return got
+
+
+def outputs(out, name):
+    """[(output, value)]: the build tree, file by file, and the package."""
+    base = os.path.join(out, "build", "userland")
+    tree = os.path.join(base, name)
+    h, n = hashlib.sha256(), 0
+    for d, dirs, files in os.walk(tree):
+        dirs.sort()
+        for f in sorted(files) + [x for x in dirs if os.path.islink(os.path.join(d, x))]:
+            p = os.path.join(d, f)
+            st = os.lstat(p)
+            h.update(("%s %o %d %d\n" % (os.path.relpath(p, tree), st.st_mode, st.st_size, st.st_mtime_ns))
+                     .encode("utf-8", "surrogateescape"))
+            n += 1
+    if not n:
+        raise Build("it has no build tree")
+    try:
+        with open(os.path.join(tree, "BUILD.txt"), encoding="utf-8") as fp:
+            pkg = [os.path.basename(l.split()[1]) for l in fp if l.startswith("pkg ")]
+        with open(os.path.join(base, "pkg", pkg[0]), "rb") as fp:
+            return [("build tree", h.hexdigest()), ("package %s" % pkg[0], sha(fp.read()))]
+    except (OSError, IndexError):
+        raise Build("its package is gone")
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="depstamp")
+    ap.add_argument("cmd", choices=("check", "begin", "write"))
+    ap.add_argument("--top", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--variant", required=True, choices=("static", "shared"))
+    ap.add_argument("recipe")
+    a = ap.parse_args(argv)
+    top, recipe = os.path.realpath(a.top), os.path.realpath(a.recipe)
+    name = tree_name(recipe, a.variant)
+    path = stamp_path(a.out, name)
+    if a.cmd == "begin":
+        for p in (path, path + ".began"):
+            if os.path.lexists(p):
+                os.unlink(p)
+    ins = inputs(top, a.out, a.variant, recipe)
+    if a.cmd == "check":
+        had = read_stamp(path)
+        if had is None:
+            raise Build("it has no stamp: not built here, or its last build failed")
+    ident = sha("".join("%s\t%s\n" % i for i in ins).encode())
+    if a.cmd == "check":
+        now = dict(ins)
+        for what, value in ins:
+            if had.get(what) != value:
+                raise Build("%s changed" % what if what in had else "%s is new" % what)
+        gone = [k for k in had if k not in now and k != "id" and not k.startswith(("build tree", "package "))]
+        if gone or had.get("id") != ident:
+            raise Build("%s is gone" % gone[0] if gone else "its stamp is not whole")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if a.cmd == "begin":
+        with open(path + ".began", "w", encoding="utf-8") as fp:
+            fp.write(ident)
+        return 0
+    if a.cmd == "write":
+        with open(path + ".began", encoding="utf-8") as fp:
+            if fp.read() != ident:
+                raise Build("an input changed while it built")
+        os.unlink(path + ".began")
+    outs = outputs(a.out, name)
+    if a.cmd == "check":
+        for what, value in outs:
+            if had.get(what) != value:
+                raise Build("%s is not as the build left it" % what)
+        print("stamp %s" % ident[:12])
+        return 0
+    with open(path + ".new", "w", encoding="utf-8") as fp:
+        fp.write("".join("%s\t%s\n" % i for i in ins + outs) + "id\t%s\n" % ident)
+    os.replace(path + ".new", path)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Build as e:
+        print(e)
+        sys.exit(1)
