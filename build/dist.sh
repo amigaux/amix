@@ -718,10 +718,24 @@ roll_all() {	# roll_all <package dir>...: each, in this order
 	done
 }
 
+pkgtools_files() {	# the files of userland/pkgtools, what its builds leave not among them
+	( cd "$top/userland/pkgtools" && git ls-files -co --exclude-standard | LC_ALL=C sort )
+}
+# pkgtools_copy <dir>: userland/pkgtools' files in a new <dir>/pkgtools. Every
+# pkgtools build of make dist runs in such a copy: built in the checkout, the
+# container's engine and apkg would replace the ones built there on the host,
+# and name /src/..., a path the host lacks
+pkgtools_copy() {
+	rm -rf "${1:?}"
+	mkdir -p "$1/pkgtools"
+	_pc_files=$(pkgtools_files)
+	( cd "$top/userland/pkgtools" && echo "$_pc_files" | tr '\n' '\0' |
+		tar --null -T - -cf - ) | tar -x -C "$1/pkgtools"
+}
+
 # host_pkgtools: the host pkgmk and pkgtrans every roll uses, make dist's
-# own: pkgtools' heirloom/build-host.sh run in a copy of userland/pkgtools
-# (build-host.sh reads ../research) under out/build/pkgtools-host/, never the
-# checkout's build-host/. build-host.sh
+# own: pkgtools' heirloom/build-host.sh run in a pkgtools_copy (build-host.sh
+# reads ../research), out/build/pkgtools-host/. build-host.sh
 # compiles its absolute directory into the tools (BINDIR, where pkgtrans finds
 # its cpio), so tools built in the checkout on the host name a path the
 # container lacks. A stamp of the copied files' digest skips a rebuild of the
@@ -729,7 +743,7 @@ roll_all() {	# roll_all <package dir>...: each, in this order
 # out/ in the container and on the host, DIST_HOST).
 host_pkgtools() {
 	_hp=$out/build/pkgtools-host
-	_hp_files=$(cd "$top/userland/pkgtools" && git ls-files -co --exclude-standard | LC_ALL=C sort)
+	_hp_files=$(pkgtools_files)
 	_hp_sum=$(cd "$top/userland/pkgtools" && echo "$_hp_files" | while read -r f; do
 		sha256sum "$f"; done | sha256sum | cut -c1-64)
 	AMIX_PKGMK=$_hp/pkgtools/heirloom/build-host/bin/pkgmk AMIX_PKGTRANS=$_hp/pkgtools/heirloom/build-host/bin/pkgtrans
@@ -740,10 +754,7 @@ host_pkgtools() {
 		echo "host pkgtools: out/build/pkgtools-host's tools were built for $_hp_was: building them again"
 	fi
 	echo "--- host pkgtools: userland/pkgtools/heirloom/build-host.sh, in out/build/pkgtools-host"
-	rm -rf "${_hp:?}"
-	mkdir -p "$_hp/pkgtools"
-	( cd "$top/userland/pkgtools" && echo "$_hp_files" | tr '\n' '\0' |
-		tar --null -T - -cf - ) | tar -x -C "$_hp/pkgtools"
+	pkgtools_copy "$_hp"
 	( cd "$_hp/pkgtools/heirloom" && ./build-host.sh ) > "$out/build/pkgtools-host.log" 2>&1 || {
 		tail -20 "$out/build/pkgtools-host.log" >&2
 		echo "[FAIL] host pkgtools did not build; log out/build/pkgtools-host.log" >&2
@@ -862,7 +873,13 @@ step_kspace() {
 step_apkg() {
 	rm -rf "${out:?}/apkg"
 	mkdir -p "$out/build"
-	make -C "$top/userland/pkgtools" dist OUT="$out/apkg" STAGE="$out/build/pkgtools" GCA="$GCA" \
+	_ap=$out/build/pkgtools-apkg
+	pkgtools_copy "$_ap"
+	# the roll's 68060 gate unpacks with AMIX_PKGTRANS: the copy's engine,
+	# which this make builds, not the checkout's that layout.sh names
+	AMIX_PKGMK=$_ap/pkgtools/heirloom/build-host/bin/pkgmk \
+		AMIX_PKGTRANS=$_ap/pkgtools/heirloom/build-host/bin/pkgtrans \
+		make -C "$_ap/pkgtools" dist OUT="$out/apkg" STAGE="$out/build/pkgtools" GCA="$GCA" \
 		> "$out/build/apkg.log" 2>&1 || {
 		tail -20 "$out/build/apkg.log" >&2
 		echo "[FAIL] apkg: pkgtools' make dist failed; log out/build/apkg.log" >&2
@@ -932,7 +949,8 @@ step_release() {
 		export ROM_MANIFEST PRIVACY_PATTERNS
 		echo "release: public rebuild: no ROM register or private list; the content check's public tests only"
 	fi
-	make -C "$top/userland/pkgtools/src/apkg" apkg > "$out/build/apkg-host.log" 2>&1 || {
+	pkgtools_copy "$out/build/apkg-host"
+	make -C "$out/build/apkg-host/pkgtools/src/apkg" apkg > "$out/build/apkg-host.log" 2>&1 || {
 		tail -20 "$out/build/apkg-host.log" >&2
 		echo "[FAIL] release: the host apkg did not build; log out/build/apkg-host.log" >&2
 		exit 1
@@ -943,7 +961,7 @@ step_release() {
 		${STOCK:+--stock "$STOCK"} ${RELEASE_PREVIOUS:+--previous "$RELEASE_PREVIOUS"} \
 		--release "$release" --out "$out/release/$release" \
 		--release-check "$top/tools/release-check" \
-		--apkg-bin "$top/userland/pkgtools/src/apkg/apkg" || rc=$?
+		--apkg-bin "$out/build/apkg-host/pkgtools/src/apkg/apkg" || rc=$?
 	# the apkg of every earlier release of the series (its tags) must read the
 	# written tree: a row the installed base refuses is found here, not on a box.
 	# Exit 3 (no git, tag or cc to check with) stays a missing input
