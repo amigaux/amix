@@ -315,18 +315,30 @@ build_line() {
 	# the step's own line (a recipe's log tail may hold [FAIL] lines before
 	# it), else a tool's refusal (the release step's "a published version
 	# never changes"), else its last [FAIL], else its first [MISSING]; only
-	# the step's output, never an earlier step's lines in dist.log
+	# the step's output, never an earlier step's lines in dist.log. A step
+	# that exited 3 says why in its own [MISSING] line, taken first
 	f=
 	if [ -f "$run/fail-step.log" ]; then
-		f=$(grep -m1 "^\[FAIL\] $failed: " "$run/fail-step.log")
+		case " $gaps " in
+		*" $failed "*) f=$(grep -m1 "^\[MISSING\] $failed: " "$run/fail-step.log") ;;
+		esac
+		[ -n "$f" ] || f=$(grep -m1 "^\[FAIL\] $failed: " "$run/fail-step.log")
 		[ -n "$f" ] || f=$(grep -m1 ': refused: ' "$run/fail-step.log")
 		[ -n "$f" ] || f=$(grep '^\[FAIL\]' "$run/fail-step.log" | tail -n 1)
 		[ -n "$f" ] || f=$(grep -m1 '^\[MISSING\]' "$run/fail-step.log")
 	fi
 	[ -n "$f" ] || [ "$failed" != setup ] || f=$(grep '^\[FAIL\] nightly-dist: ' "$log" | tail -n 1)
-	recipe=$(echo "$f" | sed -n 's/^\[[A-Z]*\] [^:]*: \([^ ;:]*\):\{0,1\} .*/\1/p')
+	# the recipe, package or directory the line names: `name: ...`, `name did
+	# not build` or a path; the media step's lines, and any other sentence,
+	# name none, and the summary gives the sentence
+	recipe=
+	[ "$failed" = media ] || recipe=$(echo "$f" | sed -n -e 's/^\[[A-Z]*\] [^:]*: \([^ ;:]*\): .*/\1/p;t' \
+		-e 's/^\[[A-Z]*\] [^:]*: \([^ ;:]*\) did not build.*/\1/p;t' \
+		-e 's/^\[[A-Z]*\] [^:]*: \([^ ;:]*\/[^ ;:]*\) .*/\1/p')
 	[ -n "$recipe" ] || recipe=$(echo "$f" | sed -n 's/^[^ ]*: refused: \([^ ]*\) .*/\1/p')
-	flog=$(echo "$f" | sed -n 's/.*; log out\/\([^ ;]*\).*/\1/p')
+	said=
+	[ -n "$recipe" ] || said=$(echo "$f" | sed -e 's/^\[[A-Z]*\] [^:]*: //' -e 's/; log out\/[^ ;]*//' -e 's/ (log out\/[^ ;)]*)//')
+	flog=$(echo "$f" | sed -n -e 's/.*; log out\/\([^ ;]*\).*/\1/p;t' -e 's/.*(log out\/\([^ ;)]*\)).*/\1/p')
 	setkey failed_recipe "$recipe"
 	setkey failed_log "${flog:+$run/out/$flog}"
 	{
@@ -341,7 +353,7 @@ build_line() {
 	} > "$run/fail.txt"
 	rm -f "$run/fail-step.log"
 	echo "RED $commit $today $pmd5" > "$status"
-	what=$failed${recipe:+: $recipe}
+	what=$failed${recipe:+: $recipe}${said:+: $said}
 	[ -z "$gaps" ] || what="$what (gaps:$gaps)"
 	add "$line: RED at $short, stopped at $what, $mins min; $run/fail.txt"
 }
