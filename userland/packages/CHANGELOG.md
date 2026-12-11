@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — Contributor docs: generated files and NOTICE are the maintainers' at merge (10bf84b4)
+
+A pull request from outside no longer regenerates INDEX.md and conf/. The maintainers regenerate them at merge, and also add the licence to NOTICE, upload the source copy and run the package on an Amix system. Until the merge, "host tests" is red on such a pull request, and that is expected. The docs also now say that first-time CI runs wait for approval, that a new package sets no SOURCE_EPOCH, that pkgmeta check does not report upstream's man layout, that a static library goes in BUILD_DEPENDS only, how to seed configure for a function the recipe carries, and which fnmatch copies are in the tree.
+
 ## 2026-12-11 — CONTRIBUTING.md: the git steps, from a fork (989c01df)
 
 A section for people new to git: forking and cloning, keeping the fork's master a copy of ours, one branch per piece of work, more commits after review and merging our master on a conflict, deleting the branch after the merge, and getting commits back with git reflog. The checklist has a new item: the pull request comes from a branch, not from master. docs/first-package.md links to the section.

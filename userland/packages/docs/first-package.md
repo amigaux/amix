@@ -50,8 +50,8 @@ sha256sum foo-1.2.tar.gz
 is its digest in 64 lowercase hex digits. The build checks the digest before it unpacks anything.
 If the tarball does not unpack to `<NAME>-<VERSION>/`, set `SRCDIR` to the directory it does
 unpack to. The build also knows a fallback copy of each source on `amigaux/amix-distfiles`; a
-maintainer uploads it, so for a new `URL` the CI job that checks those copies stays red until
-then.
+maintainer uploads it, so for a new `URL` the CI job that checks those copies, "source copies of
+changed pins", stays red until then.
 
 ## 4. The skeleton
 
@@ -222,7 +222,10 @@ does). Never point a build at `/opt/amix/include` or `/opt/amix/lib`: those are 
 paths.
 
 - **A static library** (`libncurses.a`, `libz.a`) is copied into the binary: the dependency goes
-  in `BUILD_DEPENDS` only (`vim`, `python3`, `libzz9k`).
+  in `BUILD_DEPENDS` only (`vim`, `python3`, `libzz9k`). `vim` links `libncurses.a`, so its
+  `package.sh` has `BUILD_DEPENDS="ncurses"` and `DEPENDS=""`. Naming the library in `DEPENDS`
+  as well would make the package manager install the library's package with the program, though
+  nothing on the box uses it.
 - **A shared library** is needed at run time: the dependency goes in `BUILD_DEPENDS` and in
   `DEPENDS`, and the program is linked with `-Wl,-rpath,/opt/amix/lib` so the box finds it. The
   build checks that every `NEEDED` library is found through the `RPATH` in the package, its
@@ -276,6 +279,29 @@ only; the modes in the package are the prototype's.
 layout; write a page of your own where upstream has none. The rules are in
 [`man-pages.md`](man-pages.md). A missing page is a warning in `pkgmeta check`, not a failure.
 
+> **Warning: `pkgmeta check` does not report upstream's layout as wrong.** A page staged the way
+> upstream installs it, `$PREFIX/man/man1/<name>.1`, counts as a page, and nothing in the build
+> complains, but the box's `man` does not find it there. Relay it in `stage()` with the last
+> three lines of the skeleton's hook (section 4):
+>
+> ```sh
+> . "$HERE/../tools/manpages.sh"
+> amix_man_relayout
+> amix_man_whatis
+> ```
+>
+> and list `/opt/amix/man/<sect>/<name>` and `/opt/amix/man/whatis.d/<PKG>` in the prototype. For
+> one section 1 page:
+>
+> ```
+> d none /opt/amix/man/1 0755 root sys
+> f none /opt/amix/man/1/foo 0644 root bin
+> d none /opt/amix/man/whatis.d 0755 root sys
+> f none /opt/amix/man/whatis.d/foo 0644 root bin
+> ```
+>
+> with `d none /opt/amix/man 0755 root sys` above them, as in the skeleton.
+
 **The smoke test**, `tests/smoke.sh`, runs on an Amix box as root after the package is installed.
 Most recipes have one; library-only packages such as `ncurses` and `regex` do not.
 
@@ -307,14 +333,17 @@ use these sections (`bzip2/README.md`, `rsync/README.md`):
 4. **Configure** or **Build notes**: each seed, flag and hook, with its reason;
 5. **Linkage**: what the binaries need at run time;
 6. **Limits**: what does not work, or was left out;
-7. **Gates** and **Test result**: what the build checks, and what you ran on a box.
+7. **Gates** and **Test result**: what the build checks, and what you ran on a box. In a first
+   pull request "not run on an Amix system yet" is fine: the maintainers run the package on one
+   when they merge.
 
 ## 10. Licence
 
 Name the licence in `LICENSE` and ship its text under `/opt/amix/doc/<tool>/`, listed in the
 prototype. A patch carries the licence of the program it changes. `INDEX.md`, generated from each
 `LICENSE`, lists every package's licence; [`../NOTICE`](../NOTICE) names the third-party licences
-in one paragraph: add yours there.
+in one paragraph. Leave both files alone in your pull request: the maintainers regenerate
+`INDEX.md` and add the package's licence to `NOTICE` when they merge it.
 
 ## 11. The epoch: commit first
 
@@ -323,6 +352,13 @@ or else the time of the last commit that changed the package directory. A new di
 commit has no epoch, and the build stops with `no epoch: package.sh sets no SOURCE_EPOCH`. Commit
 the directory once before the first build. After that, uncommitted edits are built as they are,
 and the epoch stays at the last commit until you commit again.
+
+**A new package does not set `SOURCE_EPOCH`.** Leave it out of `package.sh` in your first pull
+request: until the version is published, its epoch is free to follow your commits, and
+`make -C build check-packages` asks nothing about it. It becomes required only after the version
+is published (a lock or `carried-*` list under `release/` names it), and then only if a later commit
+changes the directory without a new `PKGREV`. A maintainer may pin it when the version is
+published.
 
 Once a version is published, its bytes must never change, and any later commit to the directory,
 even to the README, moves the epoch. `make -C build check-packages` then refuses the recipe and
@@ -342,12 +378,27 @@ with every commit, so it pins nothing.
 ## 12. Before the pull request
 
 ```sh
-python3 -I build/pkg/pkgmeta index userland/packages userland/base/pkg -o userland/packages/INDEX.md
-python3 -I build/pkg/pkgmeta fragments userland/packages userland/base/pkg -o userland/packages/conf
-make -C build check-packages
+python3 -I build/pkg/pkgmeta check userland/packages/foo
 make -C build test
 ```
 
-The checklist is in [`../CONTRIBUTING.md`](../CONTRIBUTING.md#pull-request-checklist).
+Do not regenerate or commit `INDEX.md`, `conf/` or `NOTICE`: the maintainers do that when they
+merge, because these files would conflict between open pull requests. Until then the CI job
+"host tests" is red on your pull request (its `make -C build check-packages` step finds `INDEX.md`
+and `conf/` stale); that is expected and nothing for you to fix. A first-time contributor's CI
+runs also wait for a maintainer's approval on GitHub before they start.
+
+To run `make -C build check-packages` yourself, regenerate the files, run it, and put them back
+before you commit:
+
+```sh
+python3 -I build/pkg/pkgmeta index userland/packages userland/base/pkg -o userland/packages/INDEX.md
+python3 -I build/pkg/pkgmeta fragments userland/packages userland/base/pkg -o userland/packages/conf
+make -C build check-packages
+git checkout -- userland/packages/INDEX.md userland/packages/conf
+```
+
+The checklist, and what the maintainers add when they merge, are in
+[`../CONTRIBUTING.md`](../CONTRIBUTING.md#pull-request-checklist).
 New to git? The steps from your fork to the pull request are in
 [The git steps, from a fork](../CONTRIBUTING.md#the-git-steps-from-a-fork).

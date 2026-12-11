@@ -125,6 +125,19 @@ functions. A recipe that needs one carries its own copy today, in one of two way
 Say in the package's README which functions you carry and why. A shared source for these
 functions is being worked on separately.
 
+**`fnmatch`, as the tree has it today.** The stock system has the shell's pattern matcher,
+`gmatch(3G)` in libgen (`-lgen`), and no `fnmatch`. The recipes carry their own:
+
+- `dropbear/port/include/fnmatch.h` and `dropbear/port/amix-compat.c`: `fnmatch` with no flags,
+  passed on to `gmatch` (scp passes none); the link line adds `-lgen`;
+- `cde/compat/fnmatch.h` and `cde/compat/lib/fnmatch.c`: a full POSIX `fnmatch`, with
+  `FNM_NOESCAPE`, `FNM_PATHNAME` and `FNM_PERIOD`, in CDE's compat library;
+- `make` and `diffutils` build the copy bundled with their source (`make/build.sh` checks that it
+  is linked in).
+
+Until there is a shared one, a recipe may carry its own small copy the same way, with its
+declaration in a header of the package's own.
+
 Two more functions every port meets have a fix in the harness:
 
 - **`getpwnam`** crashes on its first call in the stock shared libc (§3.1). Compile
@@ -205,6 +218,22 @@ and then `make CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $MAKE_CFLAGS" $(make_args)`.
 
 Check what configure found on the host by mistake. `grep`'s `post_configure` fails when
 `config.h` defines `HAVE_STRINGS_H`, a header Amix does not have.
+
+**configure stops on a header or function the recipe carries itself.** When configure refuses to
+go on without, say, `fnmatch.h` and `fnmatch`, and a patch or a file of the recipe provides them,
+seed configure's cache variables in `pre_configure`, with a comment naming what carries them:
+
+```sh
+pre_configure() {
+	# fnmatch.h and fnmatch(): patches/03-fnmatch.patch carries them
+	export ac_cv_header_fnmatch_h=yes ac_cv_func_fnmatch=yes
+}
+```
+
+Do not patch `configure.ac` (or `configure.in`) for this. In an automake package a changed
+`configure.ac` is newer than `configure`, so make runs autoconf and automake again. The recipes
+never run them (`diffutils/README.md`): the build host may not have them, or may have other
+versions than the ones that made the tarball. A seed changes nothing in the source tree.
 
 ### 0.7 What Amix does not have
 

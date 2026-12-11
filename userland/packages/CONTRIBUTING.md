@@ -24,10 +24,11 @@ in [`build/pkg/README.md`](../../build/pkg/README.md).
   the `amix-pwgr.c` and `amix-ftruncate.c` shims) is in `build/pkg/common/`, and the driver is
   `build/pkg/pkgbuild.sh`. Both belong to the build framework; a change there is a change to
   `build/`, not to a package.
-- **After changing any `package.sh`**, regenerate the index and the catalog fragments with
-  `python3 -I build/pkg/pkgmeta index userland/packages userland/base/pkg -o userland/packages/INDEX.md`
-  and `python3 -I build/pkg/pkgmeta fragments userland/packages userland/base/pkg -o userland/packages/conf`
-  (from the top of amix; the base package's recipe in `userland/base/pkg` is part of both); CI's `make -C build check-packages` fails while they are stale.
+- **The generated files**, `INDEX.md` and the catalog fragments in `conf/`, are made from every
+  `package.sh`. The maintainers regenerate them when they merge a pull request, so a pull request
+  from outside leaves them alone: they are the one thing that conflicts between open pull
+  requests. The two commands are under
+  [The generated files](#the-generated-files-for-maintainers-and-to-check-locally).
 - **Everything a build produces** goes under the ignored `out/`: `out/build/userland/` for
   `make recipes/<name>`, `out/pkg/` for `build/pkg/pkgbuild.sh` run by hand. Work trees, fetched
   source tarballs, `.pkg` datastreams, staging roots and logs. Git tracks recipes, tools and docs
@@ -85,23 +86,67 @@ recorded here. Pull requests never publish anything. A rebuilt package gets a ne
 
 ## Pull-request checklist
 
-A pull request for a package touches only that package's directory and the generated files:
+A pull request for a package touches only that package's directory:
 
 - [ ] `userland/packages/<name>/`: `package.sh`, `build.sh`, `prototype`, `patches/`, `tests/`,
-      `README.md`, and nothing else in the tree. A change to `build/pkg` or another directory is a
-      pull request of its own.
-- [ ] A changed published package has a new `PKGREV`, or a literal `SOURCE_EPOCH` (rule 8).
-- [ ] `INDEX.md` and `conf/` regenerated with the two `pkgmeta` commands above, and committed.
-- [ ] `make -C build check-packages` and `make -C build test` pass on your machine.
-- [ ] `make recipes/<name> SYSTEM=…` builds the package with every gate passing, and the README says
-      what you ran on an Amix box, if anything.
+      `README.md`, and nothing else in the tree. Not `INDEX.md`, `conf/` or `NOTICE` either: the
+      maintainers change those when they merge ([below](#what-the-maintainers-do-when-they-merge)).
+      A change to `build/pkg` or another directory is a pull request of its own.
+- [ ] `package.sh` names the licence in `LICENSE`, and the package ships the licence text
+      (rule 2).
+- [ ] A changed published package has a new `PKGREV`, or a literal `SOURCE_EPOCH` (rule 8). A new
+      package sets no `SOURCE_EPOCH`
+      ([`docs/first-package.md`](docs/first-package.md#11-the-epoch-commit-first)).
+- [ ] `python3 -I build/pkg/pkgmeta check userland/packages/<name>` and `make -C build test` pass
+      on your machine. `make -C build check-packages` passes only with the generated files
+      regenerated; to run it anyway, see
+      [The generated files](#the-generated-files-for-maintainers-and-to-check-locally).
+- [ ] `make recipes/<name> SYSTEM=…` builds the package with every gate passing.
+- [ ] The README's **Test result** says what you ran on an Amix system. A smoke test run on a box
+      is welcome but not required for a first pull request: "not run on an Amix system yet" is a
+      fine answer.
 - [ ] The pull request comes from a branch of your fork, not from its `master`
       ([the git steps](#the-git-steps-from-a-fork)).
 
-CI does not build packages: it runs the privacy check, the host tests (`check-packages` among
-them), the dlm kit and the harness self-tests, and the distfiles job
-([`docs/ci.md`](../../docs/ci.md)). Building the package is yours to do. For a new source (`URL` and `SHA256`), the distfiles job stays red until a
-maintainer uploads its copy to `amigaux/amix-distfiles`. CI is not yet required for a merge.
+### What the maintainers do when they merge
+
+- regenerate `INDEX.md` and `conf/` with the two commands below, and commit them;
+- add the package's licence to [`NOTICE`](NOTICE);
+- upload the copy of a new source (`URL` and `SHA256`) to `amigaux/amix-distfiles`, which the CI
+  job "source copies of changed pins" checks;
+- build the package and run it on an Amix system.
+
+### CI on a pull request
+
+- **A first-time contributor's CI runs wait for a maintainer's approval** on GitHub. Until a
+  maintainer approves them, the checks show as waiting for approval; that is normal.
+- **CI does not build packages.** Its jobs are "privacy check (public classes)", "source copies
+  of changed pins", "host tests" and "kit build (container)"
+  ([`docs/ci.md`](../../docs/ci.md)). Building the package is yours to do.
+- **"host tests" is red until the merge** on a pull request that adds a package or changes a
+  `package.sh`. Its last step, "userland packages check (packages, base/pkg)", runs
+  `make -C build check-packages`, which fails because `INDEX.md` and `conf/` are not regenerated
+  in the pull request. That is expected and nothing for you to fix; the other steps of the job
+  should pass.
+- **"source copies of changed pins" is red for a new source** until a maintainer uploads its copy.
+- CI is not yet required for a merge.
+
+### The generated files: for maintainers, and to check locally
+
+From the top of amix (the base package's recipe in `userland/base/pkg` is part of both):
+
+```sh
+python3 -I build/pkg/pkgmeta index userland/packages userland/base/pkg -o userland/packages/INDEX.md
+python3 -I build/pkg/pkgmeta fragments userland/packages userland/base/pkg -o userland/packages/conf
+```
+
+On a tree where nothing changed they change nothing. To run `make -C build check-packages` on your
+own pull request, run them, then the check, then put the files back before you commit:
+
+```sh
+make -C build check-packages
+git checkout -- userland/packages/INDEX.md userland/packages/conf
+```
 
 ### The git steps, from a fork
 
