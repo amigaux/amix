@@ -95,11 +95,96 @@ A pull request for a package touches only that package's directory and the gener
 - [ ] `make -C build check-packages` and `make -C build test` pass on your machine.
 - [ ] `make recipes/<name> SYSTEM=…` builds the package with every gate passing, and the README says
       what you ran on an Amix box, if anything.
+- [ ] The pull request comes from a branch of your fork, not from its `master`
+      ([the git steps](#the-git-steps-from-a-fork)).
 
 CI does not build packages: it runs the privacy check, the host tests (`check-packages` among
 them), the dlm kit and the harness self-tests, and the distfiles job
 ([`docs/ci.md`](../../docs/ci.md)). Building the package is yours to do. For a new source (`URL` and `SHA256`), the distfiles job stays red until a
 maintainer uploads its copy to `amigaux/amix-distfiles`. CI is not yet required for a merge.
+
+### The git steps, from a fork
+
+If you are new to git, these are the steps from start to finish. Do each piece of work on a branch
+of its own, and keep your fork's `master` a copy of ours. A pull request opened from your `master`
+is closed by GitHub when that branch is synced or reset to ours with "Discard commits": the branch
+then holds no commits of yours, and GitHub no longer shows them. And pull requests are merged
+without squashing, so a `master` that carries merges of your own drifts apart from ours.
+
+1. Fork `amigaux/amix` on GitHub and clone your fork. Clone it in full, with no `--depth`: the build
+   takes its dates from the history
+   ([`docs/BUILDING.md`](../../docs/BUILDING.md#what-you-need)). Then add ours as a second remote:
+
+   ```sh
+   git clone https://github.com/<you>/amix.git
+   cd amix
+   git remote add upstream https://github.com/amigaux/amix.git
+   ```
+
+2. Keep your fork's `master` a mirror of ours: never commit to it, and never merge your work into
+   it. To bring it up to date:
+
+   ```sh
+   git fetch upstream
+   git checkout master
+   git merge --ff-only upstream/master
+   git push origin master
+   ```
+
+   GitHub's "Sync fork" button does the same for the fork on GitHub, but not for your clone. If
+   `git merge --ff-only` refuses, your `master` holds commits of its own: see the end of this
+   section.
+
+3. Start one branch per piece of work, cut from the updated `master`, and name it for the work:
+
+   ```sh
+   git checkout -b add-nano master
+   ```
+
+4. Commit on the branch (the message: [Commit messages](#commit-messages)) and push the branch to
+   your fork:
+
+   ```sh
+   git add userland/packages/nano
+   git commit
+   git push -u origin add-nano
+   ```
+
+   Then open the pull request on GitHub, from that branch against our `master`.
+
+5. If the review asks for changes, make more commits on the same branch and push again
+   (`git push`): the pull request updates by itself. No force push is needed. If our `master` has
+   moved and the pull request shows a conflict, merge ours into your branch:
+
+   ```sh
+   git checkout add-nano
+   git fetch upstream
+   git merge upstream/master
+   ```
+
+   Git stops at each conflict and names the files. Edit them, then `git add <file>`, `git commit`
+   and `git push`.
+
+6. After we merge it, update your `master` as in step 2 (your commits arrive that way), and delete
+   the branch:
+
+   ```sh
+   git branch -d add-nano
+   git push origin --delete add-nano
+   ```
+
+If you did commit on `master`, or a pull request from it was closed that way, the commits are
+usually still in your clone: find the last one of yours with `git reflog`, put it on a new branch,
+set your `master` back to ours, and open a new pull request from the branch:
+
+```sh
+git reflog
+git branch add-nano <hash>
+git fetch upstream
+git checkout master
+git reset --hard upstream/master
+git push -u origin add-nano
+```
 
 ## Commit messages
 

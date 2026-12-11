@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — CONTRIBUTING.md: the git steps, from a fork (989c01df)
+
+A section for people new to git: forking and cloning, keeping the fork's master a copy of ours, one branch per piece of work, more commits after review and merging our master on a conflict, deleting the branch after the merge, and getting commits back with git reflog. The checklist has a new item: the pull request comes from a branch, not from master. docs/first-package.md links to the section.
+
 ## 2026-12-11 — x11r6.3 6.3-17, 6.3-17.s: no hang after a reset that meets a new client (6eab759c)
 
 The X server no longer hangs when a local client connects just as the last one leaves. The reset replaced the UNIX-domain listener but left its bit in the server's select mask, and the server then slept in accept() and served nobody. That client is still refused; a second later the server takes clients again. README and Xrtg(1) describe the reset. Only the server and its man page change.

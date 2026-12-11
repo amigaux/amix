@@ -349,3 +349,5 @@ make -C build test
 ```
 
 The checklist is in [`../CONTRIBUTING.md`](../CONTRIBUTING.md#pull-request-checklist).
+New to git? The steps from your fork to the pull request are in
+[The git steps, from a fork](../CONTRIBUTING.md#the-git-steps-from-a-fork).
