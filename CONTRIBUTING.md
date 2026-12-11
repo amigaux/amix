@@ -12,8 +12,11 @@ fits together and how `make dist` builds a release.
 Fork the repository, make your change on a branch, and open a pull request
 against `master`. Keep a pull request to one topic. It is merged without
 squashing, so your commits stay as you wrote them. CI
-(`.github/workflows/ci.yml`, see `docs/ci.md`) runs on every pull request and
-must pass.
+(`.github/workflows/ci.yml`, see `docs/ci.md`) runs on every pull request. It
+is not yet required for a merge. On a pull request that adds or changes a
+package, "host tests" stays red until the maintainers regenerate the package
+lists at merge (see `userland/packages/CONTRIBUTING.md`); any other red run is
+a finding to fix.
 
 ## Licence
 
@@ -38,7 +41,9 @@ runs it over your commits.
   - `make -C build test`
   - `sh toolchain/test-tools`
   - `tools/test-privacy-check`
-  - `make -C build check-packages` after changing a package recipe
+  - `make -C build check-packages` after changing a package recipe (it fails
+    until the package lists are regenerated: see
+    [the generated files](userland/packages/CONTRIBUTING.md#the-generated-files-for-maintainers-and-to-check-locally))
   - in a directory with its own tests, e.g. `make -C kernel/dlm test`.
 
 ## Commit messages
