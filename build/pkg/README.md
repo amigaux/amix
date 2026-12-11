@@ -307,6 +307,10 @@ directory whose recipe hands it in, and that recipe's gap.
 sh build/pkg/pkgbuild.sh userland/packages/<name>
 ```
 
+`make recipes/<name>` runs it in the build container, for the package and those
+it builds against; once each is rolled, its file replaces any earlier version of
+that package in `out/userland/pkgs`, and a build that fails removes nothing.
+
 The driver uses the harness in `build/pkg/common`: the build environment, the
 fetcher, the gates and the roll. `layout.sh` tells the harness where things
 are in this checkout:
