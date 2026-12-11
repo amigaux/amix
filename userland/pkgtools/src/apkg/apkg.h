@@ -29,7 +29,7 @@
 
 #include <stdio.h>
 
-#define APKG_VERSION "0.3.29"
+#define APKG_VERSION "0.3.30"
 
 /*
  * Built-in defaults for every knob on the fetch path.  All seven are
@@ -259,7 +259,7 @@ struct conf {
 extern int conf_load(const char *conffile_opt, const char *target_opt,
                      struct conf *cf);
 extern char *conf_pkgcmd(const struct conf *cf, int is_rm);
-extern int conf_stock_engine(const struct conf *cf, const char *pkgadd);
+extern int conf_stock_engine(const struct conf *cf, const char *engine);
 extern char *conf_stock_pkgadd(const struct conf *cf);
 
 /* the resolver's -v line (nameserver list, dns_timeout, dns_retries),
@@ -273,10 +273,14 @@ extern void conf_note_dns(const struct conf *cf);
  * the old upgrade verb bricked apkg on metal.  overwrite != 0 returns
  * a DERIVED <admin>.overwrite carrying instance=overwrite (every other
  * key copied from the operator's own admin file), which is what lets
- * pkgadd replace an installed instance of a different version.
+ * pkgadd replace an installed instance of a different version.  Keys
+ * without a value go last and basedir=default is left out, for the stock
+ * engine (conf.c); `engine' is the pkgadd or pkgrm to be run, and the
+ * stock one gets a plain file that needs it as a copy, <admin>.engine.
  * Allocated path, or NULL on failure (message printed).  Writes
  * nothing under -n. */
-extern char *conf_adminfile(const struct conf *cf, int overwrite);
+extern char *conf_adminfile(const struct conf *cf, const char *engine,
+                            int overwrite);
 
 /* -------- catalog (catalog.c) -------- */
 

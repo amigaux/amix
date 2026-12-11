@@ -1306,10 +1306,11 @@ def fstype_mark(params):
 def basedir_warning(params, pkgmap_text):
     """The warning for a package whose pkginfo carries BASEDIR, or None.
 
-    The stock Amix /usr/sbin/pkgadd refuses every such package under -n
-    ("Installation of this package requires a base directory.", rc 5),
-    whatever the admin file's basedir= says; APKGENG's pkgadd installs it.
-    Measured on the emulated stock 2.1c, 2026-10-31 (docs/stock-pkg-system.md).
+    With apkg's admin file the stock Amix /usr/sbin/pkgadd refuses every
+    such package under -n ("Installation of this package requires a base
+    directory.", rc 5); with basedir=default it lays a relocatable one in /.
+    APKGENG's pkgadd installs it.  Measured on emulated systems, 2026-10-31
+    and 2026-12-11 (docs/stock-pkg-system.md).
     """
     if "BASEDIR" not in params:
         return None

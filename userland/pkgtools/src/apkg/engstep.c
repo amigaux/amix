@@ -510,10 +510,10 @@ void engstep_discard(const struct conf *cf)
     free(sd);
 }
 
-/* The stock pkgadd lays no package over a whole instance of another
- * version: "Unable to determine whether to overwrite an existing package
- * instance" (-n, instance=overwrite, the 2.1c one).  Before it lays the
- * engine, a whole record goes aside to <var/apkg>/engrec, outside the
+/* The stock pkgadd refused to lay a package over a whole instance of
+ * another version, because it did not read as far as instance=overwrite
+ * (conf.c; since 0.3.30 it does).  A fresh instance needs no such answer:
+ * before the stock pkgadd lays the engine, a whole record goes aside to <var/apkg>/engrec, outside the
  * records it scans, and it lays a fresh one; engstep_unaside() removes
  * it when the package is laid and puts it back when not.  One a cut left
  * goes back first when no whole record took its place; a recovery that

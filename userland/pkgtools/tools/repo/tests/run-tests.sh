@@ -2726,8 +2726,8 @@ fi
 
 # --------------------------------------------------------------- T32 ----
 # BASEDIR in pkginfo: the stock /usr/sbin/pkgadd refuses such a package
-# (rc 5, "requires a base directory", whatever the admin file says;
-# emulated stock 2.1c, 2026-10-31), so gen-catalog warns and says whether
+# (rc 5, "requires a base directory") with the admin files apkg gives it
+# (emulated, 2026-10-31 and 2026-12-11), so gen-catalog warns and says whether
 # the package needs it.  The entry is catalogued either way.
 echo "T32: a package with BASEDIR draws a warning"
 if [ -x "$HB/pkgmk" ] && [ -x "$HB/pkgtrans" ]; then

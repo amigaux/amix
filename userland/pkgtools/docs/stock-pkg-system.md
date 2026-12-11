@@ -110,30 +110,46 @@ followed by **cpio archive(s) in SVR4 `070701` (portable ASCII / "newc")** carry
 - **admin(4) policy** `/var/sadm/install/admin/default`: `mail=root`, `instance=unique`,
   `basedir=default`, and every check = `ask` (`partial`/`runlevel`/`idepend`/`rdepend`/`space`/
   `setuid`/`conflict`/`action`). A permissive admin (`*=nocheck`, `instance=overwrite`) + `pkgadd -n`
-  runs non-interactive for packages with no install scripts and no file another package owns ✅.
-- **The stock `pkgadd` asks the conflict and the script questions whatever the admin file says** ✅
-  (emulated stock 2.1c, 2026-10-31, amxbase: files core owns, install scripts). Under `-n`,
-  with `conflict=nocheck` and `action=nocheck`, it prints "The following files are already installed
-  on the system and are being used by another package:" with an empty list, then "suspended
-  (interaction required)", rc 5, nothing installed; the admin file named by full path (`-a
-  /tmp/admin`) and by name under `/var/sadm/install/admin` fail alike. Without `-n` it asks "Do you
-  want to install these conflicting files" and the super-user scripts question, and a `y` to each
-  goes on. Whether it ignores the whole file or only those two keys is open 🟡. So such a package
-  installs non-interactively only through APKGENG's pkgadd, or with the answers on stdin.
-  Nor does `instance=`: a second VERSION of an installed package under `-n` stops, rc 5, "Unable to
-  determine whether to overwrite an existing package instance, or add a new instance", with
-  `instance=quit` and with `instance=overwrite` alike (APKGENG 1.12.0 → 1.12.4,
-  emulated stock 2.1c, 2026-10-31). So the stock pkgadd under `-n` decides nothing an
-  admin file could decide, and no admin file of ours has been seen to change its course 🟡. An
-  upgrade on a box goes through APKGENG's pkgadd (apkg's path).
-- **The stock `pkgrm` does not remove a package that has removal scripts without a person** ✅
-  (emulated stock 2.1c, 2026-10-31, toy packages). A `postremove` or an `r.<class>` script is
-  enough: under `-n` it asks the super-user scripts question and suspends, rc 5, with
-  `action=nocheck` and with the default admin alike; with `y` answers on a pipe it asks both
-  questions, then "Removal of <pkg> failed. No changes were made to the system.", rc 1, and no
-  script ran (scripts mode 0644 or 0755). The same package without scripts removes. So a conffile
-  package (its `r.conffile`) comes off a box without APKGENG only by hand at the console (not yet
-  tried).
+  runs non-interactive ✅, given the two rules below.
+- **The stock `pkgadd` and `pkgrm` stop reading an admin file at an empty `mail=`** ✅
+  (emulated amigaux 1.1 with the stock binaries, 68030, 2026-12-11; toy packages with one property
+  each, `-n -a <file>`). As the first line it hides all the keys below it. Any other key without a
+  value should do the same, from the disassembly of `pkginstall` 🟡. With the line last they see
+  them all, and the admin file decides:
+
+  | Case (`-n`) | `mail=` first | `mail=` last |
+  |---|---|---|
+  | another version installed, `instance=overwrite` | rc 5, "Unable to determine whether to overwrite" | installed, rc 0 |
+  | the same, `instance=quit` | rc 5, the same text | rc 4, "does not allow new instances" |
+  | a file another package owns, `conflict=nocheck` | rc 5, the conflict text with an empty list | installed, rc 0 |
+  | the same, `conflict=quit` | not run | rc 4, "suspended (administration)" |
+  | `postinstall` or a class script, `action=nocheck` | rc 5, the super-user scripts text | installed, rc 0 |
+  | `postinstall`, `action=quit` | not run | rc 4 |
+  | a setuid file, `setuid=nocheck` | rc 5, the setuid text | installed, rc 0 |
+  | the same, `setuid=quit` | not run | rc 4 |
+  | `pkgrm` of a package with a `postremove` or an `r.<class>` script, `action=nocheck` | rc 5 | removed, rc 0 |
+  | `pkgrm` of one with a `postremove`, `action=quit` | not run | rc 4 |
+
+  A plain new package installs, the same version installs again, and a package without scripts is
+  removed, with either file. This page said until 2026-12-11 that no admin file changes the stock
+  `pkgadd`'s course. That was measured with files that began with an empty `mail=`.
+
+  Answers on stdin are a different path (emulated stock 2.1c, 2026-10-31): without `-n`, a `y` to the
+  conflict and scripts questions lets `pkgadd` go on ✅, but `pkgrm` of a package with a removal script
+  ended with "Removal of <pkg> failed", rc 1, and ran no script ✅.
+- **Keep the `mail=` line, last** ✅. The stock `pkgadd` mails nobody without it, but APKGENG's then
+  mails root after each install.
+- **Leave `basedir=default` out** ✅ (same system and date). To APKGENG it means the package's own
+  `BASEDIR`, as does no line. The stock `pkgadd` takes it for an empty base, with rc 0: a package with
+  `BASEDIR=/opt/zt` and the relative path `rel` was installed as `/rel`, and its record says
+  `BASEDIR=`. A package with `BASEDIR=/` and absolute paths lands in the right place with the same
+  empty record, which APKGENG's `pkgrm` then refuses ("requires a base directory") and the stock
+  `pkgrm` removes. With `basedir=/` the record is right. An upgrade over an instance APKGENG
+  installed keeps that instance's base.
+- **An apkg before 0.3.30 hands the stock engine a file with `mail=` first** ✅ (apkg 0.3.18 and
+  0.3.18.2, the same system and date). So where APKGENG's `pkgadd` is missing, it installs plain new packages and nothing else: every upgrade, apkg's own
+  included, and every package with scripts or a shared file ends with rc 4. `apkg install apkgeng`
+  installs the engine in that state, and after it `apkg upgrade` works.
 - **Stock 2.1c has no `removef`** ✅ (`/usr/sbin` holds `installf` only; `/usr/sadm/install/bin`
   holds `pkginstall` and `pkgremove`). The bench image's `removef` is APKGENG's,
   `/usr/apkg/bin/removef`.
@@ -150,16 +166,14 @@ followed by **cpio archive(s) in SVR4 `070701` (portable ASCII / "newc")** carry
   renumbered with a hard link kept, uid/gid/dev 0, every mtime and pkgmap's modtime the epoch) of a
   toy with a directory tree and a hard link installs with `/usr/sbin/pkgadd -n`, rc 0, `pkgchk`
   clean, the link intact (emulated stock 2.1c, 2026-10-31).
-- **A `BASEDIR` in pkginfo stops the stock `pkgadd`** ✅ (emulated stock 2.1c, 2026-10-31;
-  toy packages varied one parameter at a time).
-  `/usr/sbin/pkgadd -n -a <admin> -d <pkg>` of any package whose pkginfo carries `BASEDIR` (`/`,
-  `/usr`) ends with "Installation of this package requires a base directory. … suspended
-  (interaction required)", rc 5, nothing installed, even when every object path is absolute and
-  whatever the admin file says (`basedir=default`, `basedir=/`, no `basedir=` line,
-  `instance=unique` all fail the same). Without the line the same package installs. An `i
-  copyright` file and a long `DESC` make no difference. The heirloom engine (APKGENG) installs both
-  forms the same. So a package meant for a box without APKGENG carries no `BASEDIR`;
-  `gen-catalog.py` warns about one.
+- **A `BASEDIR` in pkginfo stops the stock `pkgadd`** ✅, unless the admin file it can read has a
+  `basedir=` (emulated stock 2.1c, 2026-10-31, and amigaux 1.1, 2026-12-11). `/usr/sbin/pkgadd -n` ends
+  with "Installation of this package requires a base directory. … suspended (interaction required)",
+  rc 5, nothing installed, even when every object path is absolute. `basedir=default` gets past
+  it but loses the base (above); `basedir=/` is right for a package with absolute paths. Without the
+  `BASEDIR` line the same package installs. An `i copyright` file and a long `DESC` make no
+  difference. The heirloom engine (APKGENG) installs both forms the same. So a package meant for a
+  box without APKGENG carries no `BASEDIR`; `gen-catalog.py` warns about one.
 - **`pkgadd` DB mutation** (captured by `diff`-ing `contents` before/after installing `AMIXtst`,
   which drops `/opt/amixtst` + `/opt/amixtst/hello`): pkgadd **inserts each object line in sorted
   pathname position** (not appended — the `/opt/...` lines landed mid-file), tags the trailing field

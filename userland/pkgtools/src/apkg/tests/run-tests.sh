@@ -927,6 +927,11 @@ if [ -f "$AOW" ] && grep -q '^instance=overwrite$' "$AOW" && \
 else
     bad "derived admin file wrong" "$(cat "$AOW" 2>&1)"
 fi
+# 0.3.30: the stock pkginstall stops reading at the first key without a
+# value, so such keys are the last lines of every admin file apkg writes
+[ "$(tail -1 "$AOW")" = "mail=" ] && [ "$(grep -c '=[[:space:]]*$' "$AOW")" = 1 ] \
+    && ok "admin.overwrite: the empty mail= is the last line" \
+    || bad "admin.overwrite: mail= is not last" "$(cat "$AOW")"
 
 # A pkgadd that FAILS must leave the installed package alone -- and, with
 # no pkgrm in the path, it now provably does: nothing ran but the pkgadd.
@@ -1007,6 +1012,59 @@ if [ $rc -eq 0 ] && [ -f "$ROOT/var/apkg/admin" ] && \
 else
     bad "missing-admin recovery on install broken (rc=$rc)" "$OUT $(cat $SHIMLOG)"
 fi
+# the file it creates is byte for byte the one the package ships
+sed -n '/cat > "\$A\/admin" <<EOF/,/^EOF/p' "$SRC"/../../tools/repo/build-packages.sh | sed '1d;$d' > "$WORK/admin.shipped"
+[ -s "$WORK/admin.shipped" ] && cmp -s "$WORK/admin.shipped" "$ROOT/var/apkg/admin" \
+    && ok "the created admin file is the packaged one" \
+    || bad "created and packaged admin files differ" "$(diff "$WORK/admin.shipped" "$ROOT/var/apkg/admin")"
+
+# an operator's file with empty keys above set ones (what 0.3.29 and
+# earlier shipped): left alone.  The stock engine gets the lines in an order
+# it reads to the end, without basedir=default (it takes that for an empty
+# base); any other engine gets the file itself, which may be on a CD
+printf '# mine\nmail=\ninstance=unique\nspace=quit\n rscriptalt = ""\nbasedir = default\naction=nocheck' > "$ROOT/var/apkg/admin"
+cp "$ROOT/var/apkg/admin" "$WORK/admin.mine"
+rm -f "${CACHE:?}/foo-1.0.pkg"; : > "$SHIMLOG"
+OUT=$("$APKG" install foo 2>&1); rc=$?
+[ $rc -eq 0 ] && grep -q "pkgadd -n -S -a $ROOT/var/apkg/admin -d $CACHE/foo-1.0.pkg FOO" "$SHIMLOG" && \
+    [ ! -e "$ROOT/var/apkg/admin.engine" ] \
+    && ok "mail= above other keys, not the stock engine: the file itself" \
+    || bad "an admin copy for an engine that needs none (rc=$rc)" "$OUT $(cat "$SHIMLOG")"
+mkdir -p "$ROOT/usr/sbin"
+for t in pkgadd pkgrm; do
+    [ -e "$ROOT/usr/sbin/$t" ] && bad "fixture: $ROOT/usr/sbin/$t is there already"
+    printf '#!/bin/sh\necho "stock-%s $*" >> %s\nexit 0\n' $t "$SHIMLOG" > "$ROOT/usr/sbin/$t"; chmod +x "$ROOT/usr/sbin/$t"
+done
+sed -e "s|^pkgadd=.*|pkgadd=$ROOT/usr/sbin/pkgadd|" -e "s|^pkgrm=.*|pkgrm=$ROOT/usr/sbin/pkgrm|" "$WORK/conf-fail" > "$WORK/conf-stock"
+stock() { rm -f "${CACHE:?}/foo-1.0.pkg" "${ROOT:?}/var/apkg/admin.engine"; : > "$SHIMLOG"; APKG_ROOT=$ROOT "$APKG" -c "$WORK/conf-stock" "$@" 2>&1; }
+OUT=$(stock install foo); rc=$?
+printf '# mine\ninstance=unique\nspace=quit\naction=nocheck\nmail=\n rscriptalt = ""\n' > "$WORK/admin.want"
+[ $rc -eq 0 ] && grep -q "^stock-pkgadd -n -a $ROOT/var/apkg/admin.engine -d $CACHE/foo-1.0.pkg FOO" "$SHIMLOG" && \
+    cmp -s "$WORK/admin.want" "$ROOT/var/apkg/admin.engine" \
+    && ok "the stock pkgadd gets admin.engine: the empty keys last, no basedir=default" \
+    || bad "admin.engine wrong (rc=$rc)" "$OUT $(cat "$SHIMLOG" "$ROOT/var/apkg/admin.engine" 2>&1)"
+rm -f "${CACHE:?}/oldpkg-2.0.pkg"
+OUT=$(stock upgrade oldpkg); rc=$?
+printf '# mine\nspace=quit\naction=nocheck\ninstance=overwrite\nmail=\n rscriptalt = ""\n' > "$WORK/admin.want"
+[ $rc -eq 0 ] && cmp -s "$WORK/admin.want" "$AOW" \
+    && ok "upgrade: admin.overwrite from that file: instance=overwrite above the empty keys" \
+    || bad "admin.overwrite from a mail=-first file wrong (rc=$rc)" "$OUT $(diff "$WORK/admin.want" "$AOW")"
+OUT=$(stock remove samepkg)
+grep -q "^stock-pkgrm -n -a $ROOT/var/apkg/admin.engine SAMEPKG" "$SHIMLOG" \
+    && ok "the stock pkgrm gets admin.engine" || bad "stock pkgrm admin file" "$OUT $(cat "$SHIMLOG")"
+cmp -s "$WORK/admin.mine" "$ROOT/var/apkg/admin" \
+    && ok "the operator's own admin file is not touched" || bad "the operator's admin file was rewritten" "$(cat "$ROOT/var/apkg/admin")"
+OUT=$(stock -n install foo)
+echo "$OUT" | grep -q -- "-a $ROOT/var/apkg/admin.engine " && [ ! -e "$ROOT/var/apkg/admin.engine" ] \
+    && ok "-n names admin.engine and does not write it" || bad "-n with a mail=-first admin file" "$OUT"
+printf 'instance=quit\nbasedir=default\nmail=\n' > "$ROOT/var/apkg/admin"
+OUT=$(stock install foo)
+[ "$(cat "$ROOT/var/apkg/admin.engine" 2>&1)" = "$(printf 'instance=quit\nmail=')" ] \
+    && ok "basedir=default alone: a copy without it" || bad "admin.engine for basedir=default" "$OUT"
+printf 'basedir=/opt/x\nmail=\n' > "$ROOT/var/apkg/admin"
+OUT=$(stock install foo)
+grep -q -- "-a $ROOT/var/apkg/admin -d" "$SHIMLOG" && ok "a basedir= of the operator's own is handed over as it is" || bad "basedir=/opt/x" "$OUT $(cat "$SHIMLOG")"
+rm -f "${ROOT:?}/usr/sbin/pkgadd" "${ROOT:?}/usr/sbin/pkgrm" "${ROOT:?}/var/apkg/admin.engine"
 mkadmin   # restore the marker-carrying fixture for the tests below
 
 : > "$SHIMLOG"

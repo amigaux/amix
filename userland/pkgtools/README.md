@@ -63,6 +63,8 @@ PATH. Then bring the installed-product database up to date and fetch the catalog
 
 `apkg` prefers `/usr/apkg/bin/pkgadd` and falls back to the stock `/usr/sbin/pkgadd`
 automatically, so it works before `APKGENG` is installed and is simply more capable after.
+Install `apkgeng` early all the same: before 0.3.30, apkg on the stock engine could not upgrade a
+package, itself included, nor install one with scripts.
 
 `/etc/apkg.conf` is plain `key=value`. Besides `repo`, `cachedir`, `pkgadd`, `pkgrm` and `admin`
 it carries every tunable of the fetch path — `timeout`, `connect_timeout`, `retries`,
@@ -200,6 +202,10 @@ bash src/conffile/tests/run-tests.sh                    # 86 (the conffile class
 bash src/apkg/tests/conffile-e2e.sh                     # 52 (apkg + the engine, fakeroot)
 sh src/apkg/tests/kbootset-consumer.sh                  # 12, against amix's kernel/dlm
 ```
+
+After a container build (`make apkg`, `make dist`) run `heirloom/build-host.sh` again. The container
+leaves its own copy in `heirloom/build-host`, with its paths compiled in (`/src/...`), and the tests
+that use the real engine then fail with "truncated cpio archive".
 
 The counts are those of a full amix checkout; a repo-tools check whose input is absent (a
 fakeroot, the factory tape, another project's build output) is skipped and named. One apkg test
