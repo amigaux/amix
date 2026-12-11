@@ -1,6 +1,6 @@
 .\" admin.5 - manual page for the package installation admin file.
 .\" Copyright (c) 2026 Jussi Alanärä.  MIT license - see LICENSE.
-.TH ADMIN 5 "October 2026" "apkg 0.3.4" "Amix File Formats"
+.TH ADMIN 5 "December 2026" "apkg 0.3.30" "Amix File Formats"
 .SH NAME
 admin \- installation defaults for pkgadd and pkgrm; apkg's /var/apkg/admin
 .SH SYNOPSIS
@@ -42,7 +42,8 @@ Each keyword takes
 (ask; with no terminal this is a failure), except where noted.
 .TP 12
 .B mail
-users to mail when an installation finishes (empty: nobody)
+users to mail when an installation finishes (empty: nobody).  Without the
+line, APKGENG's pkgadd mails root and the stock one nobody
 .TP
 .B instance
 what to do when the package is already installed:
@@ -79,12 +80,40 @@ the package runs install scripts
 .TP
 .B basedir
 the installation base directory
-.RB ( default :
+(no line, or
+.BR default :
 the package's own
-.BR BASEDIR )
+.BR BASEDIR ;
+the stock pkgadd differs, see below)
+.SH THE STOCK PKGADD AND PKGRM
+Put a keyword without a value last.  The stock
+.B /usr/sbin/pkgadd
+and
+.B /usr/sbin/pkgrm
+stop reading an admin file at the first keyword without a value, so with
+.B mail=
+at the top they see none of the lines below it: an upgrade is refused
+(\(lqUnable to determine whether to overwrite an existing package
+instance\(rq), and a package with scripts or with files another package
+owns is suspended.  The engine of APKGENG reads every line.
+.PP
+Leave
+.B basedir=default
+out.  The stock pkgadd does not take the package's
+.B BASEDIR
+for it: it installs a relocatable package into / and records an empty base
+directory, with exit status 0.  Without the line it refuses a package that
+has a
+.BR BASEDIR .
+.PP
+.B apkg
+writes its own files that way.  When yours has either, it stays as it is
+and
+.B apkg
+gives the stock tools a corrected copy,
+.BR /var/apkg/admin.engine .
 .SH APKG'S DEFAULT
 .nf
-mail=
 instance=quit
 partial=nocheck
 runlevel=nocheck
@@ -94,7 +123,7 @@ space=quit
 setuid=nocheck
 conflict=nocheck
 action=nocheck
-basedir=default
+mail=
 .fi
 .PP
 Dependencies are checked by
@@ -107,7 +136,8 @@ derives
 from this file: every keyword you set is carried across and only
 .B instance
 becomes
-.BR overwrite .
+.BR overwrite ,
+with the two corrections above.
 .SH FILES
 .PD 0
 .TP 28
@@ -119,6 +149,10 @@ the new default after an upgrade that kept your file
 .TP
 .B /var/apkg/admin.overwrite
 derived for upgrades; rewritten on every use
+.TP
+.B /var/apkg/admin.engine
+your file for the stock tools, made only when it needs a correction;
+rewritten on every use
 .PD
 .SH SEE ALSO
 .BR apkg (1),

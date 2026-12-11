@@ -535,15 +535,28 @@ void http_opts_from_conf(struct httpopts *o, const struct conf *cf)
  * on instance=overwrite for an upgrade never silently discards a
  * space=quit or a setuid=quit the operator asked for.
  *
+ * Keys without a value go last, in every file written here.  The stock
+ * pkginstall stops reading at the first one, so under an empty `mail='
+ * at the top it saw none of the keys below (emulated 1.1, 2026-12-11).
+ * The line is not dropped: without it APKGENG's pkgadd mails root.
+ *
+ * basedir=default is not written.  To APKGENG it means what no line does,
+ * the package's own BASEDIR; the stock pkgadd takes it for an empty base,
+ * lays a relocatable package in / and records BASEDIR= (rc 0), where
+ * without the line it refuses a package with a BASEDIR.
+ *
+ * An operator's file that has either is left alone, and the stock engine
+ * gets a copy without them, <admin>.engine; no other engine needs one (the
+ * installer's admin file is on a CD, where none can be written).
+ *
  * Returns an allocated path, or NULL (message printed) when the file
  * cannot be created.  Under -n nothing is written; the path that WOULD
  * be used is returned so the printed plan is the real argv.
  */
 
-/* the built-in body, minus the instance= line that is appended last;
- * byte-identical to the admin file the APKG package ships */
+/* the built-in file after its instance= line: the bytes the APKG
+ * package ships */
 static const char admin_body[] =
-    "mail=\n"
     "partial=nocheck\n"
     "runlevel=nocheck\n"
     "idepend=nocheck\n"
@@ -552,46 +565,122 @@ static const char admin_body[] =
     "setuid=nocheck\n"
     "conflict=nocheck\n"
     "action=nocheck\n"
-    "basedir=default\n";
+    "mail=\n";
 
-/* true when the line is an "instance = ..." assignment */
-static int is_instance_line(const char *line)
+/* a line of an admin file: its kind */
+#define ADM_OTHER    0          /* a comment, a blank line */
+#define ADM_SET      1          /* key=value */
+#define ADM_EMPTY    2          /* key= */
+#define ADM_INSTANCE 3          /* instance=, whatever the value */
+#define ADM_BASEDEF  4          /* basedir=default */
+
+static int admin_is(const char *key, int len, const char *name)
+{
+    return len == (int)strlen(name) && strncmp(key, name, len) == 0;
+}
+
+static int admin_line(const char *line)
 {
     const char *p;
+    const char *k;
+    int len;
 
     p = line;
     while (*p == ' ' || *p == '\t')
         p++;
-    if (strncmp(p, "instance", 8) != 0)
-        return 0;
-    p += 8;
-    while (*p == ' ' || *p == '\t')
-        p++;
-    return *p == '=';
+    k = p;
+    if (*p == '#' || (p = strchr(p, '=')) == NULL || p == k)
+        return ADM_OTHER;
+    len = (int)strcspn(k, " \t=");
+    if (admin_is(k, len, "instance"))
+        return ADM_INSTANCE;
+    p++;
+    p += strspn(p, " \t\r\n\"'");
+    if (*p == '\0')
+        return ADM_EMPTY;
+    if (admin_is(k, len, "basedir") &&
+        admin_is(p, (int)strcspn(p, " \t\r\n\"'"), "default"))
+        return ADM_BASEDEF;
+    return ADM_SET;
 }
 
-char *conf_adminfile(const struct conf *cf, int overwrite)
+/* a file the stock engine reads otherwise than APKGENG's: an empty key
+ * above a set one, or basedir=default */
+static int admin_differs(const char *path)
+{
+    FILE *in;
+    char line[1024];
+    int empty = 0;
+    int differs = 0;
+    int k;
+
+    in = fopen(path, "r");
+    if (in == NULL)
+        return 0;
+    while (!differs && fgets(line, (int)sizeof(line), in) != NULL) {
+        k = admin_line(line);
+        if (k == ADM_EMPTY)
+            empty = 1;
+        else if (k != ADM_OTHER)
+            differs = empty || k == ADM_BASEDEF;
+    }
+    fclose(in);
+    return differs;
+}
+
+/* the lines of `in' that are empty keys (empty != 0) or all the others,
+ * without basedir=default, and instance= when skipinst; the number written */
+static int admin_copy(FILE *in, FILE *out, int empty, int skipinst)
+{
+    char line[1024];
+    unsigned n;
+    int done = 0;
+    int k;
+
+    rewind(in);
+    while (fgets(line, (int)sizeof(line), in) != NULL) {
+        k = admin_line(line);
+        if ((k == ADM_EMPTY) != (empty != 0) || k == ADM_BASEDEF ||
+            (k == ADM_INSTANCE && skipinst))
+            continue;
+        fputs(line, out);
+        n = (unsigned)strlen(line);
+        if (n > 0 && line[n - 1] != '\n' && n < sizeof(line) - 1)
+            fputc('\n', out);
+        done++;
+    }
+    return done;
+}
+
+char *conf_adminfile(const struct conf *cf, const char *engine, int overwrite)
 {
     char *path;
     char *dir;
     FILE *in;
     FILE *out;
-    char line[1024];
-    unsigned n;
+    int derive;
     int copied;
-    int lastnl;
 
+    derive = overwrite;
     if (!overwrite) {
         path = xstrdup(cf->admin);
-        /* an existing (possibly operator-edited) admin file is used
-         * as-is; we only ever create a MISSING one */
-        if (file_exists(path))
-            return path;
-        if (opt_dryrun) {
-            note("admin file %s missing; would create it", path);
-            return path;
+        /* an existing (possibly operator-edited) admin file is never
+         * rewritten; we only ever create a MISSING one */
+        if (file_exists(path)) {
+            if (!conf_stock_engine(cf, engine) || !admin_differs(path))
+                return path;
+            free(path);
+            path = cat2(cf->admin, ".engine");
+            derive = 1;
+            if (opt_dryrun)
+                return path;
+        } else {
+            if (opt_dryrun) {
+                note("admin file %s missing; would create it", path);
+                return path;
+            }
+            warnx2("admin file %s missing, creating a default one", path);
         }
-        warnx2("admin file %s missing, creating a default one", path);
     } else {
         path = cat2(cf->admin, ".overwrite");
         if (opt_dryrun)
@@ -615,28 +704,20 @@ char *conf_adminfile(const struct conf *cf, int overwrite)
     }
 
     copied = 0;
-    lastnl = 1;
-    if (overwrite) {
-        in = fopen(cf->admin, "r");
-        if (in != NULL) {
-            while (fgets(line, (int)sizeof(line), in) != NULL) {
-                if (is_instance_line(line))
-                    continue;
-                fputs(line, out);
-                n = (unsigned)strlen(line);
-                lastnl = (n > 0 && line[n - 1] == '\n');
-                copied = 1;
-            }
-            fclose(in);
-        }
+    in = derive ? fopen(cf->admin, "r") : NULL;
+    if (in != NULL) {
+        copied = admin_copy(in, out, 0, overwrite);
+        if (overwrite)
+            fprintf(out, "instance=overwrite\n");
+        copied += admin_copy(in, out, 1, 0);
+        fclose(in);
     }
-    if (!copied) {
+    if (copied == 0) {
+        /* no operator's file, or an empty one */
+        if (in == NULL || !overwrite)
+            fprintf(out, "instance=%s\n", overwrite ? "overwrite" : "quit");
         fputs(admin_body, out);
-        lastnl = 1;
     }
-    if (!lastnl)
-        fputc('\n', out);
-    fprintf(out, "instance=%s\n", overwrite ? "overwrite" : "quit");
 
     /* a file used as it is once it exists: on the disk before that */
     if (sync_stream(out, path) != 0) {
@@ -650,8 +731,8 @@ char *conf_adminfile(const struct conf *cf, int overwrite)
         free(path);
         return NULL;
     }
-    note("admin file %s (instance=%s)", path,
-         overwrite ? "overwrite" : "quit");
+    note("admin file %s (%s)", path, overwrite ? "instance=overwrite" :
+         derive ? "a copy for the stock engine" : "instance=quit");
     return path;
 }
 
@@ -659,15 +740,18 @@ char *conf_adminfile(const struct conf *cf, int overwrite)
  * is the built-in default and is not executable, fall back to the
  * stock /usr/sbin one.  Returns an allocated path, or NULL (message
  * printed) when nothing usable exists. */
-/* pkgadd is the stock /usr/sbin one, which has no -S: 1 / 0 */
-int conf_stock_engine(const struct conf *cf, const char *pkgadd)
+/* engine is the stock /usr/sbin/pkgadd (which has no -S) or pkgrm: 1 / 0 */
+int conf_stock_engine(const struct conf *cf, const char *engine)
 {
-    char *stock;
+    char *add;
+    char *rm;
     int r;
 
-    stock = cat2(cf->root, DEF_PKGADD_FB);
-    r = strcmp(stock, pkgadd) == 0;
-    free(stock);
+    add = cat2(cf->root, DEF_PKGADD_FB);
+    rm = cat2(cf->root, DEF_PKGRM_FB);
+    r = strcmp(add, engine) == 0 || strcmp(rm, engine) == 0;
+    free(add);
+    free(rm);
     return r;
 }
 

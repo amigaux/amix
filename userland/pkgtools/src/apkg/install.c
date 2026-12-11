@@ -302,7 +302,7 @@ static int run_pkgadd(const struct conf *cf, const char *pkgadd,
     int a;
     int rc;
 
-    admin = conf_adminfile(cf, overwrite);
+    admin = conf_adminfile(cf, pkgadd, overwrite);
     if (admin == NULL)
         return -1;
     a = 0;
@@ -342,7 +342,7 @@ static int run_pkgrm(const struct conf *cf, const char *pkgrm,
     int a;
     int rc;
 
-    admin = conf_adminfile(cf, 0);
+    admin = conf_adminfile(cf, pkgrm, 0);
     if (admin == NULL)
         return -1;
     a = 0;
@@ -966,8 +966,8 @@ static void txn_summary(const struct conf *cf, int upgrade,
  * (a bus error) before it can lay the engine again.  The stock
  * /usr/sbin/pkgadd lays it instead.  It refuses an instance an install
  * cut short and removes it while doing so, so a refusal is followed by
- * one more run, which installs it fresh; a whole instance it does not
- * overwrite, so that one is set aside first (engstep.c).  1 when it is
+ * one more run, which installs it fresh; a whole instance is set aside
+ * first (engstep.c).  1 when it is
  * laid, 0 not. */
 static int engine_fallback(const struct conf *cf, const char *pkgadd,
                            const char *file, const char *pkginst, int ow)

@@ -149,7 +149,8 @@ Options: -n dry-run, -f force (reinstall same version), -v verbose, -c <conffile
 - **md5**: vendored public-domain implementation (Colin Plumb), big-endian-correct.
 - **.Z transparency**: filename ends `.Z` → pipe through native `zcat` before pkgadd.
 - **admin file** shipped at `/var/apkg/admin`: `instance=quit`, all checks `nocheck`, `action=nocheck`,
-  `mail=`; install runs `pkgadd -n -a /var/apkg/admin -d <file> <pkginst>`.
+  `mail=` as the last line and no `basedir=`, both for the stock engine
+  ([stock-pkg-system.md](stock-pkg-system.md) §5); install runs `pkgadd -n -a /var/apkg/admin -d <file> <pkginst>`.
 - Exit codes: 0 ok, 1 usage/config, 2 network, 3 verify (also a malformed `APKG_FSTYPE`), 4 pkgadd/pkgrm failure (or installf recording a `--conf-new` default), 5 dep cycle/missing (and the kernel-space pre-flight, a UFS-only package on another filesystem, section 2b, and the removal of an essential package, section 2c), 6 kbootset error (status 1/2, or not runnable), 7 kbootset refusal (status 3/4: from apkg 0.3.19 the compose check's, before anything is installed, or the trigger's, after it, with the pending note `/var/apkg/kspace.pending`). Kernel space (apkg 0.3): NOTES.md 2026-10-25.
 - Host-testable: builds with `gcc -std=gnu89` on Linux (sockets are portable); tests run against
   `python3 -m http.server` + a fake pkgadd shim.

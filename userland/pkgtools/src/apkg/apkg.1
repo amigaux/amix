@@ -1,6 +1,6 @@
 .\" apkg.1 - manual page for apkg, the Amix remote package client.
 .\" Copyright (c) 2026 Jussi Alanärä.  MIT license - see LICENSE.
-.TH APKG 1 "December 2026" "apkg 0.3.29" "Amix User Commands"
+.TH APKG 1 "December 2026" "apkg 0.3.30" "Amix User Commands"
 .SH NAME
 apkg \- remote package client for Amiga Unix (SVR4)
 .SH SYNOPSIS
@@ -1371,10 +1371,8 @@ falls back to
 when the default is missing, and for the engine package APKGENG when the
 pkgadd crashes while it installs it: a power cut during an engine update
 can leave the engine unable to run, and the stock pkgadd then lays it
-again; apkg says so in one line).  The stock pkgadd does not lay a
-package over a whole instance of another version (\(lqUnable to determine
-whether to overwrite an existing package instance\(rq), so for that run
-apkg sets the APKGENG records aside in
+again; apkg says so in one line).  For that run apkg sets the APKGENG
+records aside in
 .B /var/apkg/engrec
 and removes them once the package is laid, or puts them back if it is not.
 The stock
@@ -1383,24 +1381,25 @@ refuses any package whose
 .B pkginfo
 carries
 .B BASEDIR
-(\(lqrequires a base directory\(rq, interaction required), whatever the
-admin file says, so such a package installs only through APKGENG\(aqs
-pkgadd.  It also stops to ask about files another package owns and about
-install scripts, even with
-.B conflict=nocheck
-and
-.BR action=nocheck ,
-so under it such a package does not install non-interactively.
+(\(lqrequires a base directory\(rq, interaction required) with the admin
+files apkg gives it, so such a package installs only through
+APKGENG\(aqs pkgadd.  Other packages install and upgrade with either.
+Before apkg 0.3.30 the stock pkgadd saw nothing of the admin file after its
+first line, an empty
+.BR mail= ,
+and refused every upgrade, every package with scripts and every package
+with a file another one owns; see
+.BR admin (5).
 .TP
 .B pkgrm
 pkgrm binary (default
 .BR /usr/apkg/bin/pkgrm ,
 fallback
 .BR /usr/sbin/pkgrm ).
-The stock
+Before apkg 0.3.30 the stock
 .B /usr/sbin/pkgrm
-does not remove a package that has removal scripts, conffiles
-included, without a person to answer it.
+did not remove a package that has removal scripts, conffiles included,
+for the same reason.
 .TP
 .B admin
 .BR admin (4)

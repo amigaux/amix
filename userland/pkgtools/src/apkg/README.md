@@ -279,6 +279,11 @@ against test vectors in the suite.
   real hardware — the pkgadd died with *unable to open admin file* and the
   box was left with no apkg.  apkg now (re)creates the file immediately
   before every engine call, and never rewrites one an operator has edited.
+  Keys without a value (`mail=`) are its last lines, because the stock
+  pkgadd and pkgrm stop reading at the first one, and `basedir=default` is
+  left out, because the stock pkgadd takes it for an empty base; an
+  operator's file that has either goes to the stock tools as a corrected copy,
+  `<admin>.engine`.
 * **upgrade removes nothing** (`cmd_upgrade`): a single `pkgadd` over the
   installed instance with a derived `<admin>.overwrite`
   (`instance=overwrite`) — the operator's own keys copied across, only the
