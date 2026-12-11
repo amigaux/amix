@@ -1,0 +1,215 @@
+--- a/configure.ac
++++ b/configure.ac
+@@ -13,7 +13,7 @@
+ 
+ # Check for header files.
+ AC_CHECK_HEADERS(
+-  [limits.h sys/time.h sys/types.h sys/stat.h dirent.h unistd.h fnmatch.h ncurses.h],[],
++  [limits.h sys/time.h sys/types.h sys/stat.h dirent.h unistd.h ncurses.h],[],
+   AC_MSG_ERROR([required header file not found]))
+ 
+ AC_CHECK_HEADERS([locale.h sys/statfs.h linux/magic.h])
+@@ -28,7 +28,7 @@
+ 
+ # Check for library functions.
+ AC_CHECK_FUNCS(
+-  [getcwd gettimeofday fnmatch chdir rmdir unlink lstat system getenv],[],
++  [getcwd gettimeofday chdir rmdir unlink lstat system getenv],[],
+   AC_MSG_ERROR([required function missing]))
+ 
+ AC_CHECK_FUNCS(statfs)
+--- a/configure
++++ b/configure
+@@ -5913,7 +5913,7 @@
+ fi
+ 
+ # Check for header files.
+-       for ac_header in limits.h sys/time.h sys/types.h sys/stat.h dirent.h unistd.h fnmatch.h ncurses.h
++       for ac_header in limits.h sys/time.h sys/types.h sys/stat.h dirent.h unistd.h ncurses.h
+ do :
+   as_ac_Header=`printf "%s\n" "ac_cv_header_$ac_header" | $as_tr_sh`
+ ac_fn_c_check_header_compile "$LINENO" "$ac_header" "$as_ac_Header" "$ac_includes_default"
+@@ -6285,7 +6285,7 @@
+ 
+ # Check for library functions.
+ 
+-  for ac_func in getcwd gettimeofday fnmatch chdir rmdir unlink lstat system getenv
++  for ac_func in getcwd gettimeofday chdir rmdir unlink lstat system getenv
+ do :
+   as_ac_var=`printf "%s\n" "ac_cv_func_$ac_func" | $as_tr_sh`
+ ac_fn_c_check_func "$LINENO" "$ac_func" "$as_ac_var"
+--- a/src/global.h
++++ b/src/global.h
+@@ -34,6 +34,11 @@
+ #include <sys/types.h>
+ #include <sys/stat.h>
+ 
++/* AMIX defines S_IFLNK but does not provide S_ISLNK. */
++#ifndef S_ISLNK
++# define S_ISLNK(mode) (((mode) & 0xF000) == S_IFLNK)
++#endif
++
+ #ifdef HAVE_INTTYPES_H
+ # include <inttypes.h>
+ #endif
+--- a/src/exclude.c
++++ b/src/exclude.c
+@@ -28,9 +28,98 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+-#include <fnmatch.h>
+ 
+ 
++
++/* Local fnmatch replacement for systems without fnmatch(). */
++static int ncdu_fnmatch_class(const char **pp, unsigned char c) {
++  const char *p = *pp;
++  int invert = 0, matched = 0, have = 0;
++  unsigned char first, last;
++
++  if (*p == '!' || *p == '^') {
++    invert = 1;
++    p++;
++  }
++
++  while (*p && *p != ']') {
++    if (*p == '\\' && p[1])
++      p++;
++    first = (unsigned char)*p++;
++    last = first;
++
++    if (*p == '-' && p[1] && p[1] != ']') {
++      p++;
++      if (*p == '\\' && p[1])
++        p++;
++      last = (unsigned char)*p++;
++    }
++
++    if (c >= first && c <= last)
++      matched = 1;
++    have = 1;
++  }
++
++  if (*p != ']' || !have)
++    return -1;
++
++  *pp = p + 1;
++  return invert ? !matched : matched;
++}
++
++static int ncdu_fnmatch_here(const unsigned char *p,
++                             const unsigned char *s) {
++  int r;
++
++  while (*p) {
++    if (*p == '*') {
++      while (*p == '*')
++        p++;
++      if (!*p)
++        return 1;
++      do {
++        if (ncdu_fnmatch_here(p, s))
++          return 1;
++      } while (*s++);
++      return 0;
++    }
++
++    if (!*s)
++      return 0;
++
++    if (*p == '?') {
++      p++;
++      s++;
++      continue;
++    }
++
++    if (*p == '[') {
++      const char *q = (const char *)p + 1;
++      r = ncdu_fnmatch_class(&q, *s);
++      if (r >= 0) {
++        if (!r)
++          return 0;
++        p = (const unsigned char *)q;
++        s++;
++        continue;
++      }
++    }
++
++    if (*p == '\\' && p[1])
++      p++;
++
++    if (*p++ != *s++)
++      return 0;
++  }
++
++  return *s == '\0';
++}
++
++static int ncdu_fnmatch(const char *pattern, const char *string) {
++  return !ncdu_fnmatch_here((const unsigned char *)pattern,
++                            (const unsigned char *)string);
++}
++
+ static struct exclude {
+   char *pattern;
+   struct exclude *next;
+@@ -78,10 +167,10 @@
+   char *c;
+ 
+   for(n=excludes; n!=NULL; n=n->next) {
+-    if(!fnmatch(n->pattern, path, 0))
++    if(!ncdu_fnmatch(n->pattern, path))
+       return 1;
+     for(c = path; *c; c++)
+-      if(*c == '/' && c[1] != '/' && !fnmatch(n->pattern, c+1, 0))
++      if(*c == '/' && c[1] != '/' && !ncdu_fnmatch(n->pattern, c+1))
+         return 1;
+   }
+   return 0;
+--- a/src/shell.c
++++ b/src/shell.c
+@@ -34,6 +34,31 @@
+ #include <unistd.h>
+ #include <sys/wait.h>
+ 
++static int ncdu_setenv(const char *name, const char *value, int overwrite) {
++  size_t nlen, vlen;
++  char *entry;
++
++  if(!overwrite && getenv(name))
++    return 0;
++
++  nlen = strlen(name);
++  vlen = strlen(value);
++  entry = malloc(nlen + vlen + 2);
++  if(!entry)
++    return -1;
++
++  memcpy(entry, name, nlen);
++  entry[nlen] = '=';
++  memcpy(entry + nlen + 1, value, vlen + 1);
++
++  if(putenv(entry) != 0) {
++    free(entry);
++    return -1;
++  }
++
++  return 0;
++}
++
+ static void set_level(void) {
+   static int done = 0;
+   const char *lvl;
+@@ -45,9 +70,9 @@
+   if(lvl && *lvl >= '1' && *lvl < '9' && lvl[1] == 0) {
+     nlvl[0] = 1 + *lvl;
+     nlvl[1] = 0;
+-    setenv("NCDU_LEVEL", nlvl, 1);
++    ncdu_setenv("NCDU_LEVEL", nlvl, 1);
+   } else
+-    setenv("NCDU_LEVEL", "1", 1);
++    ncdu_setenv("NCDU_LEVEL", "1", 1);
+   done++;
+ }
+ 

@@ -1,0 +1,25 @@
+#
+# prototype -- ncdu 1.19 installed layout under /opt/amix.
+#
+# Authored package prototype. Pure file payload; no install scripts.
+#
+
+i pkginfo
+
+# Shared add-on prefix
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+
+# Executable
+d none /opt/amix/bin 0755 root sys
+f none /opt/amix/bin/ncdu 0755 root bin
+
+# Manual page
+d none /opt/amix/man 0755 root sys
+d none /opt/amix/man/man1 0755 root sys
+f none /opt/amix/man/man1/ncdu.1 0644 root bin
+
+# Documentation and licence
+d none /opt/amix/doc 0755 root sys
+d none /opt/amix/doc/ncdu 0755 root sys
+f none /opt/amix/doc/ncdu/COPYING 0644 root bin
