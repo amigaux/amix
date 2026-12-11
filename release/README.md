@@ -345,6 +345,41 @@ lock:
   the 2026-12-10 update. Its `previous` line is the digest of that tree's
   catalog, and it has no lines for the media.
 
+## A second package update: 2026-12-11
+
+Packages added to the 1.1 repository, with no release number and no tag. The
+update is built the same way, at amix 6a5f890a, on the published tree as served
+after the first 2026-12-11 update (catalog md5
+`863c22b164adde9fe063f00bdf4f923c`). It adds x11r6.3 6.3-17.s (the X server no
+longer hangs when a local program connects just as the last other one leaves)
+and cde 2.5.3-5.s (the File Manager no longer freezes at the Home icon of the
+front panel or after a path is typed). 2 new files. The versions they replace
+move to the older block, and the 206 published packages are kept byte for
+byte. On an installed system the order is `apkg update`, `apkg upgrade`. No
+power cycle is needed, but the running X server and CDE keep the old programs
+until X is restarted. With `dtlogin`'s login screen: log out of CDE, log in as
+root on a text login or over the network, and run
+
+```sh
+kill `cat /var/dt/Xpid`
+sleep 10
+sh /etc/init.d/display start
+```
+
+Stay logged in there until the login screen is back: a logout before that stops
+`dtlogin` while it starts. An X started with `xstart` is left and started
+again. A reboot does it too. A File Manager that had frozen outlives the
+logout: end it with `kill`, or reboot.
+
+The lock is the one the build wrote, at amix 6a5f890a, whose `carried-1.1`
+names the replaced versions:
+
+- `amix-1.1-2026-12-11-2-published.lock` (sha256 `8fe17a3d354ff96436bbc9cea87841edabb1955e28650dc2cbb688a863d2d9f5`):
+  the record of what `http://pkg.amigaux.org/1.1` holds with this update
+  (catalog md5 `977b11bfc9f873d56667ef89fe0fa9cf`), the build on the tree of
+  the first 2026-12-11 update. Its `previous` line is the digest of that tree's
+  catalog, and it has no lines for the media.
+
 ## The format
 
 Text, one item per line, fields separated by single spaces. The first line

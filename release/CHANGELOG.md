@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — the lock of the second 2026-12-11 package update (1b4d6028)
+
+amix-1.1-2026-12-11-2-published.lock (8fe17a3d), written by the build at 6a5f890a, catalog 977b11bf: x11r6.3 6.3-17.s and cde 2.5.3-5.s new; 206 packages kept byte for byte. release/README.md describes the update and how to restart X after it.
+
 ## 2026-12-11 — the lock of the 2026-12-11 package update (bcff2eac)
 
 amix-1.1-2026-12-11-published.lock (3b42312a), written by the build at 79aad6fe, catalog 863c22b1: z3660rtg-k46 and z3660rtg-k30 1.1.2-5 and prngd 0.9.29-6 new; 203 packages kept byte for byte. release/README.md describes the update and the order to install it in.
