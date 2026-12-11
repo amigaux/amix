@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — make recipes/<name> replaces the package's earlier file (79810022)
+
+Rolling one recipe after a version bump left both versions in out/userland/pkgs, and the catalogs step refused them. The rolled file now replaces the others of its package there, with one line naming them; a failed build removes nothing.
+
 ## 2026-12-11 — make dist leaves the checkout's package engine alone (a7a270af)
 
 The apkg and release steps build pkgtools in copies under out/build/. Before, the container's engine and apkg replaced the ones built in userland/pkgtools on the host, which then failed with "cpio: not found" or were built again. The packages and the catalog are the same bytes.
