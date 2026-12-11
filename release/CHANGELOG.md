@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11 — the lock of the 2026-12-11 package update (bcff2eac)
+
+amix-1.1-2026-12-11-published.lock (3b42312a), written by the build at 79aad6fe, catalog 863c22b1: z3660rtg-k46 and z3660rtg-k30 1.1.2-5 and prngd 0.9.29-6 new; 203 packages kept byte for byte. release/README.md describes the update and the order to install it in.
+
 ## 2026-12-10 — the lock of the 2026-12-10 package update (47c13a11)
 
 amix-1.1-2026-12-10-published.lock (1a1e7941), written by the build at 5552e39f, catalog 730fbbf9: apkg 0.3.18.2, APKGENG 1.12.12 and kbootset 1.1.0.261209-51 new; 200 files kept byte for byte. release/README.md describes the update and the order to install it in.

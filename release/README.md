@@ -321,6 +321,30 @@ at amix 5552e39f, whose `carried-1.1` names the replaced versions. Its lock:
   the 2026-12-09 update. Its `previous` line is the digest of that tree's
   catalog, and it has no lines for the media.
 
+## A package update: 2026-12-11
+
+Packages added to the 1.1 repository, with no release number and no tag. The
+update is built the same way, at amix 79aad6fe, on the published tree as served
+after the 2026-12-10 update (catalog md5
+`730fbbf97edd7366d1a1a1d421e25920`). It adds z3660rtg-k46 and z3660rtg-k30
+1.1.2-5 (on a 68040 or 68060 with a ZZ9000 in Zorro III mode, the display
+driver leaves the kernel room in its address space while X runs; before,
+programs and package upgrades could fail there) and prngd 0.9.29-6 (its
+description says that 1.1 has `/dev/random` and that nothing in 1.1 needs
+prngd; the programs are unchanged). 3 new files. The versions they replace
+move to the older block, and the 203 published packages are kept byte for
+byte. On an installed system the order is `apkg update`, `apkg upgrade`. With
+a ZZ9000 in Zorro III mode on a 68040 or 68060, run them when X has not been
+started since the last boot, then power-cycle. The lock is the one the build
+wrote, at amix 79aad6fe, whose `carried-1.1` names the replaced versions. Its
+lock:
+
+- `amix-1.1-2026-12-11-published.lock` (sha256 `3b42312a50b4c19b544fdd441457ff45f95ef7893b776dcce747e37bdaf3784a`):
+  the record of what `http://pkg.amigaux.org/1.1` holds with this update
+  (catalog md5 `863c22b164adde9fe063f00bdf4f923c`), the build on the tree of
+  the 2026-12-10 update. Its `previous` line is the digest of that tree's
+  catalog, and it has no lines for the media.
+
 ## The format
 
 Text, one item per line, fields separated by single spaces. The first line
