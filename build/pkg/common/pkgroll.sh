@@ -207,10 +207,16 @@ amix_pkgroll() {
 	# strict since 2026-10-05).  Run here, not only in the recipes, so that no
 	# datastream can be rolled around a 68060-unimplemented instruction.
 	command -v amix_gate_060_tree >/dev/null 2>&1 || . "$AMIX_PKG_COMMON/gates.sh"
+	AMIX_GATE_FAILED=
 	amix_gate_060_tree "$_pr_root" || {
-		echo "[FAIL] 68060 gate: the payload of $_pr_pkg carries instructions a 68060" >&2
-		echo "       SIGKILLs on, or (gcc14) a gate above failed -- e.g. 040/060-only FPU" >&2
-		echo "       forms a 68881/68882 lacks; no datastream rolled." >&2
+		_pr_why=$(amix_gate_failed_text)
+		if [ -n "$_pr_why" ]; then
+			echo "[FAIL] the payload of $_pr_pkg: $_pr_why (its lines above); no datastream rolled." >&2
+		else
+			echo "[FAIL] 68060 gate: the payload of $_pr_pkg carries instructions a 68060" >&2
+			echo "       SIGKILLs on, or (gcc14) a gate above failed -- e.g. 040/060-only FPU" >&2
+			echo "       forms a 68881/68882 lacks; no datastream rolled." >&2
+		fi
 		exit 1
 	}
 

@@ -60,7 +60,9 @@ def write(path, text):
 
 
 def recipe(root, name, **over):
-    """A copy of the diffutils recipe as NAME, with keys replaced."""
+    """A copy of the diffutils recipe as NAME, with keys replaced; its licence
+    text the framework's unless LICENSE_TEXT says otherwise."""
+    over.setdefault("LICENSE_TEXT", "spdx")
     lines = []
     for line in read(os.path.join(RECIPES, "diffutils", "package.sh")).splitlines():
         key = line.split("=", 1)[0]
@@ -82,10 +84,11 @@ def newc(name, data):
     return hdr + name + pad(len(hdr) + len(name)) + data + pad(len(data))
 
 
-def datastream(pkg, version):
+def datastream(pkg, version, pstamp=None):
     head = b"# PaCkAgE DaTaStReAm\n%s 1 8\n# end of header\n" % pkg.encode()
     head += b"\0" * (-len(head) % 512)
-    info = ("PKG=%s\nNAME=x\nVERSION=%s\n" % (pkg, version)).encode()
+    info = ("PKG=%s\nNAME=x\nVERSION=%s\n%s" % (pkg, version,
+            "PSTAMP=%s\n" % pstamp if pstamp else "")).encode()
     return head + newc(pkg + "/pkginfo", info) + newc("TRAILER!!!", b"")
 
 
@@ -890,6 +893,13 @@ try:
     rc, out, err = epochs("--lock", os.path.join(erel, "x.lock"))
     check("epochs: --lock adds a lock's published versions",
           rc == 0 and "carry-2.0-2.pkg" in out, err or out)
+    # a published version whose directory has no commit: a draft can never be one
+    unc = recipe(eroot, "unc", PKG="unc", VERSION="1.0", PKGREV="1")
+    write(os.path.join(erel, "x.lock"), "pkg release/1.1 unc-1.0-1.pkg 10 %s\n" % ("0" * 64))
+    refused("epochs: a published version whose directory has no commit is refused",
+            ("epochs", eroot, "--release", erel, "--lock", os.path.join(erel, "x.lock")),
+            "unc-1.0-1.pkg is published (x.lock), and git names no commit of it")
+    shutil.rmtree(unc)
     os.remove(os.path.join(erel, "x.lock"))
     # a published version's COMPAT sources: the records in its lock
     compatmeta = os.path.join(os.path.dirname(HERE), "compatmeta")
@@ -1348,6 +1358,146 @@ try:
         fp.write(b"not a package")
     refused("guard refuses a .pkg that is not a datastream", ("guard", stage),
             "not a package datastream")
+    with open(os.path.join(stage, "sub", "old.pkg"), "wb") as fp:
+        fp.write(datastream("newone", "1.0-1", "amix-newone-1.0-1-gcc14-draft"))
+    refused("guard refuses a draft (PSTAMP ...-draft)", ("guard", stage),
+            "a draft, built from a package directory with no commit")
+    with open(os.path.join(stage, "sub", "old.pkg"), "wb") as fp:
+        fp.write(datastream("newone", "1.0-1", "amix-newone-1.0-1-gcc14"))
+    rc, out, err = run("guard", stage)
+    check("guard passes the same package without the draft mark (control)", rc == 0, err or out)
+
+    # --- the draft's pkginfo ------------------------------------------------------------
+    rc, out, err = run("pkginfo", os.path.join(RECIPES, "diffutils"))
+    rc2, out2, err2 = run("pkginfo", "--draft", os.path.join(RECIPES, "diffutils"))
+    ps = [l for l in out.splitlines() if l.startswith("PSTAMP=")]
+    check("pkginfo --draft: PSTAMP ends in -draft, nothing else differs",
+          rc == rc2 == 0 and len(ps) == 1
+          and out2 == out.replace(ps[0] + "\n", ps[0] + "-draft\n") and out2 != out, err + err2)
+
+    # --- build.sh's variables, set in package.sh --------------------------------------
+    broot = os.path.join(tmp, "bsonly")
+    for k in ("EXTRA_CFLAGS", "MAKE_CFLAGS", "ASM_REVIEWED", "ZERO_OK", "AMIX_LL_PRINTF_REVIEWED"):
+        r = recipe(broot, "bs" + k.lower().replace("_", "")[:6], **{k: '"x"'})
+        rc, out, err = run("check", r)
+        lines = [l for l in err.splitlines() if "build.sh" in l]
+        check("check: %s in package.sh refused, one line naming it and build.sh" % k,
+              rc != 0 and len(lines) == 1 and "%s is set in package.sh, but it is build.sh's" % k in lines[0]
+              and lines[0].endswith("so set it in build.sh"), err)
+    r = recipe(broot, "bsempty", ZERO_OK="")
+    rc, out, err = run("check", r)
+    check("check: an empty ZERO_OK= in package.sh is refused too (set is set)",
+          rc != 0 and "ZERO_OK is set in package.sh" in err, err)
+    r = recipe(broot, "bsnone")
+    rc, out, err = run("check", r)
+    check("check: none of them set: passes (control)", rc == 0 and "build.sh's" not in err, err)
+    top = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+    rc, out, err = run("check", os.path.join(top, "userland", "packages"), os.path.join(top, "userland", "base", "pkg"))
+    check("check: no recipe in userland/packages or userland/base/pkg sets one",
+          rc == 0 and "build.sh's" not in err, err[-400:])
+
+    # --- the licence text ----------------------------------------------------------------
+    LP = ("i pkginfo\nd none /opt 0755 root sys\nd none /opt/amix 0755 root sys\n"
+          "d none /opt/amix/bin 0755 root sys\nf none /opt/amix/bin/foo 0755 root bin\n"
+          "d none /opt/amix/man 0755 root sys\nd none /opt/amix/man/1 0755 root sys\n"
+          "f none /opt/amix/man/1/foo 0644 root bin\n")
+    lroot = os.path.join(tmp, "lic")
+
+    def lic(name, proto=LP, shared=None, **over):
+        r = recipe(lroot, name, **over)
+        write(os.path.join(r, "prototype"), proto)
+        if shared is not None:
+            write(os.path.join(r, "prototype.shared"), shared)
+        return r
+
+    NOTICES = (LP + "d none /opt/amix/doc 0755 root sys\nd none /opt/amix/doc/lnot 0755 root sys\n"
+               "f none /opt/amix/doc/lnot/COMPAT-NOTICES 0644 root bin\n")
+    r = lic("lnot", NOTICES, LICENSE_TEXT="")
+    rc, out, err = run("check", r)
+    check("licence: COMPAT-NOTICES alone is no licence text (the framework's, not the package's)",
+          rc != 0 and "the prototype ships no licence text" in err, err)
+    r = lic("lnot2", NOTICES.replace("lnot", "lnot2") + "f none /opt/amix/doc/lnot2/COPYING 0644 root bin\n",
+            LICENSE_TEXT="")
+    rc, out, err = run("license-files", r)
+    check("licence: upstream's COPYING beside COMPAT-NOTICES: only COPYING is the text",
+          rc == 0 and out == "/opt/amix/doc/lnot2/COPYING\n", err or out)
+
+    MIT = {"LICENSE": "MIT", "COPYRIGHT": '"Copyright (c) 1999 A. N. Author"'}
+    r = lic("lmit", **MIT)
+    rc, out, err = run("check", r)
+    check("licence: spdx, MIT with COPYRIGHT passes; the prototype lists no text (control)", rc == 0, err)
+    rc, out, err = run("license", r)
+    check("licence: COPYRIGHT takes the place of MIT's holder line",
+          rc == 0 and out.startswith("MIT License\n\nCopyright (c) 1999 A. N. Author\n\nPermission ")
+          and "<copyright holders>" not in out and "====" not in out, err or out[:200])
+    rc, out, err = run("license-files", r)
+    check("licence: license-files names the framework's file", rc == 0 and out == "/opt/amix/doc/lmit/LICENSE\n", err or out)
+    refused("licence: spdx, MIT without COPYRIGHT is refused",
+            ("check", lic("lnocr", LICENSE="MIT")), "the MIT text has a line for the copyright holders; set COPYRIGHT")
+    r = lic("lgpl", LICENSE="GPL-3.0-or-later")
+    rc, out, err = run("check", r)
+    rc2, out2, err2 = run("license", r)
+    check("licence: spdx, GPL-3.0-or-later without COPYRIGHT passes; its text as stored",
+          rc == rc2 == 0 and out2.startswith("GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n"), err + err2)
+    r = lic("lgplcr", LICENSE="GPL-2.0-only", COPYRIGHT='"Copyright (C) 1990 One\nCopyright (C) 1991 Two"')
+    rc, out, err = run("license", r)
+    check("licence: COPYRIGHT heads a text without a holder line, one line each",
+          rc == 0 and out.startswith("Copyright (C) 1990 One\nCopyright (C) 1991 Two\n\n"
+                                     "GNU GENERAL PUBLIC LICENSE\n"), err or out[:200])
+    r = lic("lor", LICENSE='"Zlib OR BSD-2-Clause"', COPYRIGHT='"Copyright (c) 2005 Z"')
+    rc, out, err = run("license", r)
+    check("licence: OR: the choice said, each text under its identifier, in order",
+          rc == 0 and out.startswith("You may use this package under any one of the licences below, at "
+                                     "your choice (LICENSE=Zlib OR BSD-2-Clause).\n\n==== Zlib ====\n")
+          and out.index("==== Zlib ====") < out.index("==== BSD-2-Clause ====")
+          and out.count("Copyright (c) 2005 Z") == 1, err or out[:300])
+    for name, lv, needle in (
+            ("lref", "LicenseRef-foo", "build/pkg/licenses has no text for LicenseRef-foo; ship upstream's "
+                                       "(a LicenseRef- is the package's own)"),
+            ("lx11", "X11", "build/pkg/licenses has no text for X11"),
+            ("lwith", '"GPL-2.0-only WITH Classpath-exception-2.0"', "has WITH or parentheses"),
+            ("lparen", '"(MIT OR Zlib)"', "has WITH or parentheses"),
+            ("lmix", '"MIT AND Zlib OR ISC"', "is not identifiers joined by one of AND or OR")):
+        refused("licence: spdx refuses LICENSE=%s" % lv,
+                ("check", lic(name, LICENSE=lv, COPYRIGHT='"Copyright (c) 1 X"')), needle)
+    refused("licence: spdx and a prototype line of its file is refused",
+            ("check", lic("lproto", LP + "d none /opt/amix/doc 0755 root sys\nd none /opt/amix/doc/lproto "
+                          "0755 root sys\nf none /opt/amix/doc/lproto/LICENSE 0644 root bin\n", **MIT)),
+            "prototype: /opt/amix/doc/lproto/LICENSE is written by LICENSE_TEXT=spdx")
+    UP = LP + "d none /opt/amix/doc 0755 root sys\nd none /opt/amix/doc/lup 0755 root sys\n"
+    refused("licence: upstream's, and the prototype lists none: refused",
+            ("check", lic("lup", UP + "f none /opt/amix/doc/lup/README 0644 root bin\n", LICENSE_TEXT='""')),
+            "the prototype ships no licence text")
+    for f in ("COPYING", "LICENSE.txt", "Licence", "COPYRIGHT", "X11R6.3-NOTICE"):
+        rc, out, err = run("check", lic("lup", UP + "f none /opt/amix/doc/lup/%s 0644 root bin\n" % f,
+                                        LICENSE_TEXT='""'))
+        check("licence: upstream's %s under doc/ passes" % f, rc == 0, err)
+    refused("licence: a licence-named file outside a doc/ directory does not count",
+            ("check", lic("lup", LP + "f none /opt/amix/bin/COPYING 0644 root bin\n", LICENSE_TEXT='""')),
+            "the prototype ships no licence text")
+    r = lic("lup", UP + "f none /opt/amix/doc/lup/README 0644 root bin\n", LICENSE_TEXT="/opt/amix/doc/lup/README")
+    rc, out, err = run("check", r)
+    rc2, out2, err2 = run("license-files", r)
+    check("licence: upstream's under another name, named in LICENSE_TEXT, passes and is the one named",
+          rc == rc2 == 0 and out2 == "/opt/amix/doc/lup/README\n", err + err2)
+    refused("licence: a LICENSE_TEXT path the prototype has no f line for is refused",
+            ("check", lic("lup", UP + "f none /opt/amix/doc/lup/README 0644 root bin\n",
+                          LICENSE_TEXT="/opt/amix/doc/lup/TERMS")),
+            "LICENSE_TEXT: /opt/amix/doc/lup/TERMS is not an f line of the prototype")
+    refused("licence: spdx with a path beside it is refused",
+            ("check", lic("lup", UP + "f none /opt/amix/doc/lup/COPYING 0644 root bin\n",
+                          LICENSE_TEXT='"spdx /opt/amix/doc/lup/COPYING"')), "LICENSE_TEXT: spdx stands alone")
+    refused("licence: COPYRIGHT without spdx is refused",
+            ("check", lic("lup", UP + "f none /opt/amix/doc/lup/COPYING 0644 root bin\n",
+                          LICENSE_TEXT='""', COPYRIGHT='"Copyright (c) 1 X"')),
+            "COPYRIGHT is set, but LICENSE_TEXT is not spdx")
+    refused("licence: prototype.shared is checked too",
+            ("check", lic("lsh", UP.replace("lup", "lsh") + "f none /opt/amix/doc/lsh/COPYING 0644 root bin\n",
+                          shared=LP, LICENSE_TEXT='""', SHARED_PKGREV="1.s")),
+            "prototype.shared: the prototype ships no licence text")
+    refused("licence: license refuses a recipe that ships upstream's text",
+            ("license", lic("lup", UP + "f none /opt/amix/doc/lup/COPYING 0644 root bin\n", LICENSE_TEXT='""')),
+            "LICENSE_TEXT is not spdx")
 finally:
     shutil.rmtree(tmp)
 

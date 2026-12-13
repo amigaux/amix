@@ -12,6 +12,7 @@
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -40,6 +41,11 @@ def write(path, text, mode=0o644):
     with open(path, "w") as fp:
         fp.write(text)
     os.chmod(path, mode)
+
+
+def read_bytes(path):
+    with open(path, "rb") as fp:
+        return fp.read()
 
 
 def read(path):
@@ -101,6 +107,11 @@ f none /opt/amix/share/out.txt 0644 root sys
 """
 
 
+# what LICENSE_TEXT=spdx adds to a fixture's prototype, which lists /opt/amix
+LICENSE_LINES = ("d none /opt/amix/doc 0755 root sys\nd none /opt/amix/doc/%s 0755 root sys\n"
+                 "f none /opt/amix/doc/%s/LICENSE 0644 root bin\n")
+
+
 def package(root, name, style, extra="", build="", src=None, epoch=True):
     d = os.path.join(root, name)
     if epoch:
@@ -115,6 +126,8 @@ DESC="A test package for pkgbuild.sh."
 CATEGORY=utility
 SET=extra
 LICENSE=MIT
+LICENSE_TEXT=spdx
+COPYRIGHT="Copyright (c) 2026 the test's authors"
 STYLE=%s
 %s""" % (name, name[:9], name, style, extra))
     write(os.path.join(d, "prototype"), PROTOTYPE)
@@ -146,6 +159,7 @@ def main():
         for f in ("pkgbuild.sh", "pkgmeta", "layout.sh", "hosttools.sh"):
             shutil.copy2(os.path.join(PKG, f), dst)
         shutil.copytree(os.path.join(PKG, "styles"), os.path.join(dst, "styles"))
+        shutil.copytree(os.path.join(PKG, "licenses"), os.path.join(dst, "licenses"))
         os.makedirs(os.path.join(amix, "toolchain"))
         for f in ("gcc-cross-amix.pin", "gcc14-cross-amix.pin",
                   "gcc14-cross-amix.tree"):
@@ -261,6 +275,34 @@ printf 'all:\\n\\techo "$(CFLAGS)" > out.txt\\n' > Makefile
                 build='AMIX_LL_PRINTF_REVIEWED="read by hand"\n' + review)
         package(pkgs, "noepoch", "hooks", build=HOOKS_BUILD, src={"greet.txt": "x\n"},
                 epoch=False)
+        # the licence text: the framework's for AND, a stage hook that writes it
+        # too, and upstream's that is empty
+        package(pkgs, "licand", "hooks", build=HOOKS_BUILD, src={"greet.txt": "x\n"},
+                extra='LICENSE="MIT AND GPL-2.0-only"\n'
+                      'COPYRIGHT="Copyright (c) 2001 First\nCopyright (c) 2002 Second"\n')
+        d = package(pkgs, "licstaged", "hooks", build=HOOKS_BUILD, src={"greet.txt": "x\n"})
+        with open(os.path.join(d, "build.sh"), "a") as fp:
+            fp.write('stage() {\n\tmkdir -p "$DEST/opt/amix/share" "$DEST/opt/amix/doc/licstaged"\n'
+                     '\tcp out.txt "$DEST/opt/amix/share/out.txt"\n'
+                     '\techo mine > "$DEST/opt/amix/doc/licstaged/LICENSE"\n}\n')
+        d = package(pkgs, "licempty", "hooks", build="ZERO_OK=/opt/amix/doc/licempty/COPYING\n" + HOOKS_BUILD,
+                    src={"greet.txt": "x\n"}, extra="LICENSE_TEXT=\nCOPYRIGHT=\n")
+        write(os.path.join(d, "prototype"), PROTOTYPE + "d none /opt/amix/doc 0755 root sys\n"
+              "d none /opt/amix/doc/licempty 0755 root sys\n"
+              "f none /opt/amix/doc/licempty/COPYING 0644 root bin\n")
+        with open(os.path.join(d, "build.sh"), "a") as fp:
+            fp.write('stage() {\n\tmkdir -p "$DEST/opt/amix/share" "$DEST/opt/amix/doc/licempty"\n'
+                     '\tcp out.txt "$DEST/opt/amix/share/out.txt"\n'
+                     '\t: > "$DEST/opt/amix/doc/licempty/COPYING"\n}\n')
+        # a build.sh variable in package.sh; an empty file no ZERO_OK names
+        package(pkgs, "bsonly", "hooks", build=HOOKS_BUILD, src={"greet.txt": "x\n"},
+                extra='AMIX_LL_PRINTF_REVIEWED="read by hand"\n')
+        d = package(pkgs, "zeroempty", "hooks", build=HOOKS_BUILD, src={"greet.txt": "x\n"})
+        write(os.path.join(d, "prototype"), PROTOTYPE + "f none /opt/amix/share/empty 0644 root bin\n")
+        with open(os.path.join(d, "build.sh"), "a") as fp:
+            fp.write('stage() {\n\tmkdir -p "$DEST/opt/amix/share"\n'
+                     '\tcp out.txt "$DEST/opt/amix/share/out.txt"\n'
+                     '\t: > "$DEST/opt/amix/share/empty"\n}\n')
         package(pkgs, "implicit", "hooks", src={"greet.txt": "x\n"}, build="""\
 build() {
 	cp greet.txt out.txt
@@ -639,9 +681,22 @@ stage() {
         check("build.sh's own AMIX_LL_PRINTF_REVIEWED stands",
               rc == 0 and read(os.path.join(log, "review")) == "[][][][][read by hand]\n",
               out[-400:] + read(os.path.join(log, "review")))
+        rc, out = build("noepoch", AMIX_NO_DRAFT="1")
+        check("no SOURCE_EPOCH and no commit, in a build of record (AMIX_NO_DRAFT): refused",
+              rc != 0 and "[FAIL] no epoch: package.sh sets no SOURCE_EPOCH" in out
+              and "a draft is built by make recipes/noepoch only" in out, out)
+        bt = os.path.join(out_pkg, "noepoch", "BUILD.txt")
         rc, out = build("noepoch")
-        check("no SOURCE_EPOCH and no commit of the package: refused, whatever the environment",
-              rc != 0 and "[FAIL] no epoch: package.sh sets no SOURCE_EPOCH" in out, out)
+        check("no SOURCE_EPOCH and no commit: a draft at 946684800, whatever the environment",
+              rc == 0 and read(os.path.join(log, "epoch")) == "946684800\n"
+              and "  epoch   946684800 (draft: userland/packages/noepoch has no commit yet)" in out, out)
+        check("a draft: PSTAMP ends in -draft, BUILD.txt says so, and so does the last line",
+              rc == 0 and re.search(r"\nPSTAMP=[^\n]*-noepoch-1\.0-1-[a-z0-9]+-draft\n",
+                                    read(os.path.join(log, "pkginfo")))
+              and "draft no-commit" in read(bt).splitlines()
+              and out.rstrip().endswith("=== noepoch 1.0-1 built as a DRAFT: commit the directory "
+                                        "and build again for a build of record ==="),
+              out[-600:] + (read(os.path.join(log, "pkginfo")) if rc == 0 else ""))
         git = ["git", "-C", amix, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
                "-c", "commit.gpgsign=false"]
         subprocess.run(git + ["add", os.path.join(pkgs, "noepoch")], check=True)
@@ -651,6 +706,54 @@ stage() {
         rc, out = build("noepoch")
         check("no SOURCE_EPOCH: the last commit of the package directory",
               rc == 0 and read(os.path.join(log, "epoch")) == "1790000000\n", out)
+        check("after the commit no draft mark: PSTAMP, BUILD.txt and the last line",
+              rc == 0 and re.search(r"\nPSTAMP=[^\n]*-noepoch-1\.0-1-[a-z0-9]+\n",
+                                    read(os.path.join(log, "pkginfo")))
+              and "draft no-commit" not in read(bt).splitlines()
+              and out.rstrip().endswith("=== noepoch 1.0-1 built ==="), out[-600:])
+
+        # --- the licence text ------------------------------------------------------
+        rc, out = build("licand")
+        lic = os.path.join(out_pkg, "licand", "dest", "opt", "amix", "doc", "licand", "LICENSE")
+        text = read(lic) if rc == 0 else ""
+        check("LICENSE_TEXT=spdx: the framework writes the AND texts in order, COPYRIGHT in MIT's",
+              rc == 0 and text.startswith("This package is under all of the licences below "
+                                          "(LICENSE=MIT AND GPL-2.0-only).\n\n==== MIT ====\n")
+              and "\nCopyright (c) 2001 First\nCopyright (c) 2002 Second\n" in text
+              and "<copyright holders>" not in text
+              and text.index("==== MIT ====") < text.index("==== GPL-2.0-only ====")
+              and "GNU GENERAL PUBLIC LICENSE\nVersion 2, June 1991" in text
+              and "  licence  /opt/amix/doc/licand/LICENSE (LICENSE_TEXT=spdx: MIT AND GPL-2.0-only, "
+                  "COPYRIGHT from package.sh)" in out, out[-800:] + text[:300])
+        proto = read(os.path.join(out_pkg, "licand", "pkgwork", "prototype")) if rc == 0 else ""
+        check("LICENSE_TEXT=spdx: its lines in the rolled prototype, 0644, at the epoch's time",
+              rc == 0 and proto.endswith("d none /opt/amix/doc 0755 root sys\n"
+                                         "d none /opt/amix/doc/licand 0755 root sys\n"
+                                         "f none /opt/amix/doc/licand/LICENSE 0644 root bin\n")
+              and oct(os.stat(lic).st_mode & 0o777) == "0o644"
+              and "  LICENCE ok  /opt/amix/doc/licand/LICENSE" in out, out[-600:] + proto)
+        first = read_bytes(os.path.join(out_pkg, "pkg", "licand-1.0-1.pkg")) if rc == 0 else b""
+        rc, out = build("licand")
+        check("LICENSE_TEXT=spdx: two rolls, the same bytes",
+              rc == 0 and first and read_bytes(os.path.join(out_pkg, "pkg", "licand-1.0-1.pkg")) == first,
+              out[-400:])
+        rc, out = build("licstaged")
+        check("LICENSE_TEXT=spdx and a stage hook that writes the file too: refused",
+              rc != 0 and "[FAIL] licence: the stage hook staged /opt/amix/doc/licstaged/LICENSE, "
+                          "which LICENSE_TEXT=spdx writes" in out, out[-600:])
+        rc, out = build("licempty")
+        check("upstream's licence text empty (even under ZERO_OK): refused",
+              rc != 0 and "[FAIL] licence: /opt/amix/doc/licempty/COPYING, the licence text, "
+                          "is not a non-empty file in the payload" in out, out[-600:])
+        rc, out = build("bsonly")
+        check("AMIX_LL_PRINTF_REVIEWED in package.sh: refused before anything is built, naming build.sh",
+              rc != 0 and "AMIX_LL_PRINTF_REVIEWED is set in package.sh, but it is build.sh's" in out
+              and "so set it in build.sh" in out and "--- patches ---" not in out
+              and not os.path.exists(os.path.join(out_pkg, "pkg", "bsonly-1.0-1.pkg")), out[-600:])
+        rc, out = build("zeroempty")
+        check("an empty file no ZERO_OK names: refused, saying ZERO_OK goes in build.sh",
+              rc != 0 and "[FAIL] empty file in the payload: /opt/amix/share/empty (regenerated by "
+                          "config/missing?); one meant to be empty goes in ZERO_OK in build.sh" in out, out[-600:])
         rc, out = build("noepoch", SOURCE_DATE_EPOCH=None)
         check("the same epoch with SOURCE_DATE_EPOCH unset",
               rc == 0 and read(os.path.join(log, "epoch")) == "1790000000\n", out)
@@ -939,7 +1042,7 @@ stage() {
         bt = read(os.path.join(out_pkg, "var", "BUILD.txt")) if rc == 0 else ""
         check("VARIANT=static: the static variant, in <name>/, its version and prototype",
               rc == 0 and seen().get("VARIANT") == "static"
-              and "PROTO ok  4 paths" in out and "variant" not in out
+              and "PROTO ok  7 paths" in out and "variant" not in out
               and os.path.isfile(os.path.join(out_pkg, "pkg", "var-1.0-1.pkg"))
               and "\nVERSION=1.0-1\n" in read(os.path.join(log, "pkginfo"))
               and "\nvariant " not in bt, out)
@@ -949,11 +1052,11 @@ stage() {
         pi = read(os.path.join(log, "pkginfo")) if rc == 0 else ""
         check("VARIANT unset: the shared variant, prototype.shared, SHARED_PKGREV and SHARED_DESC, in <name>-shared/",
               rc == 0 and seen().get("VARIANT") == "shared" and "variant shared" in out
-              and "PROTO ok  5 paths" in out
+              and "PROTO ok  8 paths" in out
               and os.path.isfile(os.path.join(out_pkg, "pkg", "var-1.0-1.s.pkg"))
               and "\nVERSION=1.0-1.s\n" in pi and "\nDESC=the shared one.\n" in pi
               and read(os.path.join(out_pkg, "var-shared", "pkgwork", "prototype"))
-              == read(os.path.join(var, "prototype.shared"))
+              == read(os.path.join(var, "prototype.shared")) + LICENSE_LINES % ("var", "var")
               and "\nvariant shared (prototype.shared)\n" in bt
               and "pkg %s/pkg/var-1.0-1.s.pkg " % out_pkg in bt, out)
         check("VARIANT unset: the static tree and package stay as they were",
@@ -977,7 +1080,8 @@ stage() {
               and "script  preremove (INSTALL_SCRIPTS)" in out
               and read(os.path.join(sw, "postinstall")) == read(os.path.join(scr, "postinstall"))
               and read(os.path.join(sw, "preremove")) == read(os.path.join(scr, "preremove"))
-              and read(os.path.join(sw, "prototype")) == read(os.path.join(scr, "prototype")), out)
+              and read(os.path.join(sw, "prototype")) == read(os.path.join(scr, "prototype"))
+              + LICENSE_LINES % ("scr", "scr"), out)
         check("INSTALL_SCRIPTS unset: no script in the roll directory (control)",
               sorted(f for f in os.listdir(os.path.join(out_pkg, "conf", "pkgwork"))
                      if not f.startswith(".")) == ["pkginfo", "prototype"],

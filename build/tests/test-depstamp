@@ -59,11 +59,13 @@ n=${1##*/}; [ "$VARIANT" = static ] || [ ! -f "$1/prototype.shared" ] || n=$n-sh
 echo $n >> "%s"
 [ ! -f "%s/fail-$n" ] || exit 1
 [ ! -f "%s/edit-$n" ] || echo "# edited" >> "$1/build.sh"
+d=; [ ! -f "%s/draft-$n" ] || d=1
+[ -z "$d" ] || [ -z "$AMIX_NO_DRAFT" ] || { echo "[FAIL] no epoch (stub)"; exit 1; }
 b=$AMIX_BUILD_ROOT/$n; rm -rf "$b"; mkdir -p "$b/dest" "$AMIX_BUILD_ROOT/pkg"
 f=$AMIX_BUILD_ROOT/pkg/$n-$PKGREV.pkg
 echo lib > "$b/dest/lib"; printf '# PaCkAgE DaTaStReAm\\n%%s 1 8\\n' "$PKG" > "$f"
-echo "pkg $f md5 x size 1" > "$b/BUILD.txt"
-""" % (log, tmp, tmp))
+{ echo "$n 1.0-$PKGREV"; [ -z "$d" ] || echo "draft no-commit"; echo "pkg $f md5 x size 1"; } > "$b/BUILD.txt"
+""" % (log, tmp, tmp, tmp))
     hb = os.path.join(top, "userland", "pkgtools", "heirloom")
     write(os.path.join(hb, "build-host.sh"), '#!/bin/sh\nmkdir -p build-host/bin\n'
           'for t in pkgmk pkgtrans; do echo "#!/bin/sh" > build-host/bin/$t; chmod 755 build-host/bin/$t; done\n', 0o755)
@@ -89,7 +91,7 @@ DEPENDS=""
 BUILD_DEPENDS="%s"
 %s
 """ % (name, name, name, name, "0" * 64, name, dep, extra))
-        write(os.path.join(pkgs, name, "prototype"), "i pkginfo\n")
+        write(os.path.join(pkgs, name, "prototype"), "i pkginfo\nf none /opt/amix/doc/%s/COPYING 0644 root bin\n" % name)
         write(os.path.join(pkgs, name, "build.sh"),
               'do_build() { :; }\ndo_install() {\n\t. "$HERE/../tools/manpages.sh"\n}\n')
         write(os.path.join(pkgs, name, "patches", "01-x.patch"), "x\n")
@@ -176,6 +178,21 @@ BUILD_DEPENDS="%s"
     rc, built, out = run("userland")
     check("make userland: every package is built, whatever the stamps",
           built == ALL and "reused" not in out, out)
+    # a draft (its directory has no commit): built, never stamped, so built again
+    write(os.path.join(tmp, "draft-low"), "")
+    rc, built, out = run(REBUILD="1")
+    check("a draft dependency: built and said so, no stamp written",
+          rc == 0 and built == ALL and "userland: low is a DRAFT (its directory has no commit)" in out, out)
+    rc, built, out = run()
+    check("a draft dependency is never reused",
+          rc == 0 and built[0] == "low" and "low is built again: it has no stamp" in out, out)
+    rc, built, out = run("userland")
+    check("make userland asks for no draft (AMIX_NO_DRAFT): refused",
+          rc == 1 and built == ["low"] and "[FAIL] userland: low did not build" in out, out)
+    os.unlink(os.path.join(tmp, "draft-low"))
+    rc, built, out = run()
+    check("the dependency no longer a draft: built and stamped again",
+          rc == 0 and built == ALL and "DRAFT" not in out, out)
 
     def changed(what, path, why, want, text="# a change\n"):
         """A change to PATH: WANT are built, the first saying WHY; undone, and all built again."""

@@ -50,6 +50,8 @@ DESC="A program that calls what Amix lacks."
 CATEGORY=utility
 SET=extra
 LICENSE=MIT
+LICENSE_TEXT=spdx
+COPYRIGHT="Copyright (c) 2026 the test's authors"
 SOURCE_EPOCH=1793303717
 COMPAT="$2"
 EOP

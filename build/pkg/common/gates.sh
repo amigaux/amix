@@ -286,7 +286,10 @@ amix_gate_060_tree() {
 }
 # The implementation, called directly by the gcc14 datastream gate so that a
 # test which stubs amix_gate_060_tree still exercises the datastream path.
+# AMIX_GATE_FAILED names the gates that failed, for the caller's last line:
+# 68060, FPU, NEEDED, LLPRINTF.
 _amix_gate_060_tree_impl() {
+	AMIX_GATE_FAILED=
 	_gt_n=$(amix_gate_elfs "$1" | grep -c . || true)
 	if [ "$_gt_n" -eq 0 ]; then
 		echo "  060 gate: no m68k ELF or archive in the payload (data-only package)"
@@ -295,19 +298,39 @@ _amix_gate_060_tree_impl() {
 	fi
 	echo "  060 gate: $_gt_n m68k ELF/archive file(s) in the payload"
 	unset _gt_n
-	amix_gate_d4 "$1" || return 1
+	amix_gate_d4 "$1" || { AMIX_GATE_FAILED=68060; return 1; }
 	[ "$AMIX_TOOLCHAIN" = gcc14 ] || return 0
 	_gt_bad=0
 	for _gt_e in $(amix_gate_elfs "$1"); do
 		# every ELF and archive: no 040/060-only FPU form (a 68881/2 lacks them)
-		amix_gate_g14_fpu "$_gt_e" || _gt_bad=1
+		amix_gate_g14_fpu "$_gt_e" || { _gt_bad=1; _amix_gate_failed FPU; }
 		# executables and shared objects: their dynamic section
 		case "$(od -An -tx1 -j16 -N2 "$_gt_e" | tr -d ' ')" in 0002|0003) ;; *) continue ;; esac
-		amix_gate_g14_needed "$_gt_e" || _gt_bad=1
-		amix_gate_g14_llprintf "$_gt_e" || _gt_bad=1
+		amix_gate_g14_needed "$_gt_e" || { _gt_bad=1; _amix_gate_failed NEEDED; }
+		amix_gate_g14_llprintf "$_gt_e" || { _gt_bad=1; _amix_gate_failed LLPRINTF; }
 	done
 	unset _gt_e
 	return $_gt_bad
+}
+_amix_gate_failed() {	# once each
+	case " $AMIX_GATE_FAILED " in *" $1 "*) ;; *) AMIX_GATE_FAILED="${AMIX_GATE_FAILED:+$AMIX_GATE_FAILED }$1" ;; esac
+}
+# amix_gate_failed_text: what the gates AMIX_GATE_FAILED names refuse, one
+# clause each
+amix_gate_failed_text() {
+	_gf_t=
+	for _gf_g in $AMIX_GATE_FAILED; do
+		case $_gf_g in
+		68060) _gf_c="the 68060 gate: instructions a 68060 SIGKILLs on" ;;
+		FPU) _gf_c="the FPU gate: 040/060-only FPU forms a 68881/68882 lacks" ;;
+		NEEDED) _gf_c="the NEEDED gate: a dynamic section the box cannot load as it is" ;;
+		LLPRINTF) _gf_c="the LLPRINTF gate: 64-bit conversions printed by libc printf" ;;
+		*) _gf_c="the $_gf_g gate" ;;
+		esac
+		_gf_t="${_gf_t:+$_gf_t; }$_gf_c"
+	done
+	echo "$_gf_t"
+	unset _gf_t _gf_g _gf_c
 }
 
 # amix_gate_pkg060 <datastream> -- the packagemanager's scanner on the rolled
@@ -685,7 +708,7 @@ amix_gate_g14_llprintf() {
 		echo "  LLPRINTF FAIL $_gl_f -- imports $_gl_imp and carries 64-bit conversions:" >&2
 		echo "$_gl_fmt" | sed 's/^/          /' >&2
 		echo "          libc printf prints ll as l; route them through snprintf, or" >&2
-		echo "          set AMIX_LL_PRINTF_REVIEWED='<why it is safe>' in the recipe." >&2
+		echo "          set AMIX_LL_PRINTF_REVIEWED='<why it is safe>' in build.sh (not package.sh)." >&2
 		_gl_rc=1
 	elif [ -n "$_gl_imp" ]; then
 		echo "  LLPRINTF reviewed $(basename "$_gl_f"): $AMIX_LL_PRINTF_REVIEWED"

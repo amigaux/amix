@@ -10,7 +10,13 @@ Commands:
                             a prototype.shared; the ROOTs (directories of
                             recipe directories) also get the one-version
                             guard, over all of them together
-  pkginfo RECIPE            the pkginfo(4) the roll packs
+  pkginfo RECIPE [--draft]  the pkginfo(4) the roll packs; --draft (a build of
+                            a directory with no commit) ends PSTAMP in -draft
+  license RECIPE            the licence text LICENSE_TEXT=spdx writes into
+                            <PREFIX>/doc/<NAME>/LICENSE (to stdout)
+  license-files RECIPE      the payload paths that hold the licence text, one
+                            a line: the one above, the LICENSE_TEXT paths, or
+                            the prototype's doc/ files named for a licence
   catalog RECIPE (--pkg FILE | --md5 HEX --size N) [--filename PATH]
                             the package's catalog v1 line
   fragments ROOT... [-o DIR [--check]]
@@ -27,7 +33,8 @@ Commands:
   guard PATH...             the one-version guard over built output: every
                             PATH is a catalog file or a directory of *.pkg
                             datastreams; refused if one package name or
-                            instance appears with two versions
+                            instance appears with two versions, or a
+                            datastream is a draft (PSTAMP ...-draft)
   dirs PATH...              the shared directories in prototypes: every
                             PATH is a prototype file, or a tree whose
                             prototype* files under a pkg/ directory (not
@@ -73,7 +80,7 @@ Commands:
                             toolchain pins: a rebuild may differ, and mklock
                             refuses other bytes under a published name
 
-pkginfo, catalog, fragments and build-order take --variant static|shared
+pkginfo, catalog, fragments, build-order and license-files take --variant static|shared
 (default shared): shared is the variant of a recipe with a prototype.shared,
 with the SHARED_ values of its package.sh (SHARED_PKGREV, SHARED_SUMMARY,
 SHARED_DESC, SHARED_DEPENDS, SHARED_BUILD_DEPENDS); a recipe without one
@@ -118,8 +125,13 @@ DEFAULTS = (("STYLE", "configure"), ("TOOLCHAIN", "gcc14"),
             ("PREBUILT", ""), ("FORKPIN", ""), ("FORKDIRS", ""), ("MAN_REPLACES", ""),
             ("STOCK_PATCHED", ""), ("INSTALL_SCRIPTS", ""), ("COMPAT", ""),
             ("SHARED_PKGREV", ""), ("SHARED_SUMMARY", ""), ("SHARED_DESC", ""),
-            ("SHARED_DEPENDS", ""), ("SHARED_BUILD_DEPENDS", ""))
+            ("SHARED_DEPENDS", ""), ("SHARED_BUILD_DEPENDS", ""),
+            ("LICENSE_TEXT", ""), ("COPYRIGHT", ""))
 KEYS = REQUIRED + SOURCE + tuple(k for k, _ in DEFAULTS)
+# what build.sh sets for its hooks (pkgbuild.sh clears them before sourcing
+# it): set in package.sh, they would reach no hook
+BUILD_SH_ONLY = ("EXTRA_CFLAGS", "MAKE_CFLAGS", "ASM_REVIEWED", "ZERO_OK",
+                 "AMIX_LL_PRINTF_REVIEWED")
 
 # The closed category list: one catalog group per package.
 CATEGORIES = ("system", "network", "utility", "archive", "library", "shell",
@@ -164,6 +176,7 @@ def source(recipe):
                      for k, v in DEFAULTS + tuple((k, "") for k in SOURCE))
     script += '. "$1" || exit 1\n'
     script += "".join('printf "%%s\\0" "${%s-}"\n' % k for k in KEYS)
+    script += 'printf "%%s\\0" "%s"\n' % " ".join("${%s+%s}" % (k, k) for k in BUILD_SH_ONLY)
     proc = subprocess.run(["/bin/sh", "-c", script, "package.sh", path],
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
@@ -171,9 +184,11 @@ def source(recipe):
         raise Refused("%s: sourcing failed: %s" % (
             path, proc.stderr.decode("utf-8", "replace").strip()))
     values = proc.stdout.decode("utf-8").split("\0")[:-1]
-    if len(values) != len(KEYS):
+    if len(values) != len(KEYS) + 1:
         raise Refused("%s: unexpected output from sh" % path)
-    return dict(zip(KEYS, values))
+    m = dict(zip(KEYS, values))
+    m["_BUILD_SH_ONLY"] = values[-1].split()
+    return m
 
 
 def forkdirs_problems(recipe, value):
@@ -675,6 +690,133 @@ def replaces_problems(m, objs):
     return out
 
 
+# The licence text (LICENSE_TEXT): upstream's, which the prototype lists
+# under a doc/ directory by a licence's file name or names in LICENSE_TEXT, or
+# with LICENSE_TEXT=spdx the framework's, from LICENSES (README.md there),
+# written by pkgbuild.sh into <PREFIX>/doc/<NAME>/LICENSE.
+LICENSES = os.path.join(HERE, "licenses")
+LICENSE_NAME_RE = re.compile(r"LICEN[CS]E|COPYING|COPYRIGHT|NOTICE", re.I)
+HOLDER = "<copyright holders>"
+
+
+def read_text(path):
+    with open(path, encoding="utf-8") as fp:
+        return fp.read()
+
+
+def license_file(ident):
+    """The stored text of an SPDX identifier, or None."""
+    base = re.sub(r"-(only|or-later)$", "", ident)
+    path = os.path.join(LICENSES, base + ".txt")
+    return path if re.match(r"^[A-Za-z0-9.-]+$", base) and os.path.isfile(path) else None
+
+
+def spdx_ids(expr):
+    """(identifiers, operator) of a LICENSE expression the framework can write
+    out: identifiers joined by one of AND or OR; else Refused."""
+    toks = expr.split()
+    if not toks:
+        raise Refused("LICENSE_TEXT=spdx: LICENSE is empty")
+    if any(t in ("WITH", "(", ")") or "(" in t or ")" in t for t in toks):
+        raise Refused("LICENSE_TEXT=spdx: LICENSE=%s has WITH or parentheses; "
+                      "ship upstream's text" % expr)
+    ids, ops = toks[0::2], set(toks[1::2])
+    if len(toks) % 2 == 0 or not ops <= {"AND", "OR"} or len(ops) > 1:
+        raise Refused("LICENSE_TEXT=spdx: LICENSE=%s is not identifiers joined by "
+                      "one of AND or OR" % expr)
+    return ids, (ops.pop() if ops else None)
+
+
+def copyright_lines(m):
+    return [l.strip() for l in m["COPYRIGHT"].split("\n") if l.strip()]
+
+
+def license_text(m):
+    """The text LICENSE_TEXT=spdx writes."""
+    ids, op = spdx_ids(m["LICENSE"])
+    cr, texts, holder = copyright_lines(m), [], False
+    for i in ids:
+        path = license_file(i)
+        if path is None:
+            raise Refused("LICENSE_TEXT=spdx: no stored text for %s (%s)" % (i, LICENSES))
+        lines = read_text(path).rstrip("\n").split("\n")
+        if HOLDER in lines:
+            holder = True
+            at = lines.index(HOLDER)
+            lines[at:at + 1] = cr
+        texts.append((i, lines))
+    out = []
+    if len(ids) > 1:
+        out += [("This package is under all of the licences below (LICENSE=%s)."
+                 if op == "AND" else "You may use this package under any one of the "
+                 "licences below, at your choice (LICENSE=%s).") % m["LICENSE"], ""]
+    if cr and not holder:
+        out += cr + [""]
+    for i, lines in texts:
+        if len(ids) > 1:
+            out += ["==== %s ====" % i, ""]
+        out += lines + [""]
+    return "\n".join(out[:-1]) + "\n"
+
+
+def license_own(m):
+    return "%s/doc/%s/LICENSE" % (m["PREFIX"].rstrip("/"), m["NAME"])
+
+
+def license_files(m, objs):
+    """The payload paths that hold the licence text."""
+    if m["LICENSE_TEXT"] == "spdx":
+        return [license_own(m)]
+    if m["LICENSE_TEXT"]:
+        return words(m["LICENSE_TEXT"])
+    # COMPAT-NOTICES is the framework's (the COMPAT members' notices), not
+    # the package's own licence
+    return [p for t, _, p, _ in objs or () if t == "f" and "/doc/" in p
+            and LICENSE_NAME_RE.search(os.path.basename(p))
+            and os.path.basename(p) != "COMPAT-NOTICES"]
+
+
+def license_problems(recipe, m):
+    """Why the package would ship no licence text."""
+    objs = prototype_objects(recipe, proto_name(m))
+    lt, out = m["LICENSE_TEXT"], []
+    if m["COPYRIGHT"] and lt != "spdx":
+        out.append("COPYRIGHT is set, but LICENSE_TEXT is not spdx, the only text it goes into")
+    if objs is None:
+        return out
+    files = dict((p, t) for t, _, p, _ in objs)
+    if lt == "spdx":
+        try:
+            ids, _ = spdx_ids(m["LICENSE"])
+        except Refused as e:
+            return out + [str(e)]
+        for i in ids:
+            path = license_file(i)
+            if path is None:
+                out.append("LICENSE_TEXT=spdx: build/pkg/licenses has no text for %s; "
+                           "ship upstream's%s" % (i, " (a LicenseRef- is the "
+                           "package's own)" if i.startswith("LicenseRef-") else ""))
+            elif HOLDER in read_text(path).split("\n") and not copyright_lines(m):
+                out.append("LICENSE_TEXT=spdx: the %s text has a line for the "
+                           "copyright holders; set COPYRIGHT to upstream's "
+                           "copyright line(s)" % i)
+        if license_own(m) in files:
+            out.append("prototype: %s is written by LICENSE_TEXT=spdx, with its "
+                       "line; drop the line" % license_own(m))
+    elif lt:
+        for w in words(lt):
+            if w == "spdx":
+                out.append("LICENSE_TEXT: spdx stands alone")
+            elif files.get(w) != "f":
+                out.append("LICENSE_TEXT: %s is not an f line of the prototype" % w)
+    elif not license_files(m, objs):
+        out.append("the prototype ships no licence text: list upstream's (a file "
+                   "under a doc/ directory named LICENSE, LICENCE, COPYING, COPYRIGHT "
+                   "or NOTICE), name it in LICENSE_TEXT, or set LICENSE_TEXT=spdx "
+                   "with COPYRIGHT")
+    return out
+
+
 def prototype_problems(recipe, m):
     """The CONFFILES and run-level link checks against the prototype."""
     out = []
@@ -701,6 +843,7 @@ def prototype_problems(recipe, m):
     out += stock_problems(m, objs or ())
     out += stock_patched_problems(m, objs or ())
     out += info_problems(recipe, m)
+    out += license_problems(recipe, m)
     named = []
     for ftype, cls, path, _ in objs or ():
         if ftype == "e" and path not in conf:
@@ -841,7 +984,8 @@ def man_warnings(recipe, m):
 
 def problems(recipe, m):
     """Every reason the recipe's package.sh is refused, as strings."""
-    out = []
+    out = ["%s is set in package.sh, but it is build.sh's: pkgbuild.sh clears it before "
+           "sourcing build.sh, so set it in build.sh" % k for k in m.get("_BUILD_SH_ONLY", ())]
     for k in REQUIRED:
         if not m[k]:
             out.append("%s is not set" % k)
@@ -1062,13 +1206,13 @@ def classes(m, objs):
     return out
 
 
-def pkginfo(m, recipe):
+def pkginfo(m, recipe, draft=False):
     v = pkgversion(m)
     return ("PKG=%s\nNAME=%s\nARCH=%s\nVERSION=%s\nCATEGORY=%s\n"
-            "CLASSES=%s\nVENDOR=%s\nPSTAMP=%s-%s-%s-%s\n%s%sDESC=%s\n"
+            "CLASSES=%s\nVENDOR=%s\nPSTAMP=%s-%s-%s-%s%s\n%s%sDESC=%s\n"
             % (m["PKG"], m["SUMMARY"], ARCH, v, m["CATEGORY"],
                " ".join(classes(m, prototype_objects(recipe, proto_name(m)))), VENDOR,
-               VENDOR, m["PKG"], v, m["TOOLCHAIN"],
+               VENDOR, m["PKG"], v, m["TOOLCHAIN"], "-draft" if draft else "",
                "APKG_DESC=%s\n" % m["APKG_DESC"] if m["APKG_DESC"] else "",
                "APKG_ESSENTIAL=yes\n" if m["ESSENTIAL"] == "yes" else "",
                m["DESC"]))
@@ -1250,9 +1394,13 @@ def staging_entries(path):
                     pkginst, text = datastream_pkginfo(fp.read())
                 except Refused as e:
                     raise Refused("%s: %s" % (p, e))
-            v = parse_pkginfo(text).get("VERSION")
+            info = parse_pkginfo(text)
+            v = info.get("VERSION")
             if not v:
                 raise Refused("%s: pkginfo has no VERSION" % p)
+            if info.get("PSTAMP", "").endswith("-draft"):
+                raise Refused("%s: a draft, built from a package directory with no "
+                              "commit; commit the directory and build it again" % p)
             # a staging tree carries no catalog names; the instance decides
             out.append((None, pkginst, v, p))
     return out
@@ -1659,6 +1807,12 @@ def main(argv):
     p = sub.add_parser("pkginfo")
     p.add_argument("recipe")
     p.add_argument("--variant", choices=VARIANTS, default="shared")
+    p.add_argument("--draft", action="store_true")
+    p = sub.add_parser("license")
+    p.add_argument("recipe")
+    p = sub.add_parser("license-files")
+    p.add_argument("recipe")
+    p.add_argument("--variant", choices=VARIANTS, default="shared")
     p = sub.add_parser("catalog")
     p.add_argument("recipe")
     p.add_argument("--variant", choices=VARIANTS, default="shared")
@@ -1717,7 +1871,17 @@ def main(argv):
                                      % (m["NAME"], " (shared)" if v == "shared" else "",
                                         " ".join(miss)))
     elif a.cmd == "pkginfo":
-        sys.stdout.write(pkginfo(load(a.recipe, a.variant), a.recipe))
+        sys.stdout.write(pkginfo(load(a.recipe, a.variant), a.recipe, a.draft))
+    elif a.cmd == "license":
+        m = load(a.recipe)
+        if m["LICENSE_TEXT"] != "spdx":
+            raise Refused("%s: LICENSE_TEXT is not spdx: the package ships upstream's text"
+                          % a.recipe)
+        sys.stdout.write(license_text(m))
+    elif a.cmd == "license-files":
+        m = load(a.recipe, a.variant)
+        for f in license_files(m, prototype_objects(a.recipe, proto_name(m))):
+            print(f)
     elif a.cmd == "catalog":
         m = load(a.recipe, a.variant)
         if a.pkg:

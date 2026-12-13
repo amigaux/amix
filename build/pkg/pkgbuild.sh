@@ -37,7 +37,8 @@
 #   post_build         assert the build (cwd: tree)
 #   stage              copy the payload into $DEST (cwd: tree); binaries
 #                      unstripped, the driver gates and strips them
-# Variables a build.sh may set (default empty):
+# Variables a build.sh may set (default empty; pkgmeta check refuses them in
+# package.sh, since they are cleared before build.sh is sourced):
 #   EXTRA_CFLAGS       added to the CFLAGS of configure and make
 #   MAKE_CFLAGS        added to make's CFLAGS only; `-include
 #                      $AMIX_GCC14_DECLS' belongs here, since in configure it
@@ -114,7 +115,7 @@ fi
 python3 -I "$PKGDIR/pkgmeta" check "$HERE" >/dev/null
 STYLE=configure TOOLCHAIN=gcc14 PREFIX=/opt/amix DEPENDS= BUILD_DEPENDS= SRCDIR= PATCH_STRIP=1
 URL= SHA256= SRCPKG= APKG_DESC= CONFFILES= SYSTEM_PATHS= ESSENTIAL=no STOCK_ETC= SOURCE_EPOCH= PREBUILT= FORKPIN= FORKDIRS=
-MAN_REPLACES= STOCK_PATCHED= INSTALL_SCRIPTS= COMPAT=
+MAN_REPLACES= STOCK_PATCHED= INSTALL_SCRIPTS= COMPAT= LICENSE_TEXT= COPYRIGHT=
 SHARED_PKGREV= SHARED_SUMMARY= SHARED_DESC= SHARED_DEPENDS= SHARED_BUILD_DEPENDS=
 . "$HERE/package.sh"
 PROTO=$HERE/prototype BUILDNAME=$NAME
@@ -153,14 +154,23 @@ PKGVERSION=$VERSION-$PKGREV
 # and the tools the build runs read it, and every time stamp of the
 # datastream is it.  Never the environment's SOURCE_DATE_EPOCH (the build
 # container sets one for its own files).
+# A directory of a git checkout that no commit has touched yet builds as a
+# DRAFT: at the fixed epoch AMIX_DRAFT_EPOCH, with PSTAMP ending in -draft
+# and a `draft no-commit' line in BUILD.txt, so that it is never taken for a
+# build of record (make dist, userland, catalogs and lock refuse one).
+# AMIX_NO_DRAFT set (the userland step) refuses it here.
+AMIX_DRAFT_EPOCH=946684800	# 2000-01-01 00:00 UTC
+DRAFT=
 if [ -n "$SOURCE_EPOCH" ]; then
 	SOURCE_DATE_EPOCH=$SOURCE_EPOCH _pb_from="package.sh SOURCE_EPOCH"
-else
-	SOURCE_DATE_EPOCH=$(git -C "$HERE" log -1 --format=%ct -- . 2>/dev/null) && [ -n "$SOURCE_DATE_EPOCH" ] || {
-		echo "[FAIL] no epoch: package.sh sets no SOURCE_EPOCH and $HERE has no commit to take it from" >&2
-		exit 1
-	}
+elif SOURCE_DATE_EPOCH=$(git -C "$HERE" log -1 --format=%ct -- . 2>/dev/null) && [ -n "$SOURCE_DATE_EPOCH" ]; then
 	_pb_from="the package directory's last commit"
+elif [ -z "${AMIX_NO_DRAFT:-}" ] && [ "$(git -C "$HERE" rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
+	SOURCE_DATE_EPOCH=$AMIX_DRAFT_EPOCH DRAFT=1
+	_pb_from="draft: ${HERE#"$TOP"/} has no commit yet"
+else
+	echo "[FAIL] no epoch: package.sh sets no SOURCE_EPOCH and $HERE has no commit to take it from${AMIX_NO_DRAFT:+ (a draft is built by make recipes/$NAME only)}" >&2
+	exit 1
 fi
 export SOURCE_DATE_EPOCH
 
@@ -333,7 +343,7 @@ for p in "$HERE"/patches/*.patch; do
 		echo "[FAIL] patch $(basename "$p") did not apply cleanly" >&2; exit 1; }
 done
 if ! amix_gate_noasm "$TREE"; then
-	[ -n "$ASM_REVIEWED" ] || { echo "[FAIL] assembly in the tree and no ASM_REVIEWED" >&2; exit 1; }
+	[ -n "$ASM_REVIEWED" ] || { echo "[FAIL] assembly in the tree and no ASM_REVIEWED in build.sh (why each file is safe)" >&2; exit 1; }
 	echo "  ASM reviewed: $ASM_REVIEWED"
 fi
 echo
@@ -437,6 +447,29 @@ if [ "$LAYOUT" = amix ]; then
 fi
 # COMPAT: what the payload holds of it, its notices and their prototype lines
 [ -z "$COMPAT" ] || amix_compat_payload || exit 1
+# LICENSE_TEXT=spdx: the licence text from build/pkg/licenses, with COPYRIGHT,
+# into <PREFIX>/doc/<NAME>/LICENSE, and its lines into a copy of the prototype
+if [ "$LICENSE_TEXT" = spdx ]; then
+	_lt_doc=${PREFIX%/}/doc/$NAME
+	[ ! -e "$DEST$_lt_doc/LICENSE" ] && [ ! -L "$DEST$_lt_doc/LICENSE" ] || {
+		echo "[FAIL] licence: the stage hook staged $_lt_doc/LICENSE, which LICENSE_TEXT=spdx writes" >&2
+		exit 1
+	}
+	mkdir -p "$DEST$_lt_doc"
+	python3 -I "$PKGDIR/pkgmeta" license "$HERE" > "$DEST$_lt_doc/LICENSE" || exit 1
+	chmod 0644 "$DEST$_lt_doc/LICENSE"
+	awk -v doc="$_lt_doc" '
+		{ print }
+		$1 ~ /^[fdvesl]$/ && NF >= 3 { p = $3; sub(/=.*$/, "", p); have[p] }
+		END {
+			d = doc; sub(/\/[^\/]*$/, "", d)
+			if (!(d in have)) print "d none " d " 0755 root sys"
+			if (!(doc in have)) print "d none " doc " 0755 root sys"
+			print "f none " doc "/LICENSE 0644 root bin"
+		}' "$PROTO" > "$BUILD/prototype.license" || exit 1
+	PROTO=$BUILD/prototype.license
+	echo "  licence  $_lt_doc/LICENSE (LICENSE_TEXT=spdx: $LICENSE${COPYRIGHT:+, COPYRIGHT from package.sh})"
+fi
 # and the payload's, the listed sha256 of an ELF object
 for e in $STOCK_PATCHED; do
 	p=${e%=*}
@@ -482,9 +515,18 @@ else
 	LC_ALL=C comm -3 "$BUILD/proto.list" "$BUILD/dest.check" >&2
 	exit 1
 fi
+# the licence text (pkgmeta check: the prototype lists one): staged, not empty
+_lt_n=0
+for p in $(python3 -I "$PKGDIR/pkgmeta" license-files --variant $VARIANT "$HERE"); do
+	[ -f "$DEST$p" ] && [ ! -L "$DEST$p" ] && [ -s "$DEST$p" ] || {
+		echo "[FAIL] licence: $p, the licence text, is not a non-empty file in the payload" >&2; exit 1; }
+	_lt_n=$((_lt_n + 1))
+done
+[ $_lt_n -gt 0 ] || { echo "[FAIL] licence: the payload holds no licence text (pkgmeta check says why)" >&2; exit 1; }
+echo "  LICENCE ok  $(python3 -I "$PKGDIR/pkgmeta" license-files --variant $VARIANT "$HERE" | tr '\n' ' ')"
 for z in $( cd "$DEST" && find . -type f -size 0 | sed 's|^\.||' ); do
 	case " $ZERO_OK " in *" $z "*) echo "  EMPTY ok  $z (ZERO_OK)" ;;
-	*) echo "[FAIL] empty file in the payload: $z (regenerated by config/missing?)" >&2; exit 1 ;;
+	*) echo "[FAIL] empty file in the payload: $z (regenerated by config/missing?); one meant to be empty goes in ZERO_OK in build.sh" >&2; exit 1 ;;
 	esac
 done
 # the symbols a shared object on the box defines (sysroot copy); the period
@@ -625,7 +667,7 @@ echo
 echo "--- package ---"
 WORK="$BUILD/pkgwork"
 rm -rf "${WORK:?}"; mkdir -p "${WORK:?}"
-python3 -I "$PKGDIR/pkgmeta" pkginfo --variant $VARIANT "$HERE" > "$WORK/pkginfo"
+python3 -I "$PKGDIR/pkgmeta" pkginfo --variant $VARIANT ${DRAFT:+--draft} "$HERE" > "$WORK/pkginfo"
 cp "$PROTO" "$WORK/prototype"
 # INSTALL_SCRIPTS: the recipe's own install scripts beside pkginfo, named by
 # the prototype's i lines (pkgmeta check has checked both); the roll stamps
@@ -639,6 +681,7 @@ amix_pkgroll "$WORK" "$DEST" "$PKG" "$PKGVERSION" "$PKGOUT/$PKG-$PKGVERSION.pkg"
 
 {
 	echo "$NAME $PKGVERSION ($PKG) toolchain $AMIX_TOOLCHAIN"
+	[ -z "$DRAFT" ] || echo "draft no-commit"
 	[ $VARIANT = static ] || echo "variant $VARIANT (prototype.shared)"
 	[ -z "$SRCTREE" ] || echo "source ${SRCTREE#$TOP/} digest $SRCDIGEST"
 	[ -z "$FORKPIN" ] || echo "source $FORKPIN $_fp_url $_fp_c digest $SRCDIGEST"
@@ -654,4 +697,8 @@ sed 's/^/  /' "$BUILD/BUILD.txt"
 python3 -I "$PKGDIR/pkgmeta" catalog --variant $VARIANT "$HERE" --pkg "$PKGOUT/$PKG-$PKGVERSION.pkg" > "$BUILD/catalog.line"
 echo "  catalog: $(cat "$BUILD/catalog.line")"
 echo
-echo "=== $NAME $PKGVERSION built ==="
+if [ -n "$DRAFT" ]; then
+	echo "=== $NAME $PKGVERSION built as a DRAFT: commit the directory and build again for a build of record ==="
+else
+	echo "=== $NAME $PKGVERSION built ==="
+fi

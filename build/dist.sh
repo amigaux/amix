@@ -594,6 +594,10 @@ step_catalogs() {
 			echo "[FAIL] catalogs: no out/$space/pkgs; make $space first" >&2; exit 1; }
 		case $space in
 		userland)
+			# one file a package, and no draft (pkgbuild.sh: a package
+			# directory with no commit) from a recipes/<name> run
+			python3 -I "$here/pkg/pkgmeta" guard "$out/userland/pkgs" >/dev/null ||
+				{ echo "[FAIL] catalogs: out/userland/pkgs is not a build of record" >&2; exit 1; }
 			conf=$top/userland/packages/conf
 			# conf/ holds the shared variant's fragments; the static
 			# variant's dependencies are its own fragments
@@ -754,16 +758,24 @@ roll_recipe() {	# roll_recipe <package dir> <i> <n>: a line as it starts, and as
 	fi
 	depstamp begin "$1" > /dev/null 2>&1 || :
 	say "userland: $_rr ($2 of $3) ...; log out/build/userland/$_rr.log"
-	AMIX_BUILD_ROOT=$out/build/userland AMIX_GCC14_BUILD_ROOT=$out/build/userland \
+	# a package directory with no commit builds as a draft for recipes/<name>
+	# only; userland is a build of record
+	_rd=1; [ -z "$KEEP_FOR" ] || _rd=
+	AMIX_BUILD_ROOT=$out/build/userland AMIX_GCC14_BUILD_ROOT=$out/build/userland AMIX_NO_DRAFT=$_rd \
 		sh "$here/pkg/pkgbuild.sh" "$1" > "$out/build/userland/$_rr.log" 2>&1 || {
 		tail -20 "$out/build/userland/$_rr.log" >&2
 		echo "[FAIL] userland: $_rr did not build; log out/build/userland/$_rr.log" >&2
 		exit 1
 	}
 	userland_pkg "$_rr"
-	# without a stamp it is built again next time; its log says why
-	_rk=$(depstamp write "$1" 2>&1) ||
-		echo "depstamp: no stamp: $_rk" >> "$out/build/userland/$_rr.log"
+	if grep -qx 'draft no-commit' "$out/build/userland/$_rr/BUILD.txt"; then
+		# never reused: a build after the commit is a build of record
+		say "userland: $_rr is a DRAFT (its directory has no commit): commit it and build again for a build of record"
+	else
+		# without a stamp it is built again next time; its log says why
+		_rk=$(depstamp write "$1" 2>&1) ||
+			echo "depstamp: no stamp: $_rk" >> "$out/build/userland/$_rr.log"
+	fi
 	grep '^pkg ' "$out/build/userland/$_rr/BUILD.txt" | sed "s|$out/||"
 	say "userland: $_rr done in $(took "$_rs")"
 }

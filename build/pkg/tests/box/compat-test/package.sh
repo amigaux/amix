@@ -8,6 +8,9 @@ DESC="Not for users and not in the package catalog: each test of build/pkg/commo
 CATEGORY=utility
 SET=extra
 LICENSE=MIT
+LICENSE_TEXT=spdx
+# the repository's own code: the holder line of its LICENSE
+COPYRIGHT="Copyright (c) 2026 Jussi Alanärä"
 STYLE=hooks
 TOOLCHAIN=gcc14
 SOURCE_EPOCH=1796947200

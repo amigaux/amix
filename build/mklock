@@ -216,6 +216,9 @@ def lock(top, out):
             f = text[0].split() if text else []
             if len(f) < 2:
                 raise LockError("%s does not start with the package's name and version" % path)
+            if "draft no-commit" in text:
+                raise LockError("%s: a draft, built from a package directory with no commit; "
+                                "commit it and build again" % path)
             stock += ["stock userland %s-%s %s" % (f[0], f[1], l[6:])
                       for l in text if l.startswith("stock ")]
             forkdirs += ["source userland %s-%s %s" % (f[0], f[1], l[7:])

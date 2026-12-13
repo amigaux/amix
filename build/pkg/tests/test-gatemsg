@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+# test-gatemsg: host test of what the payload gates say when they refuse.
+#
+# MIT licence, see LICENSE at the top of the repository.
+# Sources the real build/pkg/common/gates.sh and pkgroll.sh in /bin/sh, with
+# the per-file gates (and nm, objdump's data strings) stood in for: the
+# LLPRINTF gate names build.sh as the file its variable goes in, and
+# amix_pkgroll's last line names the gates that failed (68060, FPU, NEEDED,
+# LLPRINTF), each once, instead of the one line for all of them.
+# Prints "N/N passed"; exits non-zero on any failure.
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+COMMON = os.path.join(os.path.dirname(HERE), "common")
+
+passed = failed = 0
+
+
+def check(what, ok, detail=""):
+    global passed, failed
+    if ok:
+        passed += 1
+    else:
+        failed += 1
+        print("FAIL %s%s" % (what, ("\n    " + detail.strip().replace(
+            "\n", "\n    ")) if detail else ""))
+
+
+def write(path, text, mode=0o644):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fp:
+        fp.write(text)
+    os.chmod(path, mode)
+
+
+def sh(script, *args, **env):
+    e = dict(os.environ, AMIX_PKG_COMMON=COMMON, AMIX_TOOLCHAIN="gcc14")
+    e.update(env)
+    r = subprocess.run(["/bin/sh", "-c", '. "$AMIX_PKG_COMMON/gates.sh"\n' + script, "sh"] + list(args),
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=e)
+    return r.returncode, r.stdout.decode()
+
+
+# the per-file gates, failing for the files named in FAIL_<gate>
+STUBS = r'''
+amix_gate_d4() { [ -z "$FAIL_D4" ] || { echo "  D4 FAIL stub" >&2; return 1; }; }
+amix_gate_g14_fpu() { case " $FAIL_FPU " in *" $(basename "$1") "*) echo "  FPU FAIL $1" >&2; return 1 ;; esac; }
+amix_gate_g14_needed() { case " $FAIL_NEEDED " in *" $(basename "$1") "*) echo "  NEEDED FAIL $1" >&2; return 1 ;; esac; }
+amix_gate_g14_llprintf() { case " $FAIL_LL " in *" $(basename "$1") "*) echo "  LLPRINTF FAIL $1" >&2; return 1 ;; esac; }
+'''
+
+ROLL = STUBS + r'''
+. "$AMIX_PKG_COMMON/pkgroll.sh"
+amix_pkgroll "$1" "$2" foo 1.0-1 "$3"
+'''
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="test-gatemsg.")
+    try:
+        # two executables (ET_EXEC: 00 02 at byte 16) in a payload
+        root = os.path.join(tmp, "root")
+        for n in ("one", "two"):
+            p = os.path.join(root, "opt", "amix", "bin", n)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as fp:
+                fp.write(b"\x7fELF" + b"\0" * 12 + b"\x00\x02" + b"\0" * 46)
+        work = os.path.join(tmp, "work")
+        write(os.path.join(work, "pkginfo"), "PKG=foo\nARCH=Amiga\nVERSION=1.0-1\nPSTAMP=t\n")
+        write(os.path.join(work, "prototype"), "i pkginfo\n")
+        true = shutil.which("true")
+        env = dict(AMIX_PKGMK=true, AMIX_PKGTRANS=true)
+        out_pkg = os.path.join(tmp, "foo.pkg")
+
+        def roll(**fail):
+            e = dict(env)
+            e.update(fail)
+            return sh(ROLL, work, root, out_pkg, **e)
+
+        rc, out = roll(FAIL_LL="two")
+        last = [l for l in out.splitlines() if l.startswith("[FAIL]")]
+        check("LLPRINTF fails: the last line names the LLPRINTF gate, and no other",
+              rc != 0 and last == ["[FAIL] the payload of foo: the LLPRINTF gate: 64-bit conversions printed by "
+                                   "libc printf (its lines above); no datastream rolled."], out)
+        check("LLPRINTF fails: no word of 68060 instructions in the refusal",
+              "SIGKILL" not in out and "68060" not in "\n".join(last), out)
+        rc, out = roll(FAIL_D4="1")
+        check("the 68060 gate fails: the last line says so",
+              rc != 0 and "[FAIL] the payload of foo: the 68060 gate: instructions a 68060 SIGKILLs on "
+              "(its lines above); no datastream rolled." in out, out)
+        rc, out = roll(FAIL_FPU="one two", FAIL_NEEDED="two")
+        last = [l for l in out.splitlines() if l.startswith("[FAIL]")]
+        check("FPU on two files and NEEDED on one: each gate named once, in order",
+              rc != 0 and len(last) == 1 and last[0].count("the FPU gate") == 1
+              and last[0].count("the NEEDED gate") == 1
+              and last[0].index("FPU") < last[0].index("NEEDED") and "LLPRINTF" not in last[0], out)
+        rc, out = sh(STUBS + 'amix_gate_060_tree() { AMIX_GATE_FAILED=; return 1; }\n'
+                     '. "$AMIX_PKG_COMMON/pkgroll.sh"\namix_pkgroll "$1" "$2" foo 1.0-1 "$3"\n',
+                     work, root, out_pkg, **env)
+        check("a tree gate that names nothing: the general line, as before",
+              rc != 0 and "[FAIL] 68060 gate: the payload of foo carries instructions a 68060" in out
+              and "a gate above failed" in out, out)
+        rc, out = roll()
+        check("no gate fails: the roll goes on past the gates", "the payload of foo:" not in out
+              and "68060 gate: the payload" not in out, out)
+
+        # the real LLPRINTF gate, with nm and the data strings stood in for
+        nm = os.path.join(tmp, "nm")
+        write(nm, "#!/bin/sh\necho '         U printf'\n", 0o755)
+        llp = 'amix_gate_datastrings() { echo "%lld"; }\namix_gate_g14_llprintf "$1"\n'
+        rc, out = sh(llp, os.path.join(root, "opt", "amix", "bin", "one"), NM=nm, AMIX_LL_PRINTF_REVIEWED="")
+        check("LLPRINTF FAIL says where the review goes: build.sh, not package.sh",
+              rc != 0 and "LLPRINTF FAIL" in out
+              and "set AMIX_LL_PRINTF_REVIEWED='<why it is safe>' in build.sh (not package.sh)." in out
+              and "in the recipe" not in out, out)
+        rc, out = sh(llp, os.path.join(root, "opt", "amix", "bin", "one"), NM=nm,
+                     AMIX_LL_PRINTF_REVIEWED="every site prints through snprintf")
+        check("with the review set, the gate passes and quotes it",
+              rc == 0 and "LLPRINTF reviewed one: every site prints through snprintf" in out, out)
+
+        # the text for each gate name
+        for names, want in (("68060", "the 68060 gate: instructions a 68060 SIGKILLs on"),
+                            ("FPU", "the FPU gate: 040/060-only FPU forms a 68881/68882 lacks"),
+                            ("NEEDED", "the NEEDED gate: a dynamic section the box cannot load as it is"),
+                            ("LLPRINTF NEEDED", "the LLPRINTF gate: 64-bit conversions printed by libc printf; "
+                                                "the NEEDED gate: a dynamic section the box cannot load as it is"),
+                            ("", "")):
+            rc, out = sh("amix_gate_failed_text\n", AMIX_GATE_FAILED=names)
+            check("amix_gate_failed_text for '%s'" % names, rc == 0 and out == want + "\n", out)
+    finally:
+        shutil.rmtree(tmp)
+    print("%d/%d passed" % (passed, passed + failed))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

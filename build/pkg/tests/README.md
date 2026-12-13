@@ -8,6 +8,9 @@ every member compiles with the host's compiler and passes its own test there
 (`common/compat/tests/<call>.c`, with `compat-host/` standing in for what only
 Amix has), the recipe `compat-test` lists every call, and one refusal per
 check;
+`test-gatemsg` is the host test of what the payload gates say when they
+refuse: the LLPRINTF gate names `build.sh`, and the roll's last line names
+the gates that failed;
 `test-s5mark` is the host test of `pkgroll.sh`'s GATE 3, the s5 rule and
 the UFS mark (`APKG_FSTYPE=ufs`); `test-conffile` the host test of its
 `CONFFILES` step, with stand-ins for userland/pkgtools' class action
