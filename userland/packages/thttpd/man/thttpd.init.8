@@ -30,12 +30,14 @@ and
 The server is off until
 .B /etc/rc.conf
 says
-.BR thttpd=yes .
-The package's post-install script adds
-.B thttpd=no
-there when the file has no
-.B thttpd=
-line, so after installation nothing listens on port 80.
+.BR thttpd=yes :
+off is the script's own default.
+The package never writes
+.BR /etc/rc.conf ,
+so after installation the file is as it was and nothing listens on port 80;
+add the line
+.B thttpd=yes
+to switch the server on.
 A value other than
 .B yes
 or
@@ -80,7 +82,7 @@ More options for
 Service control script.
 .TP
 .B /etc/rc.conf
-The on/off switch.
+The on/off switch: the administrator's file, never written by the package.
 .TP
 .B /etc/thttpd.conf
 Server configuration.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-13 — the lock of the third 2026-12-13 package update
+
+amix-1.1-2026-12-13-3-published.lock (65052cda), written by the build at 5fc3cc20, catalog 4923997d: nano 9.3-1 new; every other served file kept byte for byte.
+
 ## 2026-12-13 — the lock of the second 2026-12-13 package update
 
 amix-1.1-2026-12-13-2-published.lock (709cc4d9), written by the build at 7d183b5a, catalog bb93247c: watch 0.4.0-1 new; every other served file kept byte for byte.

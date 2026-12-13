@@ -5,14 +5,15 @@
 #
 #     sh tests/smoke.sh
 #
-# Off after install: rc.conf says thttpd=no, the init script starts
-# nothing, nothing listens on port 80.  Then switched on in rc.conf and
-# started by the init script: it runs as nobody, and from the box itself
+# Off after install: the package writes nothing to rc.conf, which has no
+# thttpd= line on a fresh install (or does not exist); the init script
+# starts nothing, nothing listens on port 80.  Then switched on by adding
+# thttpd=yes to rc.conf and started by the init script: it runs as nobody, and from the box itself
 # (the stock telnet as the client) / answers 200, a range request 206 and
 # a missing page 404.  The example CGI, turned on by the steps of
 # stats.cgi(8), answers with one status line and a JSON object.  Then stop,
 # and switched off again: nothing listens.  Everything the test changed
-# (rc.conf's line, thttpd.conf, the example's files) is put back.
+# (rc.conf, thttpd.conf, the example's files) is put back as it was.
 #
 # 1992 Bourne shell: backticks, expr, no grep -q, no $(...), no `!'.
 # Result lines start with "RES "; the last is "RES smoke PASS" or
@@ -44,29 +45,34 @@ get() {
 }
 # status <out>: the status code of the answer
 status() { sed -n 1p $1.h | awk '{print $2}'; }
-# setrc <value>: rc.conf's thttpd= line
-setrc() { sed "s/^thttpd=.*/thttpd=$1/" $RC > $T/rc.new && cp $T/rc.new $RC; }
+# rcon: add thttpd=yes to rc.conf as an administrator would
+rcon() { echo "thttpd=yes" >> $RC; }
+# rcback: rc.conf as it was before the test (absent if it was absent)
+rcback() { if [ -f $T/rc.conf.save ]; then cp $T/rc.conf.save $RC; else rm -f $RC; fi; }
 # waitpid: wait up to 10 s for a live pid in the pid file; leaves it in $pid
 waitpid() { i=0; pid=; while [ $i -lt 10 ]; do pid=`cat $PIDF 2> /dev/null`
 	[ -n "$pid" ] && kill -0 $pid 2> /dev/null && return 0; sleep 1; i=`expr $i + 1`; done; pid=; return 1; }
 
-cp $RC $T/rc.conf.save
+[ -f $RC ] && cp $RC $T/rc.conf.save
 cp $CONF $T/thttpd.conf.save
 
 # --- 1. as installed: off ---------------------------------------------------------
-if has $RC '^thttpd=no$'; then ok "rc.conf: thttpd=no"; else bad "rc.conf: `grep thttpd $RC`"; fi
-[ `grep -c '^thttpd=' $RC` -eq 1 ] && ok "rc.conf: one thttpd= line" || bad "rc.conf: `grep -c '^thttpd=' $RC` thttpd= lines"
+if [ -f $RC ]; then
+	if has $RC '^thttpd='; then bad "rc.conf has a thttpd= line: `grep '^thttpd=' $RC`"; else ok "rc.conf: no thttpd= line"; fi
+else
+	ok "no rc.conf"
+fi
 [ -f $CONF ] && ok "$CONF made" || bad "no $CONF"
 if has $CONF '^cgipat'; then bad "$CONF runs CGI: `grep '^cgipat' $CONF`"; else ok "$CONF: CGI off"; fi
 [ -f $W/index.html ] && ok "$W/index.html: `ls -l $W/index.html | awk '{print $1, $3, $4, $5}'`" || bad "no $W/index.html"
 [ -d $W/cgi-bin ] && bad "$W/cgi-bin exists after install" || ok "no $W/cgi-bin"
 sh $INIT start > $T/start0 2>&1
 sleep 2
-if listening; then bad "port 80 listens with thttpd=no"; else ok "thttpd=no: init start starts nothing, port 80 free"; fi
-sh $INIT status > /dev/null 2>&1 && bad "status says running with thttpd=no" || ok "status: not running"
+if listening; then bad "port 80 listens with no thttpd=yes"; else ok "no thttpd=yes: init start starts nothing, port 80 free"; fi
+sh $INIT status > /dev/null 2>&1 && bad "status says running with no thttpd=yes" || ok "status: not running"
 
 # --- 2. switched on, started by the init script ---------------------------------
-setrc yes
+rcon
 sh $INIT start > $T/start1 2>&1; rc=$?
 if waitpid; then ok "thttpd=yes: init start rc $rc, pid $pid"; else bad "not started (rc $rc): `cat $T/start1`; `tail -3 /var/adm/rc.log`"; fi
 u=`ps -fp ${pid:-0} 2> /dev/null | sed -n 2p | awk '{print $1}'`
@@ -122,11 +128,15 @@ sh $INIT stop > $T/stop 2>&1; rc=$?
 sleep 1
 if [ -n "$pid" ] && kill -0 $pid 2> /dev/null; then bad "pid $pid runs after stop (rc $rc)"; else ok "init stop rc $rc: server gone"; fi
 [ -f $PIDF ] && bad "pid file left" || ok "pid file removed"
-cp $T/rc.conf.save $RC
+rcback
 sh $INIT start > $T/start2 2>&1
 sleep 2
-if listening; then bad "port 80 listens after thttpd=no"; else ok "thttpd=no again: init start starts nothing, port 80 free"; fi
-has $RC '^thttpd=no$' && ok "rc.conf as installed" || bad "rc.conf: `grep thttpd $RC`"
+if listening; then bad "port 80 listens after thttpd=yes was taken out"; else ok "thttpd=yes taken out: init start starts nothing, port 80 free"; fi
+if [ -f $T/rc.conf.save ]; then
+	cmp $RC $T/rc.conf.save > /dev/null 2>&1 && ok "rc.conf as before" || bad "rc.conf differs"
+else
+	[ -f $RC ] && bad "rc.conf left behind" || ok "rc.conf absent as before"
+fi
 cmp $CONF $T/thttpd.conf.save > /dev/null 2>&1 && ok "$CONF as installed" || bad "$CONF differs"
 grep thttpd /var/adm/rc.log | tail -6 | sed 's/^/== rc.log /'
 

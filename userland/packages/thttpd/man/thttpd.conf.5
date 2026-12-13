@@ -60,6 +60,12 @@ at each start.  The warning is expected; see the package's README.
 .PP
 A changed file takes effect at the next start:
 .BR "sh /etc/init.d/thttpd restart" .
+The server runs only when
+.B /etc/rc.conf
+has the line
+.BR thttpd=yes ,
+which the administrator adds; see
+.BR thttpd.init (8).
 .SH FILES
 .TP
 .B /etc/thttpd.conf

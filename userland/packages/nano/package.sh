@@ -3,6 +3,7 @@ NAME=nano
 PKG=nano
 VERSION=9.3
 PKGREV=1
+SOURCE_EPOCH=1797177791   # the -1 build of record (0f627a86), kept when only docs or build scripts change
 SUMMARY="GNU nano 9.3 - the friendly command-line text editor"
 DESC="GNU nano 9.3, the small and friendly terminal text editor, under /opt/amix: nano and rnano (restricted mode), linked statically against ncurses 6.6, with upstream's syntax highlighting files in /opt/amix/share/nano and a sample nanorc in /opt/amix/share/examples/nano (no system nanorc is installed). No UTF-8 or NLS."
 CATEGORY=editor

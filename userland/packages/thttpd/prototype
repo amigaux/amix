@@ -7,8 +7,9 @@
 # object under /var: the document root /var/www, its index.html and
 # /etc/thttpd.conf are made by postinstall from the examples below, only
 # when they do not exist, so they are the administrator's and neither an
-# upgrade nor pkgrm touches them; the thttpd= line in /etc/rc.conf likewise
-# (rc.conf belongs to no package).  Every basename <= 14 bytes.
+# upgrade nor pkgrm touches them.  /etc/rc.conf belongs to no package and
+# is never written: the boot script's default is off.  Every basename
+# <= 14 bytes.
 #
 i pkginfo
 i postinstall

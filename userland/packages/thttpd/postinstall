@@ -1,12 +1,13 @@
 #!/bin/sh
 # postinstall -- the administrator's files, made only where none exists:
-# /etc/thttpd.conf, the document root /var/www with its default
-# index.html (only when there is no /var/www), and thttpd=no in
-# /etc/rc.conf, so nothing listens on port 80 until the administrator says
-# thttpd=yes.  None of them belongs to the package: an upgrade or a
-# reinstall leaves them as they are, and so does pkgrm.  Then an upgrade
-# restarts a server that is running and enabled, so the next connection
-# uses the new binary.  README.md, Installing and removing.
+# /etc/thttpd.conf and the document root /var/www with its default
+# index.html (only when there is no /var/www).  Neither belongs to the
+# package: an upgrade or a reinstall leaves them as they are, and so does
+# pkgrm.  /etc/rc.conf belongs to no package and is never written: the boot
+# script's default is off, so nothing listens on port 80 until the
+# administrator adds thttpd=yes there.  Then an upgrade restarts a server
+# that is running and switched on, so the next connection uses the new
+# binary.  README.md, Installing and removing.
 
 ROOT=${PKG_INSTALL_ROOT:-/}
 
@@ -39,23 +40,10 @@ if [ ! -d "$DOCROOT" ] && [ ! -f "$DOCROOT" ]; then
     echo "thttpd: made the document root $DOCROOT with a default index.html"
 fi
 
-# Add the disabled default only when no active assignment exists.
-if [ ! -f "$RC_CONF" ]; then
-    : > "$RC_CONF" || {
-        echo "thttpd: cannot create $RC_CONF" >&2
-        exit 1
-    }
-    chmod 0644 "$RC_CONF" || exit 1
-fi
-
-if grep '^thttpd=' "$RC_CONF" >/dev/null 2>&1; then
+if grep '^thttpd=yes' "$RC_CONF" >/dev/null 2>&1; then
     :
 else
-    { echo ""; echo "thttpd=no"; } >> "$RC_CONF" || {
-        echo "thttpd: cannot update $RC_CONF" >&2
-        exit 1
-    }
-    echo "thttpd: added thttpd=no to $RC_CONF; thttpd=yes there starts the server"
+    echo "thttpd: the server is off; thttpd=yes in $RC_CONF starts it at boot"
 fi
 
 # Never operate on a service in an alternate installation root.
@@ -73,7 +61,7 @@ pid=`cat "$P" 2>/dev/null`
 . /usr/lib/amix/rc.subr
 
 rc_enabled thttpd no || {
-    echo "thttpd: /etc/rc.conf switches the server off; pid $pid is left running"
+    echo "thttpd: /etc/rc.conf does not say thttpd=yes; pid $pid is left running"
     exit 0
 }
 
