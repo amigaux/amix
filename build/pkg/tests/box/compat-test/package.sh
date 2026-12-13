@@ -12,4 +12,4 @@ STYLE=hooks
 TOOLCHAIN=gcc14
 SOURCE_EPOCH=1796947200
 # every call there is; tests/test-compat compares
-COMPAT="asprintf atoll clock_gettime fnmatch ftruncate getaddrinfo getopt_long getpagesize gmtime_r inet_aton inet_ntop inet_pton isblank localtime_r mkstemp nanosleep printf pwgr round setenv strndup strnlen strtof strtoimax strtok_r strtoll strtoull strtoumax vasprintf"
+COMPAT="asprintf atoll bzero clock_gettime fnmatch ftruncate getaddrinfo getopt_long getpagesize gmtime_r inet_aton inet_ntop inet_pton isblank localtime_r mkstemp nanosleep printf pwgr round setenv strndup strnlen strtof strtoimax strtok_r strtoll strtoull strtoumax vasprintf"

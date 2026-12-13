@@ -30,4 +30,16 @@ extern int strncasecmp(const char *, const char *, size_t);
 #ifndef rindex
 #define rindex(s, c)	strrchr((s), (c))
 #endif
+#ifdef COMPAT_bzero
+/* a package that lists bzero: the function, not the macro, so it may take its
+ * address or define its own */
+#undef bzero
+#ifdef __cplusplus
+extern "C" {
+#endif
+extern void bzero(void *, size_t);
+#ifdef __cplusplus
+}
+#endif
+#endif /* COMPAT_bzero */
 #endif

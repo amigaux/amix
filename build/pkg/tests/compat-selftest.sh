@@ -98,7 +98,7 @@ refused() {	# refused <name> <text> <what>
 }
 
 # the tests that make no system call run here too, as m68k code
-QEMU_RUNS="asprintf atoll fnmatch getopt_long inet_ntop inet_pton isblank round strndup strnlen
+QEMU_RUNS="asprintf atoll bzero fnmatch getopt_long inet_ntop inet_pton isblank round strndup strnlen
 	strtof strtoimax strtok_r strtoll strtoull strtoumax vasprintf"
 
 # --- the members, with the environment a recipe has -----------------------------

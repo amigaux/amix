@@ -224,6 +224,25 @@ def main():
         write(page, "no marks\n")
         rc, out2 = meta("table", "--dir", d, "-o", page)
         check("table: a file without the two marks is refused", rc == 1 and "not one pair" in out2, out2)
+        # the real <strings.h>: bzero a macro unless the package lists it
+        for calls, want, lacks in ((["strtoll"], "#define bzero(d, n)", "extern void bzero"),
+                                   (["bzero"], "#undef bzero\n", None)):
+            v = os.path.join(tmp, "view-" + calls[0])
+            rc, out2 = meta("view", "--dir", COMPAT, "-o", v, *calls)
+            with open(os.path.join(v, "strings.h")) as fp:
+                text = fp.read()
+            check("<strings.h> for COMPAT=%s: %s%s" % (calls[0], want.strip(), ", no declaration" if lacks else
+                                                      ", then the declaration"),
+                  rc == 0 and want in text and (lacks not in text if lacks else
+                  text.index("#undef bzero") < text.index("extern void bzero(void *, size_t);")), out2 + text)
+        with open(os.path.join(COMPAT, "include", "strings.h")) as fp:
+            whole = fp.read()
+        rc, out2 = meta("view", "--dir", COMPAT, "-o", os.path.join(tmp, "view-plain"), "strtoll")
+        with open(os.path.join(tmp, "view-plain", "strings.h")) as fp:
+            plain = fp.read()
+        check("<strings.h> without COMPAT=bzero: the text before the bzero block, as it was",
+              rc == 0 and plain == whole[:whole.index("#ifdef COMPAT_bzero")] + "#endif\n"
+              and "COMPAT_bzero" not in plain, plain)
     finally:
         shutil.rmtree(tmp)
     print("%d/%d passed" % (passed, passed + failed))

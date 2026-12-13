@@ -12,6 +12,7 @@ f none /opt/amix/bin/compat-test 0755 root bin
 f none /opt/amix/lib/compat-test/LIST 0644 root bin
 f none /opt/amix/lib/compat-test/asprintf 0755 root bin
 f none /opt/amix/lib/compat-test/atoll 0755 root bin
+f none /opt/amix/lib/compat-test/bzero 0755 root bin
 f none /opt/amix/lib/compat-test/clock_gettime 0755 root bin
 f none /opt/amix/lib/compat-test/fnmatch 0755 root bin
 f none /opt/amix/lib/compat-test/ftruncate 0755 root bin
