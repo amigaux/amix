@@ -380,6 +380,26 @@ names the replaced versions:
   the first 2026-12-11 update. Its `previous` line is the digest of that tree's
   catalog, and it has no lines for the media.
 
+## A package update: 2026-12-13
+
+Packages added to the 1.1 repository, with no release number and no tag. The
+update is built the same way, at amix 5f285c3f, on the published tree as served
+after the second 2026-12-11 update (catalog md5
+`977b11bfc9f873d56667ef89fe0fa9cf`). It adds sftp-server 10.6p2-1, new
+(OpenSSH's SFTP subsystem, so OpenSSH's `scp` and `sftp` work against Amix),
+and dropbear 2026.94-12 (it depends on sftp-server, and says how to install it
+when it is missing). 2 new files. The dropbear it replaces moves to the older
+block, and the 208 published packages are kept byte for byte. On an installed
+system the order is `apkg update`, `apkg upgrade`, `apkg install sftp-server`.
+The lock is the one the build wrote, at amix 5f285c3f, whose `carried-1.1`
+names the replaced version. Its lock:
+
+- `amix-1.1-2026-12-13-published.lock` (sha256 `840afddcd3ad3db75ec875ff4511c20db5a9599d56d31584865d67eff1439b5a`):
+  the record of what `http://pkg.amigaux.org/1.1` holds with this update
+  (catalog md5 `22328d2b12b830d73e1de2c7a2de9a62`), the build on the tree of
+  the second 2026-12-11 update. Its `previous` line is the digest of that
+  tree's catalog, and it has no lines for the media.
+
 ## The format
 
 Text, one item per line, fields separated by single spaces. The first line

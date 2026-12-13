@@ -21,6 +21,12 @@ Plans, with no dates; they may change.
 - Fast RAM at or above 1 GiB on the 68030 and 68040/68060, which opens the Blizzard 1230-IV/1240/1260, TF536, TF330 and ACA cards.
 - `crash` and `adb` on the 68040/68060 kernel, as a boot option.
 
+## Package update, 2026-12-13
+
+Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.4 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.
+
+- SFTP for dropbear: OpenSSH's `scp` and `sftp` now work against Amix (`sftp-server` 10.6p2-1, `dropbear` 2026.94-12); after upgrading dropbear, run `apkg install sftp-server`. Tested in emulation only.
+
 ## Package update, 2026-11-29
 
 Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.3 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.
