@@ -311,7 +311,20 @@ layout; write a page of your own where upstream has none. The rules are in
 > with `d none /opt/amix/man 0755 root sys` above them, as in the skeleton.
 
 **The smoke test**, `tests/smoke.sh`, runs on an Amix box as root after the package is installed.
-Most recipes have one; library-only packages such as `ncurses` and `regex` do not.
+`tests/smoke.sh` is required in every new package, also in a first pull request; only running it
+on an Amix system is optional there, as the maintainers run it when they merge. (Some older
+packages, mostly libraries, predate this and have none.) For a small tool, five lines are enough:
+
+```sh
+#!/bin/sh
+#     sh tests/smoke.sh
+out=`echo hello | /opt/amix/bin/foo`
+if [ "$out" = "HELLO" ]; then echo "RES ok foo prints HELLO"; echo "RES smoke PASS"
+else echo "RES FAIL foo printed: $out"; echo "RES smoke FAIL 1"; fi
+```
+
+For a library, check that its files are installed, or run a small test program the package
+builds and ships beside the test. The rules for a longer test:
 
 - Write it for the 1992 pre-POSIX Bourne shell: backticks, `expr`, no `$(...)`, no `grep -q`, no
   `local` ([`porting.md`](porting.md) §3.6).
@@ -340,25 +353,52 @@ use these sections (`bzip2/README.md`, `rsync/README.md`):
 4. **Configure** or **Build notes**: each seed, flag and hook, with its reason;
 5. **Linkage**: what the binaries need at run time;
 6. **Limits**: what does not work, or was left out;
-7. **Gates** and **Test result**: what the build checks, and what you ran on a box. In a first
-   pull request "not run on an Amix system yet" is fine: the maintainers run the package on one
-   when they merge.
+7. **Gates** and **Test result**: what the build checks, and what you ran on a box. The **Test
+   result** section is required, and one line is enough. In a first pull request this line is
+   fine: "Built with `make recipes/foo`; not run on an Amix system yet." The maintainers run the
+   package on one when they merge.
 
 ## 10. Licence
 
 Name the licence in `LICENSE` and ship its text under `/opt/amix/doc/<tool>/`, listed in the
-prototype. A patch carries the licence of the program it changes. `INDEX.md`, generated from each
+prototype. A patch carries the licence of the program it changes.
+
+**When upstream ships no licence file**, write one yourself as `foo/files/LICENSE`:
+
+1. take the licence's text from the SPDX list (`https://spdx.org/licenses/<identifier>.html`, the
+   identifier you put in `LICENSE`);
+2. head it with upstream's own copyright line, copied from the source files' headers or the
+   README (in an MIT or BSD text it replaces the template's `<year> <copyright holders>` line);
+3. install it in `stage()`:
+   `cp "$HERE/files/LICENSE" "$DEST$PREFIX/doc/foo/LICENSE"`;
+4. list it with one prototype line: `f none /opt/amix/doc/foo/LICENSE 0644 root bin`.
+
+Say in the README where the copyright line came from. `INDEX.md`, generated from each
 `LICENSE`, lists every package's licence; [`../NOTICE`](../NOTICE) names the third-party licences
 in one paragraph. Leave both files alone in your pull request: the maintainers regenerate
 `INDEX.md` and add the package's licence to `NOTICE` when they merge it.
 
 ## 11. The epoch: commit first
 
+**Step: commit the package directory once before its first build.**
+
+```sh
+git add userland/packages/foo && git commit -m "foo 1.2: new package"
+```
+
+Without that commit the build stops with this error, naming your package directory:
+
+```
+[FAIL] no epoch: package.sh sets no SOURCE_EPOCH and …/userland/packages/foo has no commit to take it from
+```
+
+**This error is not a reason to add `SOURCE_EPOCH`.** It asks for the commit above; make it and
+build again. After that, uncommitted edits are built as they are, and the epoch stays at the last
+commit until you commit again.
+
 Every time stamp in a rolled package is the package's **epoch**: `SOURCE_EPOCH` in `package.sh`,
 or else the time of the last commit that changed the package directory. A new directory with no
-commit has no epoch, and the build stops with `no epoch: package.sh sets no SOURCE_EPOCH`. Commit
-the directory once before the first build. After that, uncommitted edits are built as they are,
-and the epoch stays at the last commit until you commit again.
+commit has none, hence the error.
 
 **A new package does not set `SOURCE_EPOCH`.** Leave it out of `package.sh` in your first pull
 request: until the version is published, its epoch is free to follow your commits, and

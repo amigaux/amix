@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-13 — Contributor docs: smoke test, missing licence text, the first build's epoch error, Test result (c6a6ce5d)
+
+A new package's tests/smoke.sh is required, also in a first pull request; only running it on an Amix system is optional there, and a five-line example is given. first-package.md §10 says how to ship a licence text when upstream has none (files/LICENSE). §11 opens with the commit before the first build: the "no epoch" error asks for that commit, not for SOURCE_EPOCH. A one-line Test result in the README is required and enough.
+
 ## 2026-12-13 — sftp-server 10.6p2-1 (new), dropbear 2026.94-12: SFTP for the SSH server (c4f5615f, 4449ea3e, 8cdaf6b3)
 
 sftp-server is OpenSSH 10.6p2's sftp-server alone, built without OpenSSL, in /opt/amix/libexec/sftp-server, with its man page and OpenSSH's licence. It serves SFTP for dropbear, so OpenSSH's scp (without -O) and sftp work against Amix. dropbear 2026.94-12 depends on it. An `apkg upgrade` from 2026.94-11 does not pull it in: the upgrade says so and names `apkg install sftp-server`; scp -O works meanwhile. scp(1) and dropbear(8) are updated. Tested in emulation on the 68030 kernel: upgrade, fresh install, scp both ways, an sftp session and 9 MiB files.

@@ -71,7 +71,9 @@ GNU tool, or `zlib/` for a library. Then edit:
   tarball does not unpack to `<NAME>-<VERSION>`.
 - the rest: `build.sh` for the configure arguments, keeping only the seeds and checks your program
   needs; `prototype` for your files (the build fails while it differs from what was installed);
-  `patches/` emptied; `tests/smoke.sh`; `README.md`.
+  `patches/` emptied; `tests/smoke.sh`, required in every new package, also in a first pull
+  request (only running it on an Amix system is optional there); `README.md`, with a one-line
+  **Test result** at least.
 
 The rules are in [`CONTRIBUTING.md`](CONTRIBUTING.md), including the two lines that regenerate
 the index after a `package.sh` change. The platform's traps are in
@@ -365,7 +367,8 @@ for the library. A binary that needs `libamixrt.so.1` or `libstdc++.so.6` must n
 
 **Where do man pages and licences go?** Pages to `/opt/amix/man/<sect>/<name>`, with a
 `whatis.d/<PKG>` fragment, by `tools/manpages.sh` ([`docs/man-pages.md`](docs/man-pages.md)).
-The licence text and other docs to `<prefix>/doc/<tool>/`, not `share/doc`.
+The licence text and other docs to `<prefix>/doc/<tool>/`, not `share/doc`. When upstream ships
+no licence file, you write `files/LICENSE` ([`docs/first-package.md`](docs/first-package.md) §10).
 
 **How do I test without Amiga hardware?** In the Amiberry emulator, with the release's
 ready-installed 68030 disk image and your own Kickstart ROM image:

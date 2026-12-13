@@ -5,9 +5,10 @@ ready-installed 68030 disk image from the release, and a ready machine file from
 page takes a package from `make recipes/<name>` to the test lines you paste into your pull request.
 
 Every command on this page was run as written, in December 2026, on a Linux x86-64 host. The run
-used Amiberry 8.5.0, the 1.1.4 image and the `bzip2` package. Testing on an emulator is optional
-for a first pull request: the maintainers run every package on Amix when they merge
-([`first-package.md`](first-package.md) §9).
+used Amiberry 8.5.0, the 1.1.4 image and the `bzip2` package. `tests/smoke.sh` is required in
+every new package, also in a first pull request; only running it on an Amix system (this page) is
+optional there, as the maintainers run every package on Amix when they merge
+([`first-package.md`](first-package.md#9-man-pages-the-smoke-test-and-the-readme) §9).
 
 ## What you need
 

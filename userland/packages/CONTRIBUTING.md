@@ -18,6 +18,8 @@ in [`build/pkg/README.md`](../../build/pkg/README.md).
     names is generated from `package.sh`);
   - `postinstall`, `preremove` (and `preinstall`, `postremove`): install scripts of the package's own, for what a prototype line cannot say; each is named in `package.sh`'s `INSTALL_SCRIPTS` and on an `i <name>` line of the prototype (see build/pkg/README.md);
   - `patches/*.patch`: unified diffs applied in name order, each with its reason in its header;
+  - `files/`: files of our own that the `stage` hook copies, such as an init script, or the licence
+    text when upstream ships none (rule 2);
   - `tests/smoke.sh`: the on-box acceptance check;
   - `README.md`: what the port needed, and why.
 - **The shared harness** (the build environment, the fetcher, the gates, the roll, `amix-cpp`,
@@ -40,7 +42,10 @@ in [`build/pkg/README.md`](../../build/pkg/README.md).
    sha256, and verify the digest *before* extracting (`build/pkg/common/fetch.sh`).
 2. **Every package ships its upstream licence text** under `<prefix>/doc/<tool>/`, listed in the
    `prototype`, and names its licence as an SPDX identifier or expression in `package.sh`
-   (`LICENSE`).
+   (`LICENSE`). When upstream ships no licence file, write `files/LICENSE` yourself: the licence's
+   text from the SPDX list, headed by upstream's copyright line from the source headers or the
+   README; the steps are in
+   [`docs/first-package.md` §10](docs/first-package.md#10-licence).
 3. **Nothing SVR4-derived is committed here.** That covers stock Amix headers, libraries, objects
    and binaries. The toolchain's sysroot provides them at build time.
 4. **The gates must pass.** Among them: no implicit declarations, the m68k SVR4 ELF check, every
@@ -92,10 +97,11 @@ A pull request for a package touches only that package's directory:
       `README.md`, and nothing else in the tree. Not `INDEX.md`, `conf/` or `NOTICE` either: the
       maintainers change those when they merge ([below](#what-the-maintainers-do-when-they-merge)).
       A change to `build/pkg` or another directory is a pull request of its own.
-- [ ] `package.sh` names the licence in `LICENSE`, and the package ships the licence text
-      (rule 2).
+- [ ] `package.sh` names the licence in `LICENSE`, and the package ships the licence text, from
+      `files/LICENSE` when upstream has none (rule 2).
 - [ ] A changed published package has a new `PKGREV`, or a literal `SOURCE_EPOCH` (rule 8). A new
-      package sets no `SOURCE_EPOCH`
+      package sets no `SOURCE_EPOCH`, even when its first build stops with `no epoch`: that error
+      asks for a commit, not a `SOURCE_EPOCH` line
       ([`docs/first-package.md`](docs/first-package.md#11-the-epoch-commit-first)).
 - [ ] `python3 -I build/pkg/pkgmeta check userland/packages/<name>` and `make -C build test` pass on
       your machine (a new revision of a published package: see
@@ -103,9 +109,11 @@ A pull request for a package touches only that package's directory:
       the generated files regenerated; to run it anyway, see
       [The generated files](#the-generated-files-for-maintainers-and-to-check-locally).
 - [ ] `make recipes/<name> SYSTEM=…` builds the package with every gate passing.
-- [ ] The README's **Test result** says what you ran on an Amix system. A smoke test run on a box
-      is welcome but not required for a first pull request: "not run on an Amix system yet" is a
-      fine answer.
+- [ ] `tests/smoke.sh` is required in every new package, also in a first pull request; only
+      running it on an Amix system is optional there, as the maintainers run it when they merge.
+      A five-line example is in [`docs/first-package.md` §9](docs/first-package.md#9-man-pages-the-smoke-test-and-the-readme).
+- [ ] The README has a **Test result** section. It is required, and one line is enough, for
+      example: "Built with `make recipes/foo`; not run on an Amix system yet."
 - [ ] The pull request comes from a branch of your fork, not from its `master`
       ([the git steps](#the-git-steps-from-a-fork)).
 
