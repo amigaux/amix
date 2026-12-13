@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-13 — docs for licence texts, draft builds and COMPAT=bzero (867310af, a9dad659)
+
+The README, CONTRIBUTING and docs/first-package.md describe the licence text by LICENSE_TEXT (upstream's, a payload path, or spdx with COPYRIGHT), the first build of a new directory as a draft, files/ for what the stage hook installs as is, the variables that belong in build.sh, and COMPAT=bzero. libjpeg names its README as its licence text; no byte of the package changes.
+
 ## 2026-12-13 — watch 0.4.0-1, a new package, contributed (6b68589a..1c182121, 5d2efab0..4dffa9a5)
 
 tj/watch 0.4.0 (MIT), a contributed port: it runs a command at an interval, prints its output, and clears the screen only with --clear. COMPAT supplies nanosleep, printf, strtoll and strtoull; one patch makes vasprintf's second pass use vsnprintf. On top of the contribution: the MIT licence text (files/LICENSE, headed by the copyright line of src/watch.c), tests/smoke.sh, a man page checked against --help, and the README's test result. `watch --version` prints 0.3.1, the string upstream left in its 0.4.0 source. Tested in emulation on the 68030 kernel: install with apkg, the smoke test, removal.

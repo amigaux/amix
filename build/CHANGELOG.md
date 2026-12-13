@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-13 — licence texts, draft builds, clearer gate messages, COMPAT=bzero (ae78b7b4, dba3b0f5)
+
+- LICENSE_TEXT=spdx with COPYRIGHT writes the package's licence text from SPDX texts kept in build/pkg/licenses (MIT, ISC, Zlib, BSD-2/3-Clause, GPL-2.0/3.0, LGPL-2.0/2.1), and every build checks that the payload holds a non-empty licence text. COMPAT-NOTICES no longer counts as one.
+- A recipe directory with no commit and no SOURCE_EPOCH builds as a draft at 946684800, marked in PSTAMP (-draft) and BUILD.txt; make userland, the catalogs, pkgmeta guard and mklock refuse a draft.
+- A package.sh that sets a build.sh variable (EXTRA_CFLAGS, MAKE_CFLAGS, ASM_REVIEWED, ZERO_OK, AMIX_LL_PRINTF_REVIEWED) is refused before anything is built; the gate messages say build.sh; a failed payload gate's last line names the gate.
+- COMPAT: bzero as a function of its own (COMPAT=bzero). A package that lists it gets the declaration in place of the <strings.h> macro, so it may define its own or take its address; every other package sees the same header bytes as before.
+- A full dist roll gives the same package bytes as before.
+
 ## 2026-12-11 — make recipes/<name>: reuse and replacement together (merge of master)
 
 A reused dependency's file also replaces earlier versions of its package in out/userland/pkgs; only the file a package's own build names is copied there. `make dist` and `make userland` reuse nothing.
