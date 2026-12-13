@@ -9,6 +9,7 @@ DESC="The Independent JPEG Group's libjpeg 9f under /opt/amix: libjpeg.a with it
 CATEGORY=library
 SET=extra
 LICENSE=IJG
+LICENSE_TEXT=/opt/amix/doc/libjpeg/README   # the IJG terms are in its README
 URL=https://www.ijg.org/files/jpegsrc.v9f.tar.gz
 SHA256=04705c110cb2469caa79fb71fba3d7bf834914706e9641a4589485c1f832565b
 SRCDIR=jpeg-9f
