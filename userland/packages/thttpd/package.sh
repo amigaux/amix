@@ -3,6 +3,7 @@ NAME=thttpd
 PKG=thttpd
 VERSION=2.29
 PKGREV=1
+SOURCE_EPOCH=1797185809   # the -1 build of record (6cc24645), kept when only docs or build scripts change
 
 SUMMARY="thttpd lightweight HTTP server"
 DESC="thttpd 2.29, a small, portable, fast HTTP server, with an init script (off until /etc/rc.conf says thttpd=yes), a default page installed only when /var/www does not exist, and an example statistics CGI in /opt/amix/share/examples/thttpd."
