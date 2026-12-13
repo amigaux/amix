@@ -1,3 +1,7 @@
+## 2026-12-13 — apkg 0.3.31: an upgrade installs a dependency the new version adds (abfa5829)
+
+When the new version of an installed package names a dependency the system does not have, `apkg upgrade` installs it in the same transaction, before that package, together with its own missing dependencies. The plan and the summary call it "new, needed by <package>". A dependency the catalog cannot supply leaves only that package out, and the rest of the upgrade goes on (exit 5). amix-base is never pulled in. An upgrade that adds no dependency is unchanged. The case was dropbear 2026.94-12, which needs sftp-server. APKG-0.3.31.pkg md5 50e2d88f; APKGENG 1.12.12 unchanged. Tested in emulation on the 68030 kernel only: with the new apkg, and with the released 0.3.18.2 handing over to it.
+
 ## 2026-12-11 — apkg 0.3.30: admin files the stock pkgadd reads to the end (f7bea250)
 
 The stock pkgadd and pkgrm stop reading an admin file at an empty `mail=`, which was the first line of apkg's. Where APKGENG's pkgadd is missing, every upgrade and every package with scripts or a shared file was therefore refused. `mail=` is now the last line and `basedir=default` is gone, because the stock pkgadd takes it for an empty base. An edited /var/apkg/admin is kept, and the stock tools get a corrected copy, admin.engine. docs/stock-pkg-system.md is corrected: the admin file does decide. APKG-0.3.30.pkg md5 de74e78f; APKGENG 1.12.12 unchanged. Row E2514f (k30).
