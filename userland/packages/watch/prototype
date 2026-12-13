@@ -1,0 +1,15 @@
+i pkginfo
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+d none /opt/amix/bin 0755 root sys
+d none /opt/amix/doc 0755 root sys
+d none /opt/amix/doc/watch 0755 root sys
+d none /opt/amix/man 0755 root sys
+d none /opt/amix/man/1 0755 root sys
+d none /opt/amix/man/whatis.d 0755 root sys
+f none /opt/amix/bin/watch 0755 root sys
+f none /opt/amix/doc/watch/COMPAT-NOTICES 0644 root sys
+f none /opt/amix/doc/watch/LICENSE 0644 root sys
+f none /opt/amix/doc/watch/Readme.md 0644 root sys
+f none /opt/amix/man/1/watch 0644 root sys
+f none /opt/amix/man/whatis.d/watch 0644 root sys

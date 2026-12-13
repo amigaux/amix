@@ -1,0 +1,14 @@
+From: AMIX package maintainers
+Subject: [PATCH] Use vsnprintf in vasprintf
+
+Use the bounded formatter for the second formatting pass. The
+buffer was allocated using the size returned by the first pass.
+
+This avoids the LLPRINTF gate
+
+diff --git a/deps/asprintf/asprintf.c b/deps/asprintf/asprintf.c
+--- a/deps/asprintf/asprintf.c
++++ b/deps/asprintf/asprintf.c
+@@ -57 +57 @@
+-  size = vsprintf(*str, fmt, args);
++  size = vsnprintf(*str, size + 1, fmt, args);
