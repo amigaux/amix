@@ -1,0 +1,48 @@
+AMIX compatibility: use 32-bit long formats for file offsets and byte counts, which are 32-bit long values in the AMIX ABI. Avoid unsupported long-long printf conversions in HTTP headers, directory listings and access logs.
+
+--- a/libhttpd.c
++++ b/libhttpd.c
+@@ -678,17 +678,17 @@
+ 	if ( partial_content )
+ 	    {
+ 	    (void) my_snprintf( buf, sizeof(buf),
+-		"Content-Range: bytes %lld-%lld/%lld\015\012Content-Length: %lld\015\012",
+-		(long long) hc->first_byte_index,
+-		(long long) hc->last_byte_index,
+-		(long long) length,
+-		(long long) ( hc->last_byte_index - hc->first_byte_index + 1 ) );
++		"Content-Range: bytes %ld-%ld/%ld\015\012Content-Length: %ld\015\012",
++		(long) hc->first_byte_index,
++		(long) hc->last_byte_index,
++		(long) length,
++		(long) ( hc->last_byte_index - hc->first_byte_index + 1 ) );
+ 	    add_response( hc, buf );
+ 	    }
+ 	else if ( length >= 0 )
+ 	    {
+ 	    (void) my_snprintf( buf, sizeof(buf),
+-		"Content-Length: %lld\015\012", (long long) length );
++		"Content-Length: %ld\015\012", (long) length );
+ 	    add_response( hc, buf );
+ 	    }
+ 	if ( hc->hs->p3p[0] != '\0' )
+@@ -2970,8 +2970,8 @@
+ 
+ 		/* And print. */
+ 		(void)  fprintf( fp,
+-		   "%s %3ld  %10lld  %s  <a href=\"/%.500s%s\">%.80s</a>%s%s%s\n",
+-		    modestr, (long) lsb.st_nlink, (long long) lsb.st_size,
++		   "%s %3ld  %10ld  %s  <a href=\"/%.500s%s\">%.80s</a>%s%s%s\n",
++		    modestr, (long) lsb.st_nlink, (long) lsb.st_size,
+ 		    timestr, encrname, S_ISDIR(sb.st_mode) ? "/" : "",
+ 		    nameptrs[i], linkprefix, lnk, fileclass );
+ 		}
+@@ -3949,7 +3949,7 @@
+     /* Format the bytes. */
+     if ( hc->bytes_sent >= 0 )
+ 	(void) my_snprintf(
+-	    bytes, sizeof(bytes), "%lld", (long long) hc->bytes_sent );
++	    bytes, sizeof(bytes), "%ld", (long) hc->bytes_sent );
+     else
+ 	(void) strcpy( bytes, "-" );
+ 

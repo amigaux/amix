@@ -1,0 +1,104 @@
+#!/bin/sh
+# postinstall -- the administrator's files, made only where none exists:
+# /etc/thttpd.conf, the document root /var/www with its default
+# index.html (only when there is no /var/www), and thttpd=no in
+# /etc/rc.conf, so nothing listens on port 80 until the administrator says
+# thttpd=yes.  None of them belongs to the package: an upgrade or a
+# reinstall leaves them as they are, and so does pkgrm.  Then an upgrade
+# restarts a server that is running and enabled, so the next connection
+# uses the new binary.  README.md, Installing and removing.
+
+ROOT=${PKG_INSTALL_ROOT:-/}
+
+if [ "$ROOT" = / ]; then
+    ROOT=
+fi
+CONFIG="$ROOT/etc/thttpd.conf"
+EXAMPLES="$ROOT/opt/amix/share/examples/thttpd"
+DOCROOT="$ROOT/var/www"
+RC_CONF="$ROOT/etc/rc.conf"
+
+if [ ! -f "$CONFIG" ] && [ ! -d "$CONFIG" ]; then
+    if [ ! -f "$EXAMPLES/thttpd.conf" ]; then
+        echo "thttpd: default configuration not found: $EXAMPLES/thttpd.conf" >&2
+        exit 1
+    fi
+
+    cp "$EXAMPLES/thttpd.conf" "$CONFIG" || exit 1
+    chmod 0644 "$CONFIG" || exit 1
+    echo "thttpd: made $CONFIG"
+fi
+
+if [ ! -d "$DOCROOT" ] && [ ! -f "$DOCROOT" ]; then
+    mkdir "$DOCROOT" || exit 1
+    chmod 0755 "$DOCROOT"
+    chgrp nobody "$DOCROOT" 2>/dev/null
+    cp "$EXAMPLES/index.html" "$DOCROOT/index.html" || exit 1
+    chmod 0644 "$DOCROOT/index.html"
+    chgrp nobody "$DOCROOT/index.html" 2>/dev/null
+    echo "thttpd: made the document root $DOCROOT with a default index.html"
+fi
+
+# Add the disabled default only when no active assignment exists.
+if [ ! -f "$RC_CONF" ]; then
+    : > "$RC_CONF" || {
+        echo "thttpd: cannot create $RC_CONF" >&2
+        exit 1
+    }
+    chmod 0644 "$RC_CONF" || exit 1
+fi
+
+if grep '^thttpd=' "$RC_CONF" >/dev/null 2>&1; then
+    :
+else
+    { echo ""; echo "thttpd=no"; } >> "$RC_CONF" || {
+        echo "thttpd: cannot update $RC_CONF" >&2
+        exit 1
+    }
+    echo "thttpd: added thttpd=no to $RC_CONF; thttpd=yes there starts the server"
+fi
+
+# Never operate on a service in an alternate installation root.
+[ -z "$ROOT" ] || exit 0
+
+if [ ! -f /usr/lib/amix/rc.subr ]; then
+    echo "thttpd: /usr/lib/amix/rc.subr not found; not restarted" >&2
+    exit 0
+fi
+
+P=/var/run/thttpd.pid
+pid=`cat "$P" 2>/dev/null`
+[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || exit 0
+
+. /usr/lib/amix/rc.subr
+
+rc_enabled thttpd no || {
+    echo "thttpd: /etc/rc.conf switches the server off; pid $pid is left running"
+    exit 0
+}
+
+echo "thttpd: restarting the running server (pid $pid) with the new binary"
+
+if sh /etc/init.d/thttpd stop; then
+    :
+else
+    echo "thttpd: failed to stop the running server; install still succeeds" >&2
+    exit 0
+fi
+
+if sh /etc/init.d/thttpd start; then
+    :
+else
+    echo "thttpd: start command failed" >&2
+fi
+sleep 2
+
+new=`cat "$P" 2>/dev/null`
+if [ -n "$new" ] && [ "$new" != "$pid" ] && kill -0 "$new" 2>/dev/null; then
+    echo "thttpd: the server runs again (pid $new)"
+else
+    echo "thttpd: the server did not start again; start it as root with" >&2
+    echo "thttpd: sh /etc/init.d/thttpd start (/var/adm/rc.log says why)" >&2
+fi
+
+exit 0

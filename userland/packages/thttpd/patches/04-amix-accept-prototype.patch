@@ -1,0 +1,16 @@
+AMIX accept() compatibility.
+
+--- a/amix_compat.h
++++ b/amix_compat.h
+@@ -7,6 +7,11 @@
+ extern void openlog( const char*, int, int ) __asm__( "_abi_openlog" );
+ extern void closelog( void ) __asm__( "_abi_closelog" );
+ extern int shutdown( int, int );
++
++/* AMIX omits socklen_t and the accept() prototype. */
++#include <sys/socket.h>
++typedef int socklen_t;
++extern int accept( int, struct sockaddr*, int* );
+ #endif
+ 
+ #endif /* THHTTPD_AMIX_COMPAT_H */

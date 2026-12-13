@@ -1,0 +1,12 @@
+AMIX getsockname() compatibility.
+
+--- a/amix_compat.h
++++ b/amix_compat.h
+@@ -12,6 +12,7 @@
+ #include <sys/socket.h>
+ typedef int socklen_t;
+ extern int accept( int, struct sockaddr*, int* );
++extern int getsockname( int, struct sockaddr*, int* );
+ #endif
+ 
+ #endif /* THHTTPD_AMIX_COMPAT_H */

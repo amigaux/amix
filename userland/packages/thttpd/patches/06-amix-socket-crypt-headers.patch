@@ -1,0 +1,20 @@
+AMIX socket prototypes and crypt/utsname headers.
+
+--- a/amix_compat.h
++++ b/amix_compat.h
+@@ -10,9 +10,15 @@
+ 
+ /* AMIX omits socklen_t and the accept() prototype. */
+ #include <sys/socket.h>
++#include <sys/utsname.h>
++#include <crypt.h>
+ typedef int socklen_t;
+ extern int accept( int, struct sockaddr*, int* );
+ extern int getsockname( int, struct sockaddr*, int* );
++extern int socket( int, int, int );
++extern int setsockopt( int, int, int, char*, int );
++extern int bind( int, struct sockaddr*, int );
++extern int listen( int, int );
+ #endif
+ 
+ #endif /* THHTTPD_AMIX_COMPAT_H */

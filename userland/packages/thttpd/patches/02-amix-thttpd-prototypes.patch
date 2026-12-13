@@ -1,0 +1,16 @@
+AMIX compatibility patch.
+
+--- a/thttpd.c
++++ b/thttpd.c
+@@ -53,6 +53,11 @@
+ #include <time.h>
+ #endif
+ #include <unistd.h>
++
++#if defined(__AMIX__) || defined(__amix__) || defined(AMIX)
++/* AMIX declares struct iovec but omits this function prototype. */
++extern int writev( int, const struct iovec*, int );
++#endif
+ 
+ #include "fdwatch.h"
+ #include "libhttpd.h"

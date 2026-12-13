@@ -1,0 +1,22 @@
+Use AMIX uname() to obtain the server hostname.
+
+--- a/libhttpd.c
++++ b/libhttpd.c
+@@ -260,8 +260,16 @@
+ 	{
+ 	hs->binding_hostname = (char*) 0;
+ 	hs->server_hostname = (char*) 0;
+-	if ( gethostname( ghnbuf, sizeof(ghnbuf) ) < 0 )
++	{
++	struct utsname uts;
++	if ( uname( &uts ) < 0 )
+ 	    ghnbuf[0] = '\0';
++	else
++	    {
++	    strncpy( ghnbuf, uts.nodename, sizeof(ghnbuf) - 1 );
++	    ghnbuf[sizeof(ghnbuf) - 1] = '\0';
++	    }
++	}
+ #ifdef SERVER_NAME_LIST
+ 	if ( ghnbuf[0] != '\0' )
+ 	    hs->server_hostname = hostname_map( ghnbuf );

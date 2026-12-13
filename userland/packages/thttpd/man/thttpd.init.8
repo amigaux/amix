@@ -1,0 +1,99 @@
+.TH thttpd.init 8
+.SH NAME
+thttpd.init \- control the thttpd HTTP server service
+.SH SYNOPSIS
+.B /etc/init.d/thttpd
+.B start
+.br
+.B /etc/init.d/thttpd
+.B stop
+.br
+.B /etc/init.d/thttpd
+.B restart
+.br
+.B /etc/init.d/thttpd
+.B status
+.SH DESCRIPTION
+.B thttpd.init
+controls the thttpd HTTP server using the system service conventions
+(the boot helpers of
+.BR rc.subr (1M)).
+It is linked as
+.B /etc/rc2.d/S78thttpd
+and as
+.B K38thttpd
+in
+.B /etc/rc0.d
+and
+.BR /etc/rc1.d .
+.PP
+The server is off until
+.B /etc/rc.conf
+says
+.BR thttpd=yes .
+The package's post-install script adds
+.B thttpd=no
+there when the file has no
+.B thttpd=
+line, so after installation nothing listens on port 80.
+A value other than
+.B yes
+or
+.B no
+counts as
+.BR no .
+.SH COMMANDS
+.TP
+.B start
+Start the server using
+.BR /etc/thttpd.conf ,
+when
+.B /etc/rc.conf
+says
+.BR thttpd=yes ;
+otherwise do nothing.
+.TP
+.B stop
+Stop the running server, whatever
+.B /etc/rc.conf
+says.
+.TP
+.B restart
+Stop the server and start it again.
+.TP
+.B status
+Say whether the server is running; the exit status is 0 when it is.
+.SH SETTINGS
+Lines of
+.BR /etc/rc.conf :
+.TP
+.B thttpd=yes
+Start the server at boot and with
+.BR start .
+.TP
+.BI thttpd_flags= options
+More options for
+.BR thttpd (8).
+.SH FILES
+.TP
+.B /etc/init.d/thttpd
+Service control script.
+.TP
+.B /etc/rc.conf
+The on/off switch.
+.TP
+.B /etc/thttpd.conf
+Server configuration.
+.TP
+.B /var/run/thttpd.pid
+Server PID file.
+.TP
+.B /var/adm/rc.log
+Where starts and stops are logged.
+.TP
+.B /opt/amix/sbin/thttpd
+HTTP server executable.
+.SH SEE ALSO
+.BR thttpd (8),
+.BR thttpd.conf (5),
+.BR rc.conf (4)

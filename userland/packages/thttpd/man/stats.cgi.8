@@ -1,0 +1,93 @@
+.TH stats.cgi 8
+.SH NAME
+stats.cgi \- example CGI program that reports system statistics as JSON
+.SH SYNOPSIS
+.B /opt/amix/share/examples/thttpd/stats.cgi
+.SH DESCRIPTION
+.B stats.cgi
+is an example CGI program shipped with the thttpd package.
+It is not active after installation: the package installs it only in
+.BR /opt/amix/share/examples/thttpd ,
+and the supplied
+.B /etc/thttpd.conf
+runs no CGI programs.
+.PP
+It writes a CGI header block (a
+.B Content-Type: application/json
+line, no status line; thttpd adds that) and one JSON object.
+The page
+.B stats.html
+in the same directory fetches it every 10 seconds and shows it as a table.
+.PP
+The program is intended to be invoked by the web server, not run
+directly from an interactive shell.
+.SH WHAT IT EXPOSES
+Anyone who can reach the server's port can read:
+.IP \(bu 3
+the host name;
+.IP \(bu 3
+the system identification: system name, release, version, machine and
+architecture, as
+.B uname -a
+prints them;
+.IP \(bu 3
+the time since the last boot and the number of logged-in users;
+.IP \(bu 3
+every mounted file system: its device, mount point, type, and total,
+used, free and available bytes;
+.IP \(bu 3
+the time of the report.
+.PP
+Turn it on only where that is acceptable.
+.SH COST
+Every request reads the whole of
+.B /var/adm/wtmp
+(also known as
+.BR /etc/wtmp ),
+the login accounting file, from its start, to find the last boot
+record.  That file grows with every login until it is cleared, so each
+request becomes slower over time; the page's refresh every 10 seconds
+repeats it for as long as a browser shows the page.
+.SH ENABLING
+As root:
+.PP
+.nf
+mkdir -p /var/www/cgi-bin
+cp /opt/amix/share/examples/thttpd/stats.cgi /var/www/cgi-bin/
+cp /opt/amix/share/examples/thttpd/stats.html /var/www/
+chmod 755 /var/www/cgi-bin /var/www/cgi-bin/stats.cgi
+chmod 644 /var/www/stats.html
+.fi
+.PP
+then remove the
+.B #
+in front of
+.B cgipat=/cgi-bin/*
+in
+.B /etc/thttpd.conf
+and restart the server with
+.BR "sh /etc/init.d/thttpd restart" .
+The report is then at
+.B http://\fIhost\fP/cgi-bin/stats.cgi
+and the page at
+.BR http://\fIhost\fP/stats.html .
+To turn it off again, remove the two files, or put the
+.B #
+back and restart.
+.SH FILES
+.TP
+.B /opt/amix/share/examples/thttpd/stats.cgi
+The program, as installed by the package.
+.TP
+.B /var/adm/utmp
+Current login records, for the logged-in user count.
+.TP
+.B /var/adm/wtmp
+Login accounting records, for the boot time.
+.TP
+.B /etc/mnttab
+Mounted file system table.
+.SH SEE ALSO
+.BR thttpd (8),
+.BR thttpd.conf (5),
+.BR thttpd.init (8)

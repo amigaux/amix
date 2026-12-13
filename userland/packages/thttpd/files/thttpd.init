@@ -1,0 +1,143 @@
+#!/bin/sh
+#
+# /etc/init.d/thttpd -- start, stop and restart the thttpd HTTP server.
+# Linked as /etc/rc2.d/S78thttpd and /etc/rc0.d, /etc/rc1.d K38thttpd.
+#
+# Off unless /etc/rc.conf says thttpd=yes (rc.conf(4)); thttpd_flags= in
+# rc.conf adds options for thttpd(8).  stop works whatever rc.conf says.
+
+RC_SUBR=${RC_SUBR:-/usr/lib/amix/rc.subr}
+THTTPD=${THTTPD:-/opt/amix/sbin/thttpd}
+CONF=${CONF:-/etc/thttpd.conf}
+PIDFILE=${PIDFILE:-/var/run/thttpd.pid}
+umask 022
+
+if [ -f "$RC_SUBR" ]; then
+        . "$RC_SUBR"
+fi
+
+logmsg() {
+        if [ -f "$RC_SUBR" ]; then
+                rc_log thttpd "$1"
+        else
+                echo "thttpd: $1" >&2
+        fi
+}
+
+running() {
+        pid=`cat "$PIDFILE" 2>/dev/null`
+        [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+startserver() {
+        flags=`rc_conf thttpd flags`
+        [ -d /var/run ] || mkdir -p /var/run || return 1
+
+        logmsg "starting"
+
+        if "$THTTPD" -C "$CONF" -i "$PIDFILE" $flags; then
+                count=0
+                while [ "$count" -lt 5 ]; do
+                        running && break
+                        sleep 1
+                        count=`expr "$count" + 1`
+                done
+
+                if running; then
+                        logmsg "started using $CONF (pid $pid)"
+                        return 0
+                fi
+
+                logmsg "failed to start using $CONF (no running daemon)"
+                return 1
+        else
+                st=$?
+                logmsg "failed to start using $CONF (exit $st)"
+                return "$st"
+        fi
+}
+
+stopserver() {
+        if running; then
+                :
+        else
+                rm -f "${PIDFILE:?}"
+                logmsg "not running"
+                return 0
+        fi
+
+        logmsg "stopping (pid $pid)"
+        kill "$pid" 2>/dev/null || return 1
+
+        count=0
+        while running && [ "$count" -lt 10 ]; do
+                sleep 1
+                count=`expr "$count" + 1`
+        done
+
+        if running; then
+                logmsg "did not stop (pid $pid)"
+                return 1
+        fi
+
+        rm -f "${PIDFILE:?}"
+        logmsg "stopped"
+        return 0
+}
+
+start() {
+        if [ ! -f "$RC_SUBR" ]; then
+                echo "thttpd: no $RC_SUBR (amix-base); not started" >&2
+                return 1
+        fi
+
+        rc_enabled thttpd no || return 0
+
+        if [ ! -x "$THTTPD" ]; then
+                logmsg "no $THTTPD; not started"
+                return 0
+        fi
+
+        if [ ! -f "$CONF" ]; then
+                logmsg "no $CONF; not started"
+                return 0
+        fi
+
+        running || startserver
+}
+
+restart() {
+        stopserver || return 1
+        start
+}
+
+status() {
+        if running; then
+                echo "thttpd is running (pid $pid)"
+                return 0
+        fi
+
+        echo "thttpd is not running"
+        return 1
+}
+
+case "$1" in
+        start)
+                start
+                ;;
+        stop)
+                stopserver
+                ;;
+        restart)
+                restart
+                ;;
+        status)
+                status
+                ;;
+        *)
+                echo "usage: $0 start | stop | restart | status" >&2
+                exit 1
+                ;;
+esac
+
+exit $?

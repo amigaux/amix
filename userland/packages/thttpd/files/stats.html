@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AMIX System Status</title>
+    <style>
+        :root {
+            color-scheme: light;
+            --background: #eef1f5;
+            --surface: #ffffff;
+            --border: #dce2e9;
+            --heading: #26364a;
+            --text: #344054;
+            --muted: #667085;
+            --accent: #356b9a;
+            --table-header: #edf2f7;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            max-width: 1000px;
+            margin: 2.5em auto;
+            padding: 0 1.2em;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                         sans-serif;
+            background: var(--background);
+            color: var(--text);
+            line-height: 1.5;
+        }
+
+        h1 {
+            margin: 0 0 0.2em;
+            color: var(--heading);
+            font-size: 1.9em;
+            font-weight: 650;
+        }
+
+        h2 {
+            margin: 0 0 1em;
+            padding-bottom: 0.65em;
+            border-bottom: 1px solid var(--border);
+            color: var(--heading);
+            font-size: 1.2em;
+            font-weight: 600;
+        }
+
+        header {
+            margin-bottom: 1.8em;
+            padding-left: 0.9em;
+            border-left: 4px solid var(--accent);
+        }
+
+        header p {
+            margin: 0;
+            color: var(--muted);
+            font-size: 0.9em;
+        }
+
+        section {
+            margin: 1.4em 0;
+            padding: 1.4em;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(16, 24, 40, 0.04);
+        }
+
+        .system-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            column-gap: 2em;
+        }
+
+        .stat {
+            display: flex;
+            justify-content: space-between;
+            gap: 1em;
+            padding: 0.65em 0;
+            border-bottom: 1px solid #edf0f3;
+        }
+
+        .label {
+            color: var(--muted);
+            font-weight: 500;
+        }
+
+        .value {
+            color: var(--heading);
+            font-weight: 600;
+            text-align: right;
+            overflow-wrap: anywhere;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.9em;
+            white-space: nowrap;
+        }
+
+        th, td {
+            padding: 0.75em 0.85em;
+            border-bottom: 1px solid var(--border);
+            text-align: left;
+        }
+
+        th {
+            background: var(--table-header);
+            color: var(--heading);
+            font-weight: 600;
+        }
+
+        tbody tr:hover {
+            background: #f7f9fb;
+        }
+
+        tbody tr:last-child td {
+            border-bottom: 0;
+        }
+
+        .muted {
+            color: var(--muted);
+            text-align: center;
+        }
+
+        .error {
+            color: #b42318;
+        }
+
+        @media (max-width: 650px) {
+            body {
+                margin: 1.2em auto;
+                padding: 0 0.8em;
+            }
+
+            h1 {
+                font-size: 1.6em;
+            }
+
+            section {
+                padding: 1em;
+            }
+
+            .system-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .stat {
+                padding: 0.55em 0;
+            }
+
+            table {
+                font-size: 0.82em;
+            }
+
+            th, td {
+                padding: 0.6em;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>AMIX System Status</h1>
+        <p>System information and mounted filesystem usage</p>
+    </header>
+
+    <section>
+        <h2>System Information</h2>
+
+        <div class="system-grid">
+            <div>
+                <div class="stat">
+                    <span class="label">Hostname</span>
+                    <span class="value" id="hostname">Loading...</span>
+                </div>
+                <div class="stat">
+                    <span class="label">Operating System</span>
+                    <span class="value" id="os_name">Loading...</span>
+                </div>
+                <div class="stat">
+                    <span class="label">Kernel Release</span>
+                    <span class="value" id="release">Loading...</span>
+                </div>
+                <div class="stat">
+                    <span class="label">Kernel Version</span>
+                    <span class="value" id="version">Loading...</span>
+                </div>
+                <div class="stat">
+                    <span class="label">Machine</span>
+                    <span class="value" id="machine">Loading...</span>
+                </div>
+            </div>
+
+            <div>
+                <div class="stat">
+                    <span class="label">Architecture</span>
+                    <span class="value" id="architecture">Loading...</span>
+                </div>
+                <div class="stat">
+                    <span class="label">Uptime</span>
+                    <span class="value" id="uptime">Loading...</span>
+                </div>
+                <div class="stat">
+                    <span class="label">Users</span>
+                    <span class="value" id="users">Loading...</span>
+                </div>
+                <div class="stat">
+                    <span class="label">Last Updated</span>
+                    <span class="value" id="updated">Loading...</span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Mounted Filesystems</h2>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Device</th>
+                        <th>Mount Point</th>
+                        <th>Filesystem</th>
+                        <th>Total</th>
+                        <th>Used</th>
+                        <th>Free</th>
+                        <th>Available to Users</th>
+                    </tr>
+                </thead>
+                <tbody id="mounts">
+                    <tr>
+                        <td colspan="7" class="muted">Loading...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <script>
+        function setText(id, value) {
+            document.getElementById(id).textContent =
+                value === undefined || value === null
+                    ? "unavailable" : value;
+        }
+
+        function formatBytes(value) {
+            if (value === undefined || value === null) {
+                return "unavailable";
+            }
+
+            var units = ["B", "KB", "MB", "GB", "TB"];
+            var size = Number(value);
+            var unit = 0;
+
+            while (size >= 1024 && unit < units.length - 1) {
+                size /= 1024;
+                unit++;
+            }
+
+            return (unit === 0 ? size : size.toFixed(1)) +
+                   " " + units[unit];
+        }
+
+        function loadStatus() {
+            fetch("/cgi-bin/stats.cgi", { cache: "no-store" })
+                .then(function(response) {
+                    if (!response.ok) {
+                        throw new Error("HTTP " + response.status);
+                    }
+                    return response.json();
+                })
+                .then(function(data) {
+                    setText("hostname", data.hostname);
+                    setText("os_name", data.os_name);
+                    setText("release", data.release);
+                    setText("version", data.version);
+                    setText("machine", data.machine);
+                    setText("architecture", data.architecture);
+                    setText("uptime", data.uptime);
+                    setText("users", data.users);
+                    setText("updated", data.updated);
+
+                    var tbody = document.getElementById("mounts");
+                    tbody.textContent = "";
+
+                    if (!data.mounts) {
+                        var unavailable = document.createElement("tr");
+                        var cell = document.createElement("td");
+                        cell.colSpan = 7;
+                        cell.className = "muted";
+                        cell.textContent = "Mount information unavailable";
+                        unavailable.appendChild(cell);
+                        tbody.appendChild(unavailable);
+                    } else if (data.mounts.length === 0) {
+                        var empty = document.createElement("tr");
+                        var cell = document.createElement("td");
+                        cell.colSpan = 7;
+                        cell.className = "muted";
+                        cell.textContent = "No mounted filesystems found";
+                        empty.appendChild(cell);
+                        tbody.appendChild(empty);
+                    } else {
+                        data.mounts.forEach(function(mount) {
+                            var row = document.createElement("tr");
+
+                            [
+                                mount.device,
+                                mount.mountpoint,
+                                mount.type,
+                                formatBytes(mount.total_bytes),
+                                formatBytes(mount.used_bytes),
+                                formatBytes(mount.free_bytes),
+                                formatBytes(mount.available_bytes)
+                            ].forEach(function(value) {
+                                var cell = document.createElement("td");
+                                cell.textContent =
+                                    value === undefined || value === null
+                                        ? "unavailable" : value;
+                                row.appendChild(cell);
+                            });
+
+                            tbody.appendChild(row);
+                        });
+                    }
+                })
+                .catch(function(error) {
+                    var uptime = document.getElementById("uptime");
+                    uptime.textContent = "Unable to load status";
+                    uptime.className = "value error";
+
+                    var tbody = document.getElementById("mounts");
+                    tbody.textContent = "";
+
+                    var row = document.createElement("tr");
+                    var cell = document.createElement("td");
+                    cell.colSpan = 7;
+                    cell.className = "error";
+                    cell.textContent =
+                        "Unable to load filesystem data: " + error.message;
+
+                    row.appendChild(cell);
+                    tbody.appendChild(row);
+                });
+        }
+
+        loadStatus();
+        setInterval(loadStatus, 10000);
+    </script>
+</body>
+</html>

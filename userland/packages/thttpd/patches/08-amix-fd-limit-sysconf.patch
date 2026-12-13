@@ -1,0 +1,47 @@
+Use sysconf(_SC_OPEN_MAX) for AMIX descriptor limits.
+
+--- a/fdwatch.c
++++ b/fdwatch.c
+@@ -163,25 +163,32 @@
+ fdwatch_get_nfiles( void )
+     {
+     int i;
+-#ifdef RLIMIT_NOFILE
++#if defined(RLIMIT_NOFILE) && ! ( defined(__AMIX__) || defined(__amix__) || defined(AMIX) )
+     struct rlimit rl;
+ #endif /* RLIMIT_NOFILE */
+ 
+     /* Figure out how many fd's we can have. */
++#if defined(__AMIX__) || defined(__amix__) || defined(AMIX)
++    {
++    long open_max = sysconf( _SC_OPEN_MAX );
++    nfiles = open_max > 0 && open_max <= 32767 ? (int) open_max : 256;
++    }
++#else
+     nfiles = getdtablesize();
+ #ifdef RLIMIT_NOFILE
+     /* If we have getrlimit(), use that, and attempt to raise the limit. */
+     if ( getrlimit( RLIMIT_NOFILE, &rl ) == 0 )
+-	{
+-	nfiles = rl.rlim_cur;
+-	if ( rl.rlim_max == RLIM_INFINITY )
+-	    rl.rlim_cur = 8192;         /* arbitrary */
+-	else if ( rl.rlim_max > rl.rlim_cur )
+-	    rl.rlim_cur = rl.rlim_max;
+-	if ( setrlimit( RLIMIT_NOFILE, &rl ) == 0 )
+-	    nfiles = rl.rlim_cur;
+-	}
++        {
++        nfiles = rl.rlim_cur;
++        if ( rl.rlim_max == RLIM_INFINITY )
++            rl.rlim_cur = 8192;         /* arbitrary */
++        else if ( rl.rlim_max > rl.rlim_cur )
++            rl.rlim_cur = rl.rlim_max;
++        if ( setrlimit( RLIMIT_NOFILE, &rl ) == 0 )
++            nfiles = rl.rlim_cur;
++        }
+ #endif /* RLIMIT_NOFILE */
++#endif /* AMIX */
+ 
+ #if defined(HAVE_SELECT) && ! ( defined(HAVE_POLL) || defined(HAVE_DEVPOLL) || defined(HAVE_KQUEUE) )
+     /* If we use select(), then we must limit ourselves to FD_SETSIZE. */

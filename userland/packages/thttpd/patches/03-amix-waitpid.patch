@@ -1,0 +1,13 @@
+AMIX compatibility patch.
+
+--- a/thttpd.c
++++ b/thttpd.c
+@@ -203,7 +203,7 @@
+ #ifdef HAVE_WAITPID
+ 	pid = waitpid( (pid_t) -1, &status, WNOHANG );
+ #else /* HAVE_WAITPID */
+-	pid = wait3( &status, WNOHANG, (struct rusage*) 0 );
++	pid = waitpid( (pid_t) -1, &status, WNOHANG );
+ #endif /* HAVE_WAITPID */
+ 	if ( (int) pid == 0 )		/* none left */
+ 	    break;

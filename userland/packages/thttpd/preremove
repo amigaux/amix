@@ -1,0 +1,31 @@
+#!/bin/sh
+# preremove -- stop thttpd before its executable and init script are removed.
+# /etc/thttpd.conf, /var/www and the thttpd= line of /etc/rc.conf are the
+# administrator's (postinstall made them only where none existed): they
+# stay, as rc.conf's lines stay for every other service.
+
+[ "${PKG_INSTALL_ROOT:-/}" = / ] || exit 0
+
+INIT=/etc/init.d/thttpd
+PIDFILE=/var/run/thttpd.pid
+
+if [ -f "$INIT" ]; then
+    echo "thttpd: stopping server before package removal"
+    if sh "$INIT" stop; then
+        exit 0
+    fi
+
+    echo "thttpd: could not stop the server; package removal aborted" >&2
+    exit 1
+fi
+
+# Do not allow removal to proceed if the daemon is running but its
+# package init script is missing.
+pid=`cat "$PIDFILE" 2>/dev/null`
+if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    echo "thttpd: server pid $pid is running but $INIT is missing" >&2
+    echo "thttpd: package removal aborted" >&2
+    exit 1
+fi
+
+exit 0

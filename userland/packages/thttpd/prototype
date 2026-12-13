@@ -1,0 +1,54 @@
+#
+# prototype -- thttpd 2.29 under /opt/amix.
+#
+# AUTHORED, NOT GENERATED, no host paths (pkgmk -r <destroot>).  pkginfo is
+# generated from package.sh.  The stock directories /etc, /etc/init.d and
+# /etc/rc[012].d are "? ? ?": they keep the system's owner and mode.  No
+# object under /var: the document root /var/www, its index.html and
+# /etc/thttpd.conf are made by postinstall from the examples below, only
+# when they do not exist, so they are the administrator's and neither an
+# upgrade nor pkgrm touches them; the thttpd= line in /etc/rc.conf likewise
+# (rc.conf belongs to no package).  Every basename <= 14 bytes.
+#
+i pkginfo
+i postinstall
+i preremove
+#
+# the boot script, off until /etc/rc.conf says thttpd=yes
+d none /etc ? ? ?
+d none /etc/init.d ? ? ?
+f none /etc/init.d/thttpd 0755 root sys
+d none /etc/rc0.d ? ? ?
+l none /etc/rc0.d/K38thttpd=/etc/init.d/thttpd
+d none /etc/rc1.d ? ? ?
+l none /etc/rc1.d/K38thttpd=/etc/init.d/thttpd
+d none /etc/rc2.d ? ? ?
+l none /etc/rc2.d/S78thttpd=/etc/init.d/thttpd
+#
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+d none /opt/amix/sbin 0755 root sys
+f none /opt/amix/sbin/thttpd 0755 root sys
+#
+d none /opt/amix/doc 0755 root sys
+d none /opt/amix/doc/thttpd 0755 root sys
+f none /opt/amix/doc/thttpd/LICENSE 0644 root sys
+#
+d none /opt/amix/man 0755 root sys
+d none /opt/amix/man/5 0755 root sys
+f none /opt/amix/man/5/thttpd.conf 0644 root sys
+d none /opt/amix/man/8 0755 root sys
+f none /opt/amix/man/8/thttpd 0644 root sys
+f none /opt/amix/man/8/stats.cgi 0644 root sys
+f none /opt/amix/man/8/thttpd.init 0644 root sys
+d none /opt/amix/man/whatis.d 0755 root sys
+f none /opt/amix/man/whatis.d/thttpd 0644 root sys
+#
+# the defaults postinstall copies, and the statistics example (README.md)
+d none /opt/amix/share 0755 root sys
+d none /opt/amix/share/examples 0755 root sys
+d none /opt/amix/share/examples/thttpd 0755 root sys
+f none /opt/amix/share/examples/thttpd/thttpd.conf 0644 root sys
+f none /opt/amix/share/examples/thttpd/index.html 0644 root sys
+f none /opt/amix/share/examples/thttpd/stats.html 0644 root sys
+f none /opt/amix/share/examples/thttpd/stats.cgi 0755 root sys

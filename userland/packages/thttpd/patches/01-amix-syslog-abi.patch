@@ -1,0 +1,68 @@
+AMIX compatibility patch.
+
+--- /dev/null
++++ b/amix_compat.h
+@@ -0,0 +1,12 @@
++/* AMIX compatibility declarations. */
++#ifndef THHTTPD_AMIX_COMPAT_H
++#define THHTTPD_AMIX_COMPAT_H
++
++#if defined(__AMIX__) || defined(__amix__) || defined(AMIX)
++extern void syslog( int, const char*, ... ) __asm__( "_abi_syslog" );
++extern void openlog( const char*, int, int ) __asm__( "_abi_openlog" );
++extern void closelog( void ) __asm__( "_abi_closelog" );
++extern int shutdown( int, int );
++#endif
++
++#endif /* THHTTPD_AMIX_COMPAT_H */
+--- a/fdwatch.c
++++ b/fdwatch.c
+@@ -32,6 +32,7 @@
+ #include <sys/time.h>
+ #include <sys/resource.h>
+ #include <syslog.h>
++#include "amix_compat.h"
+ #include <fcntl.h>
+ 
+ #ifndef MIN
+--- a/libhttpd.c
++++ b/libhttpd.c
+@@ -52,6 +52,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <syslog.h>
++#include "amix_compat.h"
+ #include <unistd.h>
+ #include <stdarg.h>
+ 
+--- a/mmc.c
++++ b/mmc.c
+@@ -36,6 +36,7 @@
+ #include <time.h>
+ #include <fcntl.h>
+ #include <syslog.h>
++#include "amix_compat.h"
+ #include <errno.h>
+ 
+ #ifdef HAVE_MMAP
+--- a/thttpd.c
++++ b/thttpd.c
+@@ -49,6 +49,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <syslog.h>
++#include "amix_compat.h"
+ #ifdef TIME_WITH_SYS_TIME
+ #include <time.h>
+ #endif
+--- a/timers.c
++++ b/timers.c
+@@ -32,6 +32,8 @@
+ #include <syslog.h>
+ 
+ #include "timers.h"
++
++#include "amix_compat.h"
+ 
+ 
+ #define HASH_SIZE 67

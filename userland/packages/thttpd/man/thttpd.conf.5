@@ -1,0 +1,76 @@
+.TH thttpd.conf 5
+.SH NAME
+thttpd.conf \- configuration file for the thttpd HTTP server
+.SH DESCRIPTION
+The
+.B thttpd.conf
+file contains configuration options for the
+.B thttpd
+HTTP server.
+.PP
+Options are written one per line as a name followed by an equals sign
+and a value, or as a bare name for a switch.  The option names correspond
+to the server's command-line options without their leading dash; every
+name is given with its option under OPTIONS in
+.BR thttpd (8).
+A
+.B #
+starts a comment that runs to the end of the line.
+.PP
+The package supplies this default configuration:
+.PP
+.nf
+port=80
+user=nobody
+dir=/var/www
+#cgipat=/cgi-bin/*
+.fi
+.PP
+CGI programs are off: the
+.B cgipat
+line is a comment.
+.SH OPTIONS
+.TP
+.B port
+TCP port on which the server listens.  The supplied configuration uses
+port 80.
+.TP
+.B user
+Unprivileged account under which the server runs after starting.
+The supplied configuration uses
+.BR nobody .
+.TP
+.B dir
+Document root used by the server.  The supplied configuration uses
+.BR /var/www .
+.TP
+.B cgipat
+Pattern identifying URLs which are handled as CGI programs.  Remove the
+.B #
+in front of the supplied line to run the programs in
+.B /var/www/cgi-bin
+for URLs below
+.BR /cgi-bin/ ;
+a program there must be mode 755.
+.TP
+.B chroot
+Not set by the supplied configuration, so the server logs
+.I "started as root without requesting chroot(), warning only"
+at each start.  The warning is expected; see the package's README.
+.PP
+A changed file takes effect at the next start:
+.BR "sh /etc/init.d/thttpd restart" .
+.SH FILES
+.TP
+.B /etc/thttpd.conf
+Active server configuration.  It belongs to the administrator: the
+package's post-install script makes it from the example only when it
+does not exist, and neither an upgrade nor package removal changes or
+removes it.
+.TP
+.B /opt/amix/share/examples/thttpd/thttpd.conf
+The example configuration, as installed by this package.
+.SH SEE ALSO
+.BR thttpd (8),
+.BR thttpd.init (8),
+.BR stats.cgi (8)
