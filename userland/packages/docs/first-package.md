@@ -148,11 +148,11 @@ Then check the metadata and build:
 
 ```sh
 python3 -I build/pkg/pkgmeta check userland/packages/foo
-git add userland/packages/foo && git commit -m "foo 1.2: new package"
 make recipes/foo SYSTEM=../amix-system
 ```
 
-Why the commit comes first is in [section 11](#11-the-epoch-commit-first).
+Until the directory is committed, the build is a draft; why, and when to commit, is in
+[section 11](#11-the-epoch-the-first-build-is-a-draft).
 
 ## 5. The hooks, in the order they run
 
@@ -170,7 +170,8 @@ All hooks run in the source tree. `STYLE=make` is for a plain Makefile: it passe
 `RANLIB` and `CFLAGS` on make's command line. `STYLE=hooks` is for anything else (`zlib`,
 `regex`); its `build` hook must log its compile lines, because the gates read `make.log`.
 
-`build.sh` may also set these variables, all empty by default:
+`build.sh` may also set these variables, all empty by default. They go in `build.sh` only: a
+`package.sh` that sets one is refused before anything is built.
 
 - `EXTRA_CFLAGS`: added to configure's and make's `CFLAGS`;
 - `MAKE_CFLAGS`: added to make's only; `-include $AMIX_GCC14_DECLS` goes here
@@ -363,7 +364,28 @@ use these sections (`bzip2/README.md`, `rsync/README.md`):
 Name the licence in `LICENSE` and ship its text under `/opt/amix/doc/<tool>/`, listed in the
 prototype. A patch carries the licence of the program it changes.
 
-**When upstream ships no licence file**, write one yourself as `foo/files/LICENSE`:
+The build checks that the payload holds a licence text: a file the prototype lists under a `doc/`
+directory whose name holds `LICENSE`, `LICENCE`, `COPYING`, `COPYRIGHT` or `NOTICE`. Upstream's
+text under another name is named in `package.sh`: `LICENSE_TEXT=/opt/amix/doc/foo/README`.
+
+**When upstream ships no licence file**, the build writes it. In `package.sh`:
+
+```sh
+LICENSE=MIT
+LICENSE_TEXT=spdx
+COPYRIGHT="Copyright (c) 2019 A. N. Author"
+```
+
+`COPYRIGHT` is upstream's own copyright line, copied from the source files' headers or the README;
+several lines go one a line inside the quotes. The build then writes `/opt/amix/doc/foo/LICENSE`
+from the SPDX text of the licence, with `COPYRIGHT` in place of the template's holder line (MIT,
+BSD, ISC; required there) or above the text (GPL, LGPL, Zlib), and lists it in the package itself:
+do not copy it in `stage()`, and do not list it in the prototype. For `A AND B` or `A OR B` it
+writes each text in turn. The licences it has a text for are listed in
+[`build/pkg/licenses/README.md`](../../../build/pkg/licenses/README.md).
+
+For any other licence (a `LicenseRef-` of upstream's own, an expression with `WITH`), write the
+file yourself as `foo/files/LICENSE`:
 
 1. take the licence's text from the SPDX list (`https://spdx.org/licenses/<identifier>.html`, the
    identifier you put in `LICENSE`);
@@ -378,27 +400,35 @@ Say in the README where the copyright line came from. `INDEX.md`, generated from
 in one paragraph. Leave both files alone in your pull request: the maintainers regenerate
 `INDEX.md` and add the package's licence to `NOTICE` when they merge it.
 
-## 11. The epoch: commit first
-
-**Step: commit the package directory once before its first build.**
-
-```sh
-git add userland/packages/foo && git commit -m "foo 1.2: new package"
-```
-
-Without that commit the build stops with this error, naming your package directory:
-
-```
-[FAIL] no epoch: package.sh sets no SOURCE_EPOCH and …/userland/packages/foo has no commit to take it from
-```
-
-**This error is not a reason to add `SOURCE_EPOCH`.** It asks for the commit above; make it and
-build again. After that, uncommitted edits are built as they are, and the epoch stays at the last
-commit until you commit again.
+## 11. The epoch: the first build is a draft
 
 Every time stamp in a rolled package is the package's **epoch**: `SOURCE_EPOCH` in `package.sh`,
 or else the time of the last commit that changed the package directory. A new directory with no
-commit has none, hence the error.
+commit has neither, so until you commit it, `make recipes/foo` builds a **draft**: every time stamp
+is 2000-01-01, the build log says
+
+```
+  epoch   946684800 (draft: userland/packages/foo has no commit yet)
+=== foo 1.2-1 built as a DRAFT: commit the directory and build again for a build of record ===
+```
+
+the package's `PSTAMP` (`pkginfo -l` on the box) ends in `-draft`, and its `BUILD.txt` has a line
+`draft no-commit`. A draft installs and runs like any build, so try the package with it. It is
+never a build of record: a later `make recipes/foo` builds it again, and `make userland`,
+`make dist`, `make catalogs` and `make lock` refuse it.
+
+**Step: commit the package directory before the pull request, and build it again.**
+
+```sh
+git add userland/packages/foo && git commit -m "foo 1.2: new package"
+make recipes/foo SYSTEM=../amix-system
+```
+
+That build has the commit's epoch and no draft mark. After that, uncommitted edits are built as they
+are, and the epoch stays at the last commit until you commit again. `make userland` and `make dist`
+stop with `[FAIL] no epoch: package.sh sets no SOURCE_EPOCH and … has no commit to take it from`
+on a directory with no commit. **That error is not a reason to add `SOURCE_EPOCH`**: it asks for
+the commit.
 
 **A new package does not set `SOURCE_EPOCH`.** Leave it out of `package.sh` in your first pull
 request: until the version is published, its epoch is free to follow your commits, and

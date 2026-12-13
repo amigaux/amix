@@ -192,6 +192,7 @@ writes it, and `make -C build check-packages` fails while it is stale.
 |---|---|---|
 | `asprintf` | sprintf into a buffer from malloc, made to fit |  |
 | `atoll` | a 64-bit decimal number from a string |  |
+| `bzero` | bzero as a function, not the macro: for a package that defines its own bzero or takes its address |  |
 | `clock_gettime` | the time of day, and a clock that only goes forward |  |
 | `fnmatch` | the shell's file name patterns, with every POSIX flag |  |
 | `ftruncate` | an ftruncate that does not panic the stock kernel | programs only; takes the place of the stock one |
@@ -223,7 +224,9 @@ writes it, and `make -C build check-packages` fails while it is stale.
 
 Types and macros that Amix's headers lack come with any `COMPAT` line: `<inttypes.h>`,
 `<strings.h>`, `struct timespec`, `socklen_t`, `S_ISLNK`, `isinf` and their like
-([`include/`](../../build/pkg/common/compat/include/)).
+([`include/`](../../build/pkg/common/compat/include/)). `<strings.h>` makes `bcopy`, `bzero`,
+`bcmp`, `index` and `rindex` macros for the standard calls; a package that defines its own
+`bzero` or takes its address lists `COMPAT=bzero`.
 
 ### What is found elsewhere, and what nobody has
 
@@ -353,7 +356,7 @@ and knows no `%z`, and its `sscanf` stores 32 bits into a `long long` (`heirloom
 Format these with `snprintf`: libamixc99's handles `ll` and `z`, but reads `%j` as 32 bits, so cast
 an `intmax_t` to `long long` and use `%lld`. Parse 64-bit numbers with `strtoll`
 (`COMPAT="strtoll"`). The LLPRINTF gate fails a binary that imports the stock `printf` and holds a 64-bit
-format; when every such site is safe, say why in `AMIX_LL_PRINTF_REVIEWED`
+format; when every such site is safe, say why in `AMIX_LL_PRINTF_REVIEWED`, in `build.sh`
 ([`docs/porting.md`](docs/porting.md) §0.4).
 
 **How do I depend on another package?** For its headers or a static library: `BUILD_DEPENDS` only.
@@ -368,7 +371,8 @@ for the library. A binary that needs `libamixrt.so.1` or `libstdc++.so.6` must n
 **Where do man pages and licences go?** Pages to `/opt/amix/man/<sect>/<name>`, with a
 `whatis.d/<PKG>` fragment, by `tools/manpages.sh` ([`docs/man-pages.md`](docs/man-pages.md)).
 The licence text and other docs to `<prefix>/doc/<tool>/`, not `share/doc`. When upstream ships
-no licence file, you write `files/LICENSE` ([`docs/first-package.md`](docs/first-package.md) §10).
+no licence file, `LICENSE_TEXT=spdx` and `COPYRIGHT` in `package.sh` have the build write it
+([`docs/first-package.md`](docs/first-package.md) §10).
 
 **How do I test without Amiga hardware?** In the Amiberry emulator, with the release's
 ready-installed 68030 disk image and your own Kickstart ROM image:

@@ -18,8 +18,8 @@ in [`build/pkg/README.md`](../../build/pkg/README.md).
     names is generated from `package.sh`);
   - `postinstall`, `preremove` (and `preinstall`, `postremove`): install scripts of the package's own, for what a prototype line cannot say; each is named in `package.sh`'s `INSTALL_SCRIPTS` and on an `i <name>` line of the prototype (see build/pkg/README.md);
   - `patches/*.patch`: unified diffs applied in name order, each with its reason in its header;
-  - `files/`: files of our own that the `stage` hook copies, such as an init script, or the licence
-    text when upstream ships none (rule 2);
+  - `files/`: files of our own that the `stage` hook copies, such as an init script, or a licence
+    text the build cannot write (rule 2);
   - `tests/smoke.sh`: the on-box acceptance check;
   - `README.md`: what the port needed, and why.
 - **The shared harness** (the build environment, the fetcher, the gates, the roll, `amix-cpp`,
@@ -42,9 +42,9 @@ in [`build/pkg/README.md`](../../build/pkg/README.md).
    sha256, and verify the digest *before* extracting (`build/pkg/common/fetch.sh`).
 2. **Every package ships its upstream licence text** under `<prefix>/doc/<tool>/`, listed in the
    `prototype`, and names its licence as an SPDX identifier or expression in `package.sh`
-   (`LICENSE`). When upstream ships no licence file, write `files/LICENSE` yourself: the licence's
-   text from the SPDX list, headed by upstream's copyright line from the source headers or the
-   README; the steps are in
+   (`LICENSE`). When upstream ships no licence file, set `LICENSE_TEXT=spdx` and `COPYRIGHT`
+   (upstream's copyright line from the source headers or the README), and the build writes the
+   text; for a licence it has no text for, write `files/LICENSE` yourself. The steps are in
    [`docs/first-package.md` §10](docs/first-package.md#10-licence).
 3. **Nothing SVR4-derived is committed here.** That covers stock Amix headers, libraries, objects
    and binaries. The toolchain's sysroot provides them at build time.
@@ -74,7 +74,7 @@ in [`build/pkg/README.md`](../../build/pkg/README.md).
    `git log -1 --format=%ct -E -G '^(VERSION|PKGREV)=' -- <dir>/package.sh` prints (and
    `make -C build check-packages` names); a rebuild's md5 must match the published package. A
    `SOURCE_EPOCH=$(git log …)` line pins nothing: it is evaluated on every build and follows every
-   new commit ([`docs/first-package.md`](docs/first-package.md#11-the-epoch-commit-first)).
+   new commit ([`docs/first-package.md`](docs/first-package.md#11-the-epoch-the-first-build-is-a-draft)).
 
 ## Format, catalog and publishing
 
@@ -97,12 +97,13 @@ A pull request for a package touches only that package's directory:
       `README.md`, and nothing else in the tree. Not `INDEX.md`, `conf/` or `NOTICE` either: the
       maintainers change those when they merge ([below](#what-the-maintainers-do-when-they-merge)).
       A change to `build/pkg` or another directory is a pull request of its own.
-- [ ] `package.sh` names the licence in `LICENSE`, and the package ships the licence text, from
-      `files/LICENSE` when upstream has none (rule 2).
+- [ ] `package.sh` names the licence in `LICENSE`, and the package ships the licence text:
+      upstream's, or when upstream has none `LICENSE_TEXT=spdx` with `COPYRIGHT`, or
+      `files/LICENSE` (rule 2).
 - [ ] A changed published package has a new `PKGREV`, or a literal `SOURCE_EPOCH` (rule 8). A new
-      package sets no `SOURCE_EPOCH`, even when its first build stops with `no epoch`: that error
-      asks for a commit, not a `SOURCE_EPOCH` line
-      ([`docs/first-package.md`](docs/first-package.md#11-the-epoch-commit-first)).
+      package sets no `SOURCE_EPOCH`: its first builds are drafts until it is committed, and
+      `no epoch` from `make userland` asks for a commit, not a `SOURCE_EPOCH` line
+      ([`docs/first-package.md`](docs/first-package.md#11-the-epoch-the-first-build-is-a-draft)).
 - [ ] `python3 -I build/pkg/pkgmeta check userland/packages/<name>` and `make -C build test` pass on
       your machine (a new revision of a published package: see
       [CI on a pull request](#ci-on-a-pull-request)). `make -C build check-packages` passes only with
