@@ -647,6 +647,119 @@ for p in FLIB FSAT FUAPP FTOOL FCHAIN; do rm -rf "${ROOT:?}/var/sadm/pkg/${p:?}"
 rm -f "${CACHE:?}"/f*-*.pkg
 "$APKG" update >/dev/null 2>&1 || bad "the main catalog is not back"
 
+# ------------------------------------------------ dependencies an upgrade adds (0.3.31)
+# The new version of an installed package names a dependency the system
+# does not have: it is installed in the same transaction, first.  One the
+# catalog cannot supply leaves that package out; the rest goes on.
+ND=$WORK/ndrepo
+mkdir -p "$ND/pkgs"
+for f in ndapp-2.0 ndlib-1.0 ndtop-2.0 ndmid-1.0 ndbot-1.0 ndbad-2.0 ndhalf-1.0 \
+         ndtwo-2.0 ndsame-2.0 ndca-1.0 ndcb-1.0 ndcyc-2.0 ndfl-2.0 ndflib-2.0; do
+    printf 'fake SVR4 datastream for %s\n' "$f" > "$ND/pkgs/$f.pkg"
+done
+nd() {  # nd <name> <version> <pkginst> <deps>: a catalog row of ndrepo
+    printf '%s|%s|%s|%s-%s.pkg|%s|%s|%s|system|newdep fixture %s\n' "$1" "$2" "$3" \
+        "$1" "$2" "$(md5of "$ND/pkgs/$1-$2.pkg")" "$(sizeof "$ND/pkgs/$1-$2.pkg")" "$4" "$1"
+}
+{
+    echo "#apkg-catalog 1"
+    nd ndapp 2.0 NDAPP 'amix-base,ndlib'    # amix-base: never pulled in
+    nd ndlib 1.0 NDLIB none
+    nd ndtop 2.0 NDTOP ndmid
+    nd ndmid 1.0 NDMID ndbot
+    nd ndbot 1.0 NDBOT none
+    nd ndbad 2.0 NDBAD ndgone
+    nd ndtwo 2.0 NDTWO ndhalf
+    nd ndhalf 1.0 NDHALF ndgone
+    nd ndsame 2.0 NDSAME ndlib
+    nd ndcyc 2.0 NDCYC ndca
+    nd ndca 1.0 NDCA ndcb
+    nd ndcb 1.0 NDCB ndca
+    nd ndfl 2.0 NDFL 'ndflib>=2.0'
+    nd ndflib 2.0 NDFLIB ndgone
+} > "$ND/catalog"
+md5sum "$ND/catalog" > "$ND/catalog.md5"
+mkconf "$WORK/conf-nd" "http://127.0.0.1:$PORT/ndrepo" "$WORK/bin/pkgadd-shim"
+NDC="$APKG -c $WORK/conf-nd"
+ndreset() {
+    for p in NDAPP NDLIB NDTOP NDMID NDBOT NDBAD NDTWO NDHALF NDSAME NDCYC NDCA NDCB NDFL NDFLIB; do
+        rm -rf "${ROOT:?}/var/sadm/pkg/${p:?}"
+    done
+    rm -f "${CACHE:?}"/nd*-*.pkg; : > "$SHIMLOG"
+}
+nth() { grep 'pkgadd' "$SHIMLOG" | sed -n "$1p"; }
+run 0 "the newdep catalog is read" $NDC update
+# 1. one added dependency: installed first, fresh; the package over its instance
+ndreset; fin NDAPP 1.0
+run 0 "upgrade: a dependency the new version adds is installed" $NDC upgrade ndapp
+[ "$(echo "$OUT" | grep -v '^downloading ')" = "upgrading ndapp 1.0 -> 2.0
+installing ndlib 1.0 (new, needed by ndapp 2.0)
+installed ndlib-1.0 (new, needed by ndapp)
+upgraded ndapp to 2.0
+summary: 2 of 2 packages upgraded
+  ndlib 1.0 (new, needed by ndapp)
+  ndapp 1.0 -> 2.0" ] && \
+nth 1 | grep -q "admin -d .*/ndlib-1.0.pkg NDLIB$" && \
+nth 2 | grep -q "admin.overwrite -d .*/ndapp-2.0.pkg NDAPP$" && [ "$(grep -c pkgadd "$SHIMLOG")" = 2 ] \
+    && ok "... ndlib fresh, then ndapp; the plan and the summary say new, needed by ndapp" \
+    || bad "added dependency" "$OUT $(cat "$SHIMLOG")"
+# -n: the same plan, nothing run
+ndreset; fin NDAPP 1.0
+run 0 "-n upgrade: the same plan" $NDC -n upgrade ndapp
+echo "$OUT" | sed -n 2p | grep -qx "installing ndlib 1.0 (new, needed by ndapp 2.0)" && \
+echo "$OUT" | grep "would run:" | sed -n 1p | grep -q " NDLIB$" && \
+echo "$OUT" | grep "would run:" | sed -n 2p | grep -q " NDAPP$" && [ ! -s "$SHIMLOG" ] \
+    && ok "... ndlib, then ndapp, nothing laid" || bad "-n added dependency" "$OUT $(cat "$SHIMLOG")"
+# 2. a chain of two: ndtop 2.0 needs ndmid, which needs ndbot
+ndreset; fin NDTOP 1.0
+run 0 "upgrade: a chain of two new dependencies" $NDC upgrade ndtop
+echo "$OUT" | grep -qx "installing ndbot 1.0 (new, needed by ndmid 1.0)" && \
+echo "$OUT" | grep -qx "installing ndmid 1.0 (new, needed by ndtop 2.0)" && \
+nth 1 | grep -q ' NDBOT$' && nth 2 | grep -q ' NDMID$' && nth 3 | grep -q ' NDTOP$' \
+    && ok "... ndbot, ndmid, ndtop" || bad "chain of new dependencies" "$OUT $(cat "$SHIMLOG")"
+# a dependency already installed is not laid again
+ndreset; fin NDTOP 1.0; fin NDBOT 1.0
+run 0 "... the part of the chain the system has stays" $NDC upgrade ndtop
+[ "$(grep -c pkgadd "$SHIMLOG")" = 2 ] && nth 1 | grep -q ' NDMID$' && ! grep -q NDBOT "$SHIMLOG" \
+    && ok "... ndmid, ndtop; ndbot untouched" || bad "chain, part installed" "$OUT $(cat "$SHIMLOG")"
+# 3. a dependency the catalog does not have: that package only is refused
+ndreset; fin NDBAD 1.0; fin NDAPP 1.0
+run 5 "upgrade: a missing dependency refuses that package only (exit 5)" $NDC upgrade ndbad ndapp
+echo "$OUT" | grep -qx "apkg: ndbad 2.0 needs ndgone, which the catalog does not have" && \
+echo "$OUT" | grep -qx "apkg: ndbad is not upgraded" && \
+! grep -q NDBAD "$SHIMLOG" && nth 1 | grep -q ' NDLIB$' && nth 2 | grep -q ' NDAPP$' && \
+[ ! -e "$CACHE/ndbad-2.0.pkg" ] \
+    && ok "... ndbad left out, not fetched; ndlib and ndapp go on" || bad "missing dependency" "$OUT $(cat "$SHIMLOG")"
+ndreset; fin NDBAD 1.0
+run 5 "... alone: nothing upgraded" $NDC upgrade ndbad
+echo "$OUT" | grep -qx "apkg: nothing was upgraded" && [ ! -s "$SHIMLOG" ] \
+    && ok "... nothing laid" || bad "missing dependency, alone" "$OUT $(cat "$SHIMLOG")"
+ndreset; fin NDTWO 1.0; fin NDSAME 1.0; fin NDLIB 1.0
+run 5 "... two levels down, with no names" $NDC upgrade
+echo "$OUT" | grep -qx "apkg: ndtwo 2.0: its new dependency ndhalf needs ndgone, which the catalog does not have" && \
+! grep -q -e NDTWO -e NDHALF "$SHIMLOG" && grep -q ' NDSAME$' "$SHIMLOG" \
+    && ok "... ndtwo and ndhalf left out; ndsame goes on" || bad "missing dependency, deep" "$OUT $(cat "$SHIMLOG")"
+# a cycle among the new dependencies: refused as install refuses one
+ndreset; fin NDCYC 1.0
+run 5 "... a cycle among the new ones" $NDC upgrade ndcyc
+echo "$OUT" | grep -q "^apkg: ndcyc 2.0: its new dependency ndcb needs ndca, and the new dependencies need each other (a cycle)$" && \
+[ ! -s "$SHIMLOG" ] && ok "... refused, nothing laid" || bad "cycle" "$OUT $(cat "$SHIMLOG")"
+# a package a floor brings, whose new version cannot have its dependency:
+# the whole call is refused, as for a floor the catalog cannot meet
+ndreset; fin NDFL 1.0; fin NDFLIB 1.0
+run 5 "... in a package a floor brought: the whole call" $NDC upgrade ndfl
+echo "$OUT" | grep -qx "apkg: ndflib 2.0 needs ndgone, which the catalog does not have" && \
+echo "$OUT" | grep -qx "apkg: nothing was upgraded" && [ ! -s "$SHIMLOG" ] \
+    && ok "... refused, nothing laid" || bad "floor-brought missing dependency" "$OUT $(cat "$SHIMLOG")"
+# 4. nothing added: the plan is what it was
+ndreset; fin NDSAME 1.0; fin NDLIB 1.0
+run 0 "upgrade with no added dependency: as before" $NDC upgrade ndsame
+[ "$(echo "$OUT" | grep -v '^downloading ')" = "upgrading ndsame 1.0 -> 2.0
+upgraded ndsame to 2.0" ] && [ "$(grep -c pkgadd "$SHIMLOG")" = 1 ] \
+    && ok "... the same lines, one pkgadd" || bad "no added dependency" "$OUT $(cat "$SHIMLOG")"
+ndreset
+"$APKG" update >/dev/null 2>&1 || bad "the main catalog is not back"
+
 # ------------------------------------------------ not a 1.1 install (0.3.16)
 # amix-base is laid by the 1.1 installer, never by apkg: on a system that
 # has none, an install whose plan would lay it is refused before anything

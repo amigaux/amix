@@ -114,7 +114,9 @@ Options: -n dry-run, -f force (reinstall same version), -v verbose, -c <conffile
   before the package that needs it (`install` and `upgrade` alike; the floors of what it brings
   count too); a floor the catalog's version does not meet refuses the whole call, exit 5, before
   anything is fetched. A dependency without a floor is left as before: an older installed one is
-  reported, not upgraded, and `upgrade` still pulls in no missing dependency. An `upgrade` lays
+  reported, not upgraded. A dependency the system does not have is installed by `upgrade` too
+  (0.3.31), before the package whose new version names it; one the catalog cannot supply leaves
+  that package out of the upgrade, and the rest goes on (exit 5). An `upgrade` lays
   the ordinary packages of a transaction each after its dependencies among them. The floor sits
   in the deps field, not in a trailer block, on purpose: the apkg of 1.1, 1.1.1 and 1.1.2 (0.3.11,
   0.3.13; tests/depfloor.sh runs them) reads the word as a dependency name the catalog does not have,

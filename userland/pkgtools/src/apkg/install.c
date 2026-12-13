@@ -746,6 +746,152 @@ static int upgrade_floors(const struct conf *cf, struct catalog *cat,
     return EX_OK;
 }
 
+/* ---------------- dependencies an upgrade adds (0.3.31) ----------------
+ *
+ * The new version of a package may name a dependency the old one did
+ * not.  When the system does not have it (neither installed nor cut
+ * short), it is installed in the same transaction, before the package
+ * that needs it, and so are its own missing dependencies; the plan and
+ * the summary say "new, needed by <package>".  amix-base is never pulled
+ * in (amixbase_note says what such a system is).  A dependency the catalog
+ * cannot supply (not in it, refused, kernel space, or a cycle among the
+ * new ones) refuses the upgrade of the package that needs it: a package
+ * the call asked for is left out and the rest goes on; one the
+ * transaction brought in itself (a floor) refuses the whole call.
+ */
+
+/* the missing dependencies of e, deepest first, appended to nv[] (count *nn)
+ * (marks: grey on the path, black once taken).  NULL, or the name of the
+ * dependency that cannot be had; *why says what is wrong with it, and
+ * *at is the package that needs it. */
+static const char *newdeps_visit(const struct conf *cf, struct catalog *cat,
+                                 struct pkgent **todo, int nt,
+                                 struct pkgent *e, struct pkgent ***nv,
+                                 int *nn, const char **why,
+                                 struct pkgent **at)
+{
+    struct pkgent *d;
+    const char *bad;
+    char iver[128];
+    int j;
+
+    for (j = 0; j < e->ndeps; j++) {
+        if (strcmp(e->deps[j], AMIXBASE_PKG) == 0)
+            continue;
+        d = catalog_find(cat, e->deps[j]);
+        *at = e;
+        if (d == NULL) {
+            *why = "which the catalog does not have";
+            return e->deps[j];
+        }
+        if (d->mark == M_BLACK || ent_index(todo, nt, d) >= 0 ||
+            ent_partial(cf, d) || ent_installed(cf, d, iver, sizeof(iver)))
+            continue;
+        if (d->mark == M_GREY) {
+            *why = "and the new dependencies need each other (a cycle)";
+            return e->deps[j];
+        }
+        if (d->refused != NULL) {
+            *why = d->refused;
+            return e->deps[j];
+        }
+        if (d->kspace) {
+            *why = "a kernel-space package, which an upgrade does not "
+                   "install: 'apkg install' it";
+            return e->deps[j];
+        }
+        d->mark = M_GREY;
+        bad = newdeps_visit(cf, cat, todo, nt, d, nv, nn, why, at);
+        if (bad != NULL)
+            return bad;
+        d->mark = M_BLACK;
+        d->needby = e;
+        *nv = (struct pkgent **)xrealloc((char *)*nv,
+            (unsigned)((*nn + 1) * sizeof(struct pkgent *)));
+        (*nv)[(*nn)++] = d;
+    }
+    return NULL;
+}
+
+/* todo[first..] are looked at: their missing dependencies join todo[]
+ * (with ow 0).  One that cannot be had leaves its package out when
+ * `leave' is set (*nleft counts it), else refuses: EX_DEPS. */
+static int upgrade_newdeps(const struct conf *cf, struct catalog *cat,
+                           struct pkgent ***todo, int **ow, int *nt,
+                           int first, int leave, int *nleft)
+{
+    struct pkgent **nv;
+    struct pkgent *e;
+    struct pkgent *at;
+    const char *bad;
+    const char *why;
+    int nn;
+    int n0;
+    int last;
+    int i, k;
+
+    nv = NULL;
+    nn = 0;
+    last = *nt;
+    for (i = first; i < last; i++) {
+        e = (*todo)[i];
+        if (e == NULL)
+            continue;
+        n0 = nn;
+        e->mark = M_GREY;
+        bad = newdeps_visit(cf, cat, *todo, *nt, e, &nv, &nn, &why, &at);
+        e->mark = M_WHITE;
+        if (bad == NULL)
+            continue;
+        for (k = 0; k < cat->n; k++)
+            if (cat->ents[k].mark == M_GREY)
+                cat->ents[k].mark = M_WHITE;
+        for (k = n0; k < nn; k++) {
+            nv[k]->mark = M_WHITE;
+            nv[k]->needby = NULL;
+        }
+        nn = n0;
+        if (at == e)
+            warnx2("%s %s needs %s, %s", e->name, e->version, bad, why);
+        else
+            warnx2("%s %s: its new dependency %s needs %s, %s", e->name,
+                   e->version, at->name, bad, why);
+        if (!leave) {
+            if (nv != NULL)
+                free((char *)nv);
+            return EX_DEPS;
+        }
+        warnx2("%s is not upgraded", e->name);
+        (*todo)[i] = NULL;
+        (*nleft)++;
+    }
+    /* the left-out entries go; the new ones follow */
+    k = first;
+    for (i = first; i < last; i++)
+        if ((*todo)[i] != NULL) {
+            (*todo)[k] = (*todo)[i];
+            (*ow)[k] = (*ow)[i];
+            k++;
+        }
+    *nt = k;
+    if (nn > 0) {
+        *todo = (struct pkgent **)xrealloc((char *)*todo,
+            (unsigned)((*nt + nn) * sizeof(struct pkgent *)));
+        *ow = (int *)xrealloc((char *)*ow,
+            (unsigned)((*nt + nn) * sizeof(int)));
+    }
+    for (i = 0; i < nn; i++) {
+        printf("installing %s %s (new, needed by %s %s)\n", nv[i]->name,
+               nv[i]->version, nv[i]->needby->name, nv[i]->needby->version);
+        (*todo)[*nt] = nv[i];
+        (*ow)[*nt] = 0;
+        (*nt)++;
+    }
+    if (nv != NULL)
+        free((char *)nv);
+    return EX_OK;
+}
+
 /* 0.3.26: what todo[] lays keeps the floors of the installed
  * kernel-space packages it does not replace (their records' deps lines):
  * every one it would break is named.  EX_OK or EX_DEPS. */
@@ -950,9 +1096,12 @@ static void txn_summary(const struct conf *cf, int upgrade,
     printf("summary: %d of %d packages %s\n", ndone, nt,
            upgrade ? "upgraded" : "installed");
     for (i = 0; i < nt; i++) {
-        printf("  %s %s%s%s%s\n", todo[i]->name,
+        printf("  %s %s%s%s%s%s%s%s\n", todo[i]->name,
                from[i] != NULL ? from[i] : "",
                from[i] != NULL ? " -> " : "", todo[i]->version,
+               todo[i]->needby != NULL ? " (new, needed by " : "",
+               todo[i]->needby != NULL ? todo[i]->needby->name : "",
+               todo[i]->needby != NULL ? ")" : "",
                p[i].done ? "" : ent_partial(cf, todo[i]) ?
                ": partially installed" : ": not done");
     }
@@ -1122,7 +1271,7 @@ static int commit_txn(const struct conf *cf, const struct source *src,
                 warnx2("once the cause above is fixed, 'apkg %s %s' "
                        "lays it again", upgrade ? "upgrade" : "install",
                        todo[i]->name);
-            } else if (upgrade)
+            } else if (upgrade && todo[i]->needby == NULL)
                 warnx2("pkgadd of %s %s failed; the installed %s is "
                        "untouched", todo[i]->name, todo[i]->version,
                        disp_ver(iver));
@@ -1134,7 +1283,11 @@ static int commit_txn(const struct conf *cf, const struct source *src,
         p->done = 1;
         (void)txn_save(cf, &t);
         if (!opt_dryrun) {
-            if (upgrade)
+            if (upgrade && todo[i]->needby != NULL)
+                printf("installed %s-%s (new, needed by %s)\n",
+                       todo[i]->name, todo[i]->version,
+                       todo[i]->needby->name);
+            else if (upgrade)
                 printf("upgraded %s to %s\n", todo[i]->name,
                        todo[i]->version);
             else
@@ -1790,6 +1943,8 @@ int cmd_upgrade(const struct conf *cf, struct catalog *cat,
     int nk;
     int ntools;
     int self;
+    int nleft;
+    int first;
     int rc;
 
     /* Several names, ONE transaction (one journal, one kbootset build +
@@ -1798,11 +1953,17 @@ int cmd_upgrade(const struct conf *cf, struct catalog *cat,
      * generation per package.  Every name is checked before anything is
      * fetched: one that is not in the catalog (exit 5) or not installed
      * (exit 1) refuses the whole call; one already up to date is
-     * reported and left out.  No dependency is pulled in, exactly as for
-     * one name; but a kernel brings its set (kspace_expand: the modules
-     * of its line, the loader, kbootset).  No names: every installed
-     * package the catalog has a newer version of (0.3.5). */
+     * reported and left out.  A dependency the system does not have is
+     * installed with the package that needs it (0.3.31, upgrade_newdeps);
+     * an installed one moves only for a floor; a kernel brings its set
+     * (kspace_expand: the modules of its line, the loader, kbootset).  No
+     * names: every installed package the catalog has a newer version of
+     * (0.3.5). */
     amixbase_note(cf, cat);
+    for (i = 0; i < cat->n; i++) {
+        cat->ents[i].mark = M_WHITE;
+        cat->ents[i].needby = NULL;
+    }
     if (nnames == 0)
         return upgrade_all(cf, cat);
     todo = (struct pkgent **)xmalloc(
@@ -1849,7 +2010,24 @@ int cmd_upgrade(const struct conf *cf, struct catalog *cat,
         free((char *)ow);
         return rc;
     }
-    if (upgrade_floors(cf, cat, &todo, &ow, &nt) != EX_OK) {
+    /* the dependencies the new versions add, and the floors, until
+     * neither brings more: what a floor brings is looked at too */
+    nleft = 0;
+    first = 0;
+    for (;;) {
+        if (upgrade_newdeps(cf, cat, &todo, &ow, &nt, first, first == 0,
+                            &nleft) != EX_OK ||
+            (nt > 0 && (first = nt,
+                        upgrade_floors(cf, cat, &todo, &ow, &nt)) != EX_OK)) {
+            warnx2("nothing was upgraded");
+            free((char *)todo);
+            free((char *)ow);
+            return EX_DEPS;
+        }
+        if (nt == 0 || nt == first)
+            break;
+    }
+    if (nt == 0) {
         warnx2("nothing was upgraded");
         free((char *)todo);
         free((char *)ow);
@@ -1931,9 +2109,14 @@ int cmd_upgrade(const struct conf *cf, struct catalog *cat,
             (rc = fs_check(cf, todo[i]->name, staged)) != EX_OK)
             free(staged);           /* the filesystem it needs (fsreq.c) */
         if (rc != EX_OK) {
-            (void)ent_installed(cf, todo[i], iver, sizeof(iver));
-            warnx2("%s not fetched; the installed %s %s is untouched",
-                   todo[i]->name, todo[i]->name, disp_ver(iver));
+            if (todo[i]->needby != NULL)
+                warnx2("%s not fetched (new, needed by %s)", todo[i]->name,
+                       todo[i]->needby->name);
+            else {
+                (void)ent_installed(cf, todo[i], iver, sizeof(iver));
+                warnx2("%s not fetched; the installed %s %s is untouched",
+                       todo[i]->name, todo[i]->name, disp_ver(iver));
+            }
             if (nt > 1)
                 warnx2("nothing was upgraded");
             free_strv(files, i);
@@ -1981,6 +2164,10 @@ int cmd_upgrade(const struct conf *cf, struct catalog *cat,
         rc = commit_txn(cf, &src, "upgrade", todo, ow, files, insts, nt,
                         pkgadd, rep, nrep);
     }
+    /* a package left out for a dependency it cannot have: the call did
+     * not do all it was asked */
+    if (rc == EX_OK && nleft > 0)
+        rc = EX_DEPS;
     free_strv(files, nt);
     free_strv(insts, nt);
     if (rep != NULL)
