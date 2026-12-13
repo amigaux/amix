@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-13 — the lock of the second 2026-12-13 package update
+
+amix-1.1-2026-12-13-2-published.lock (709cc4d9), written by the build at 7d183b5a, catalog bb93247c: watch 0.4.0-1 new; every other served file kept byte for byte.
+
 ## 2026-12-13 — the lock of the 2026-12-13 package update (bf934673, 7638d81b)
 
 amix-1.1-2026-12-13-published.lock (840afddc), written by the build at 5f285c3f, catalog 22328d2b: sftp-server 10.6p2-1 new and dropbear 2026.94-12; 208 packages kept byte for byte. release/README.md describes the update, and docs/WHATS-NEW.md names it: SFTP for dropbear.

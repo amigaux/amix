@@ -1,0 +1,65 @@
+# AMIX history and process formatting:
+# Replace unsupported size-specific format conversions, format
+# process IDs using the correct type, and use compatible
+# zero-initialization for signal action structures.
+
+--- a/src/history.c
++++ b/src/history.c
+@@ -356,7 +356,11 @@
+ 
+ 	for (linestruct *line = openfile->filetop; line != NULL; line = line->next)
+ 		if (line->has_anchor) {
++			#ifdef __amix__
++			sprintf(number, "%d ", (int)line->lineno);
++			#else
+ 			sprintf(number, "%zi ", line->lineno);
++			#endif
+ 			string = nrealloc(string, strlen(string) + strlen(number) + 1);
+ 			strcat(string, number);
+ 		}
+@@ -486,8 +490,13 @@
+ 		/* Assume 20 decimal positions each for line and column number,
+ 		 * plus two spaces, plus the line feed, plus the null byte. */
+ 		path_and_place = nmalloc(strlen(item->filename) + 44);
++		#ifdef __amix__
++		sprintf(path_and_place, "%s %d %d\n", item->filename,
++								(int)item->linenumber, (int)item->columnnumber);
++		#else
+ 		sprintf(path_and_place, "%s %zd %zd\n",
+ 								item->filename, item->linenumber, item->columnnumber);
++		#endif
+ 
+ 		/* Encode newlines in filenames as NULs. */
+ 		length = recode_LF_to_NUL(path_and_place);
+--- a/src/nano.c
++++ b/src/nano.c
+@@ -329,7 +329,11 @@
+ 
+ 	if (*filename == '\0') {
+ 		plainname = nmalloc(28);
++		#ifdef __amix__
++		sprintf(plainname, "nano.%lu", (unsigned long)getpid());
++		#else
+ 		sprintf(plainname, "nano.%u", getpid());
++		#endif
+ 	} else
+ 		plainname = copy_of(filename);
+ 
+@@ -896,7 +900,7 @@
+ void set_up_sigwinch_handler(void)
+ {
+ #ifdef SIGWINCH
+-	struct sigaction deed = {{0}};
++	struct sigaction deed = {0};
+ 
+ 	deed.sa_handler = handle_sigwinch;
+ 	sigaction(SIGWINCH, &deed, NULL);
+@@ -907,7 +911,7 @@
+ /* Register five more signal handlers. */
+ void set_up_signal_handlers(void)
+ {
+-	struct sigaction deed = {{0}};
++	struct sigaction deed = {0};
+ 
+ 	/* Trap SIGINT and SIGQUIT because we want them to do useful things. */
+ 	deed.sa_handler = SIG_IGN;

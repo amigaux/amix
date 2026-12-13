@@ -1,0 +1,87 @@
+#
+# prototype -- GNU nano 9.3 installed layout under /opt/amix.
+#
+# Authored package prototype. Pure file payload; no install scripts.
+#
+i pkginfo
+
+# Shared add-on prefix
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+
+# Executables: rnano is nano in restricted mode
+d none /opt/amix/bin 0755 root sys
+f none /opt/amix/bin/nano 0755 root bin
+l none /opt/amix/bin/rnano=/opt/amix/bin/nano
+
+# Manual pages
+d none /opt/amix/man 0755 root sys
+d none /opt/amix/man/1 0755 root sys
+f none /opt/amix/man/1/nano 0644 root bin
+f none /opt/amix/man/1/rnano 0644 root bin
+d none /opt/amix/man/5 0755 root sys
+f none /opt/amix/man/5/nanorc 0644 root bin
+d none /opt/amix/man/whatis.d 0755 root sys
+f none /opt/amix/man/whatis.d/nano 0644 root bin
+
+# Syntax files (seven renamed to fit s5's 14 bytes; see README.md)
+d none /opt/amix/share 0755 root sys
+d none /opt/amix/share/nano 0755 root sys
+f none /opt/amix/share/nano/asm.nanorc 0644 root bin
+f none /opt/amix/share/nano/autoc.nanorc 0644 root bin
+f none /opt/amix/share/nano/awk.nanorc 0644 root bin
+f none /opt/amix/share/nano/c.nanorc 0644 root bin
+f none /opt/amix/share/nano/chlog.nanorc 0644 root bin
+f none /opt/amix/share/nano/cmake.nanorc 0644 root bin
+f none /opt/amix/share/nano/css.nanorc 0644 root bin
+f none /opt/amix/share/nano/default.nanorc 0644 root bin
+f none /opt/amix/share/nano/email.nanorc 0644 root bin
+f none /opt/amix/share/nano/go.nanorc 0644 root bin
+f none /opt/amix/share/nano/groff.nanorc 0644 root bin
+f none /opt/amix/share/nano/guile.nanorc 0644 root bin
+f none /opt/amix/share/nano/html.nanorc 0644 root bin
+f none /opt/amix/share/nano/java.nanorc 0644 root bin
+f none /opt/amix/share/nano/js.nanorc 0644 root bin
+f none /opt/amix/share/nano/json.nanorc 0644 root bin
+f none /opt/amix/share/nano/lua.nanorc 0644 root bin
+f none /opt/amix/share/nano/make.nanorc 0644 root bin
+f none /opt/amix/share/nano/man.nanorc 0644 root bin
+f none /opt/amix/share/nano/mdown.nanorc 0644 root bin
+f none /opt/amix/share/nano/nanorc.nanorc 0644 root bin
+f none /opt/amix/share/nano/nft.nanorc 0644 root bin
+f none /opt/amix/share/nano/nhelp.nanorc 0644 root bin
+f none /opt/amix/share/nano/objc.nanorc 0644 root bin
+f none /opt/amix/share/nano/ocaml.nanorc 0644 root bin
+f none /opt/amix/share/nano/patch.nanorc 0644 root bin
+f none /opt/amix/share/nano/perl.nanorc 0644 root bin
+f none /opt/amix/share/nano/php.nanorc 0644 root bin
+f none /opt/amix/share/nano/po.nanorc 0644 root bin
+f none /opt/amix/share/nano/python.nanorc 0644 root bin
+f none /opt/amix/share/nano/ruby.nanorc 0644 root bin
+f none /opt/amix/share/nano/rust.nanorc 0644 root bin
+f none /opt/amix/share/nano/sh.nanorc 0644 root bin
+f none /opt/amix/share/nano/sql.nanorc 0644 root bin
+f none /opt/amix/share/nano/tcl.nanorc 0644 root bin
+f none /opt/amix/share/nano/tex.nanorc 0644 root bin
+f none /opt/amix/share/nano/texinfo.nanorc 0644 root bin
+f none /opt/amix/share/nano/xml.nanorc 0644 root bin
+f none /opt/amix/share/nano/yaml.nanorc 0644 root bin
+d none /opt/amix/share/nano/extra 0755 root sys
+f none /opt/amix/share/nano/extra/ada.nanorc 0644 root bin
+f none /opt/amix/share/nano/extra/fortran.nanorc 0644 root bin
+f none /opt/amix/share/nano/extra/haskell.nanorc 0644 root bin
+f none /opt/amix/share/nano/extra/povray.nanorc 0644 root bin
+f none /opt/amix/share/nano/extra/spec.nanorc 0644 root bin
+
+# A sample nanorc, to copy to /etc/nanorc or ~/.nanorc
+d none /opt/amix/share/examples 0755 root sys
+d none /opt/amix/share/examples/nano 0755 root sys
+f none /opt/amix/share/examples/nano/sample.nanorc 0644 root bin
+
+# Documentation and licence
+d none /opt/amix/doc 0755 root sys
+d none /opt/amix/doc/nano 0755 root sys
+f none /opt/amix/doc/nano/AUTHORS 0644 root bin
+f none /opt/amix/doc/nano/COPYING 0644 root bin
+f none /opt/amix/doc/nano/NEWS 0644 root bin
+f none /opt/amix/doc/nano/README 0644 root bin

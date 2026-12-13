@@ -1,0 +1,3 @@
+# the pty driver the smoke test runs nano on, built by build.sh post_build
+# in the source tree; copied in by tools/pkg-smoke/prepare.sh, not shipped
+ptyrun

@@ -1,0 +1,26 @@
+# Hex colours in syntax files (#rgb):
+# The stock sscanf takes %X as a long conversion (the old Unix meaning)
+# and ignores the h, so %1hX stored four bytes into each short and
+# overwrote the saved frame pointer: nano died of a bus error loading
+# any syntax file with a #rgb colour (default, guile, sql, xml).  Read
+# each digit with %1x into an unsigned int instead.
+
+--- a/src/rcfile.c
++++ b/src/rcfile.c
+@@ -1056,14 +1056,14 @@
+ 	}
+ 
+ 	if (colorname[0] == '#' && strlen(colorname) == 4) {
+-		unsigned short r, g, b;
++		unsigned int r, g, b;
+ 
+ 		if (*vivid) {
+ 			jot_error(N_("Color '%s' takes no prefix"), colorname);
+ 			return BAD_COLOR;
+ 		}
+ 
+-		if (sscanf(colorname, "#%1hX%1hX%1hX", &r, &g, &b) == 3)
++		if (sscanf(colorname, "#%1x%1x%1x", &r, &g, &b) == 3)
+ 			return closest_index_color(r, g, b);
+ 	}
+ 

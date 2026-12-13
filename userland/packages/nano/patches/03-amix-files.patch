@@ -1,0 +1,43 @@
+# AMIX filesystem compatibility:
+# Declare interfaces missing from AMIX headers, copy timestamp
+# fields between incompatible structures, and use mkstemps
+# for temporary backup files.
+
+--- a/src/files.c
++++ b/src/files.c
+@@ -30,6 +30,13 @@
+ #include <string.h>
+ #include <unistd.h>
+ #include <sys/wait.h>
++#include <sys/stat.h>
++
++#ifdef __amix__
++/* AMIX provides these functions but its headers omit their prototypes. */
++extern int gethostname(char *, size_t);
++extern int fchmod(int, mode_t);
++#endif
+ 
+ #define RW_FOR_ALL  (S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH)
+ 
+@@ -1657,8 +1664,10 @@
+ 
+ 	/* Set the backup's timestamps to those of the original file.
+ 	 * Failure is unimportant: saving the file apparently worked. */
+-	filetimes[0] = fileinfo.st_atim;
+-	filetimes[1] = fileinfo.st_mtim;
++	filetimes[0].tv_sec = fileinfo.st_atim.tv_sec;
++	filetimes[0].tv_nsec = fileinfo.st_atim.tv_nsec;
++	filetimes[1].tv_sec = fileinfo.st_mtim.tv_sec;
++	filetimes[1].tv_nsec = fileinfo.st_mtim.tv_nsec;
+ 	IGNORE_CALL_RESULT(futimens(descriptor, filetimes));
+ 
+ 	if (fclose(backup_file) == 0) {
+@@ -1681,7 +1690,7 @@
+ 		backupname = nmalloc(strlen(homedir) + strlen(tail(realname)) + 9);
+ 		sprintf(backupname, "%s/%s~XXXXXX", homedir, tail(realname));
+ 
+-		descriptor = mkstemp(backupname);
++		descriptor = mkstemps(backupname, 0);
+ 		backup_file = NULL;
+ 
+ 		second_attempt = TRUE;

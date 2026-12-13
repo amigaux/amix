@@ -1,0 +1,20 @@
+# Minibar line count:
+# The count after reading or writing a file is formatted with the
+# stock sprintf, which knows no %zu: format it as unsigned long.
+
+--- a/src/winio.c
++++ b/src/winio.c
+@@ -2201,10 +2201,10 @@
+ 		char *number_of_lines = nmalloc(64);
+ 
+ 		if (openfile->fmt == NIX_FILE || openfile->fmt == UNSPECIFIED)
+-			sprintf(number_of_lines, P_(" (%zu line)", " (%zu lines)", count), count);
++			sprintf(number_of_lines, P_(" (%lu line)", " (%lu lines)", count), (unsigned long)count);
+ 		else
+-			sprintf(number_of_lines, P_(" (%zu line, %s)", " (%zu lines, %s)", count),
+-										count, _("DOS"));
++			sprintf(number_of_lines, P_(" (%lu line, %s)", " (%lu lines, %s)", count),
++										(unsigned long)count, _("DOS"));
+ 		tallywidth = breadth(number_of_lines);
+ 		if (namewidth + tallywidth + 11 < COLS)
+ 			waddstr(footwin, number_of_lines);

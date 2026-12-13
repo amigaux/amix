@@ -1,0 +1,42 @@
+# AMIX terminal display formatting:
+# Replace size-specific printf format conversions with integer
+# formats and explicit casts supported by the AMIX libraries.
+
+--- a/src/winio.c
++++ b/src/winio.c
+@@ -2187,7 +2187,11 @@
+ 		free(stagename);
+ 	}
+ 
++	#ifdef __amix__
++	sprintf(location, "%i,%i", (int)openfile->current->lineno, (int)(xplustabs() + 1));
++	#else
+ 	sprintf(location, "%zi,%zi", openfile->current->lineno, xplustabs() + 1);
++	#endif
+ 	placewidth = strlen(location);
+ 
+ 	/* Right after reading or writing a file, display its number of lines;
+@@ -2282,7 +2286,11 @@
+ 
+ 	/* Display how many percent the current line is into the file. */
+ 	if (namewidth + 6 < COLS) {
++		#ifdef __amix__
++		sprintf(location, "%3i%%", (int)(100 * openfile->current->lineno / openfile->filebot->lineno));
++		#else
+ 		sprintf(location, "%3zi%%", 100 * openfile->current->lineno / openfile->filebot->lineno);
++		#endif
+ 		mvwaddstr(footwin, 0, COLS - 4 - padding, location);
+ 	}
+ 
+@@ -2553,7 +2561,11 @@
+ 			mvwprintw(midwin, row, 0, "%*s", margin - 1, " ");
+ 		else
+ #endif
++			#ifdef __amix__
++			mvwprintw(midwin, row, 0, "%*d", margin - 1, (int)line->lineno);
++			#else
+ 			mvwprintw(midwin, row, 0, "%*zd", margin - 1, line->lineno);
++			#endif
+ 		wattroff(midwin, interface_color_pair[LINE_NUMBER]);
+ #ifndef NANO_TINY
+ 		if (line->has_anchor && (from_col == 0 || !ISSET(SOFTWRAP)))

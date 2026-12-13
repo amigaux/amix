@@ -1,0 +1,71 @@
+# AMIX portability fixes:
+# Provide AMIX-specific handling for missing getdtablesize,
+# getprogname and wmempcpy interfaces, and avoid incompatible
+# assert header handling.
+
+diff --git a/lib/getdtablesize.c b/lib/getdtablesize.c
+index cc823952..afc4d3e8 100644
+--- a/lib/getdtablesize.c
++++ b/lib/getdtablesize.c
+@@ -84,6 +84,16 @@ getdtablesize (void)
+   return dtablesize;
+ }
+ 
++#elif defined __amix__
++
++# include <limits.h>
++
++int
++getdtablesize (void)
++{
++  return OPEN_MAX;
++}
++
+ #else
+ 
+ # include <limits.h>
+diff --git a/lib/getprogname.c b/lib/getprogname.c
+index 8eec96c5..b998b6cc 100644
+--- a/lib/getprogname.c
++++ b/lib/getprogname.c
+@@ -251,6 +251,8 @@ getprogname (void)
+       close (fd);
+     }
+   return "?";
++# elif defined __amix__
++  return "nano";
+ # else
+ #  error "getprogname module not ported to this OS"
+ # endif
+diff --git a/lib/wmempcpy.c b/lib/wmempcpy.c
+index 00c4c01d..33a90925 100644
+--- a/lib/wmempcpy.c
++++ b/lib/wmempcpy.c
+@@ -24,5 +24,12 @@
+ wchar_t *
+ wmempcpy (wchar_t *dest, const wchar_t *src, size_t n)
+ {
++#if defined __amix__
++  size_t i;
++  for (i = 0; i < n; i++)
++    dest[i] = src[i];
++  return dest + n;
++#else
+   return wmemcpy (dest, src, n) + n;
++#endif
+ }
+diff --git a/m4/assert_h.m4 b/m4/assert_h.m4
+index d9433ef7..d06d490a 100644
+--- a/m4/assert_h.m4
++++ b/m4/assert_h.m4
+@@ -75,7 +75,9 @@ AC_DEFUN([gl_ASSERT_H],
+          || (__cpp_static_assert < 201411 \
+              && __GNUG__ < 6 && __clang_major__ < 6)))
+  #include <assert.h>
+- #undef/**/assert
++ #if !defined __amix__
++  #undef/**/assert
++ #endif
+  /* Solaris 11.4 <assert.h> defines static_assert as a macro with 2 arguments.
+     We need it also to be invocable with a single argument.
+     Haiku 2022 <assert.h> does not define static_assert at all.  */
