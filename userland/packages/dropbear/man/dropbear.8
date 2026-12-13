@@ -470,6 +470,7 @@ The command the client asked for, under a forced command.
 .BR dbclient (1),
 .BR dropbearkey (1),
 .BR scp (1),
+.BR sftp-server (8),
 .BR rc.conf (4),
 .BR rc.subr (1M),
 .BR inetd (1M)
@@ -564,11 +565,23 @@ and
 Add a shell installed by hand as a line of its own in
 .BR /etc/inet/shells .
 .SH NOTES
-SFTP is not served: a modern OpenSSH
+SFTP is served when
+.BR sftp-server (8)
+is installed (the package depends on it): for the
+.B sftp
+subsystem the server runs
+.B /opt/amix/libexec/sftp-server
+as the user.
+A modern OpenSSH
 .B scp
-uses it by default, so give it
+and
+.B sftp
+use it by default.
+On a system without it, give
+.B scp
+the
 .B \-O
-to copy with the older protocol, which
+option to copy with the older protocol, which
 .BR scp (1)
 here speaks.
 .PP

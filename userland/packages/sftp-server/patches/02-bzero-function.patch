@@ -1,0 +1,22 @@
+Amix's libc has no bzero (libucb has). The <strings.h> that GCC 14 ports
+build with (build/pkg's COMPAT headers) makes it a macro over memset, so
+configure finds it declared but not defined: bsd-misc.c then defines
+bzero() under the macro's name, and explicit_bzero.c, which takes
+bzero's address, finds nothing declared. Without HAVE_BZERO the macro is
+dropped and the function declared, so both use openbsd-compat's.
+
+diff -u a/openbsd-compat/openbsd-compat.h b/openbsd-compat/openbsd-compat.h
+--- a/openbsd-compat/openbsd-compat.h	2026-12-12 17:56:28.057299593 +0200
++++ b/openbsd-compat/openbsd-compat.h	2026-12-12 17:56:28.057431433 +0200
+@@ -343,6 +343,11 @@
+     uint8_t *, size_t, unsigned int);
+ #endif
+ 
++#ifndef HAVE_BZERO
++# undef bzero	/* a macro in some <strings.h> */
++void bzero(void *, size_t);
++#endif
++
+ #ifndef HAVE_EXPLICIT_BZERO
+ void explicit_bzero(void *p, size_t n);
+ #endif

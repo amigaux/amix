@@ -5,8 +5,14 @@
 # that runs the upgrade too.  A server that is not running, or that
 # /etc/rc.conf switches off, is left as it is: a fresh install's server is
 # started by the boot script.  A failed restart is said, and the install
-# still succeeds.  README.md, Install.
+# still succeeds.  Without sftp-server (an upgrade pulls in no new
+# dependency), it says how to install it.  README.md, Install.
 [ "${PKG_INSTALL_ROOT:-/}" = / ] || exit 0
+if [ ! -f /opt/amix/libexec/sftp-server ]; then
+	echo "dropbear: SFTP (scp without -O, and sftp) needs the sftp-server package,"
+	echo "dropbear: which is not installed; install it with: apkg install sftp-server"
+	echo "dropbear: (scp -O copies without it)"
+fi
 P=/etc/dropbear/dropbear.pid
 pid=`cat $P 2> /dev/null`
 [ -n "$pid" ] && kill -0 $pid 2> /dev/null || exit 0

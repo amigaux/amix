@@ -1,0 +1,67 @@
+sshbuf_get_u32() stores a uint32_t, which is unsigned long with GCC 14 on
+m68k, and these three callers hand it a u_int (unsigned int): the same
+width, but a different type, so GCC 14 refuses the pointer. The variables
+become uint32_t; where one is printed with %u it is cast back to u_int.
+
+diff -u a/sftp-common.c b/sftp-common.c
+--- a/sftp-common.c	2026-12-12 17:57:35.154598100 +0200
++++ b/sftp-common.c	2026-12-12 17:57:35.166674082 +0200
+@@ -131,7 +131,8 @@
+ 		char *type;
+ 		u_char *data;
+ 		size_t dlen;
+-		u_int i, count;
++		u_int i;
++		uint32_t count;
+ 
+ 		if ((r = sshbuf_get_u32(b, &count)) != 0)
+ 			return r;
+diff -u a/sftp-server.c b/sftp-server.c
+--- a/sftp-server.c	2026-12-12 17:57:35.154636683 +0200
++++ b/sftp-server.c	2026-12-12 17:57:35.167729664 +0200
+@@ -66,7 +66,7 @@
+ struct sshbuf *oqueue;
+ 
+ /* Version of client */
+-static u_int version;
++static uint32_t version;
+ 
+ /* SSH2_FXP_INIT received */
+ static int init_done;
+@@ -706,7 +706,7 @@
+ 
+ 	if ((r = sshbuf_get_u32(iqueue, &version)) != 0)
+ 		fatal_fr(r, "parse");
+-	verbose("received client version %u", version);
++	verbose("received client version %u", (u_int)version);
+ 	if ((msg = sshbuf_new()) == NULL)
+ 		fatal_f("sshbuf_new failed");
+ 	if ((r = sshbuf_put_u8(msg, SSH2_FXP_VERSION)) != 0 ||
+@@ -1745,7 +1745,8 @@
+ 	struct group *gr;
+ 	struct sshbuf *uids, *gids, *usernames, *groupnames, *msg;
+ 	int r;
+-	u_int n, nusers = 0, ngroups = 0;
++	u_int nusers = 0, ngroups = 0;
++	uint32_t n;
+ 	const char *name;
+ 
+ 	if ((usernames = sshbuf_new()) == NULL ||
+@@ -1762,7 +1763,7 @@
+ 			fatal_fr(r, "parse inner uid");
+ 		user_pw = getpwuid((uid_t)n);
+ 		name = user_pw == NULL ? "" : user_pw->pw_name;
+-		debug3_f("uid %u => \"%s\"", n, name);
++		debug3_f("uid %u => \"%s\"", (u_int)n, name);
+ 		if ((r = sshbuf_put_cstring(usernames, name)) != 0)
+ 			fatal_fr(r, "assemble uid reply");
+ 		nusers++;
+@@ -1772,7 +1773,7 @@
+ 			fatal_fr(r, "parse inner gid");
+ 		gr = getgrgid((gid_t)n);
+ 		name = gr == NULL ? "" : gr->gr_name;
+-		debug3_f("gid %u => \"%s\"", n, name);
++		debug3_f("gid %u => \"%s\"", (u_int)n, name);
+ 		if ((r = sshbuf_put_cstring(groupnames, name)) != 0)
+ 			fatal_fr(r, "assemble gid reply");
+ 		ngroups++;

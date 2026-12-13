@@ -1,0 +1,20 @@
+# package.sh -- OpenSSH 10.6p2's sftp-server; assignments only.
+NAME=sftp-server
+PKG=sftpsrv
+VERSION=10.6p2
+PKGREV=1
+SOURCE_EPOCH=1797092136   # the -1 build of record (c4f5615f), kept when only docs or build scripts change
+SUMMARY="OpenSSH 10.6p2 sftp-server, the SFTP subsystem"
+DESC="sftp-server from OpenSSH portable 10.6p2, built without OpenSSL: the SFTP subsystem dropbear starts for sftp and for OpenSSH's scp. The program alone; no other OpenSSH program."
+CATEGORY=network
+SET=base
+LICENSE=SSH-OpenSSH
+URL=https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.6p2.tar.gz
+SHA256=9ae44872090cf2f06b3cf9ff147e7f16f309671340763ed2f99248398ae29d5b
+SRCDIR=openssh-10.6p2
+STYLE=configure
+TOOLCHAIN=gcc14
+PREFIX=/opt/amix
+DEPENDS="amix-base"
+BUILD_DEPENDS=""
+COMPAT="vasprintf ftruncate getpagesize"

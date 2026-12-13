@@ -1,0 +1,26 @@
+#
+# prototype -- OpenSSH 10.6p2's sftp-server.
+#
+# AUTHORED, NOT GENERATED, no host paths (pkgmk -r <destroot>).  pkginfo is
+# generated from package.sh.  One program, /opt/amix/libexec/sftp-server,
+# the path dropbear starts for the sftp subsystem; no other OpenSSH program.
+# No install scripts, no configuration.  Every basename <= 14 bytes.
+#
+i pkginfo
+#
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+d none /opt/amix/libexec 0755 root sys
+f none /opt/amix/libexec/sftp-server 0755 root bin
+#
+d none /opt/amix/man 0755 root sys
+d none /opt/amix/man/8 0755 root sys
+f none /opt/amix/man/8/sftp-server 0644 root bin
+d none /opt/amix/man/whatis.d 0755 root sys
+f none /opt/amix/man/whatis.d/sftpsrv 0644 root bin
+#
+# OpenSSH's licence, and the notices of the COMPAT calls linked in
+d none /opt/amix/doc 0755 root sys
+d none /opt/amix/doc/sftp-server 0755 root sys
+f none /opt/amix/doc/sftp-server/LICENCE 0644 root bin
+f none /opt/amix/doc/sftp-server/COMPAT-NOTICES 0644 root bin

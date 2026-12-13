@@ -19,7 +19,8 @@ has no SSH.
 Package: `dropbear`, category `network`, set `base` (on every install), MIT. The other licences of
 its parts (libtomcrypt and libtommath, public domain; the OpenSSH- and PuTTY-derived
 files, BSD/MIT) are in `/opt/amix/doc/dropbear/LICENSE`. It depends on
-`amix-base` for `rc.subr`. At run time it needs `/dev/urandom`, the 1.1 random
+`amix-base` for `rc.subr`, and on `sftp-server` (since 2026.94-12), which
+serves SFTP for OpenSSH's `scp` and `sftp`. At run time it needs `/dev/urandom`, the 1.1 random
 module. Built with GCC 14 (`-m68020-60 -mno-strict-align -O2`).
 
 ## Version: 2026.94
@@ -309,6 +310,12 @@ covers the big-endian and 32-bit word paths.
   started with. Since 2026.94-9 the package's one install script,
   `postinstall`, stops and starts a server that is running, so the next
   connection gets the new binary; it says so in the install's output.
+  It also says when `/opt/amix/libexec/sftp-server` is missing, with the
+  command that installs it: `apkg upgrade` pulls in no dependency a new
+  version adds, so an upgrade from 2026.94-11 or earlier leaves SFTP out
+  until `apkg install sftp-server`. `scp -O` works meanwhile. A fresh
+  `apkg install dropbear` installs `sftp-server` first and prints nothing
+  about it.
   Open sessions are processes of their own and stay, the one running the
   upgrade too. A server that is not running, or that `dropbear=no` switches
   off, is left as it is. A restart that fails is said (start it by hand;
@@ -398,13 +405,31 @@ covers the big-endian and 32-bit word paths.
 
 ### Not here
 
-- **SFTP.** OpenSSH 9.0 and later copy with SFTP by default; use `scp -O`
-  against this system. An SFTP server would be its own port (it would go in
-  `/opt/amix/libexec/sftp-server`, the path the server already asks for).
+- **An SFTP server of its own.** SFTP is served by the `sftp-server` package
+  (OpenSSH's, in `/opt/amix/libexec/sftp-server`, the path the server asks
+  for), which this package depends on since 2026.94-12: OpenSSH 9.0 and later
+  copy with SFTP by default, and their `scp` and `sftp` then work against this
+  system. `apkg upgrade` from 2026.94-11 or earlier does not pull it in;
+  `apkg install sftp-server` does, and the upgrade's output says so. On a
+  system without it, use `scp -O`.
 - **OpenSSH-format private keys** for `dbclient`: make keys with
   `dropbearkey` instead.
 
 ## Acceptance
+
+**Emulator, 2026-12-13, 2026.94-12: PASS.** `dropbear-2026.94-12.pkg`,
+414720 bytes, md5 `1c7837d6dc8b588413e16f33340a9142`, sha256 `e1d70b93…dffa`
+(three rolls identical). Kernel: the released kern30m -78 (68030), a 1.1
+install with 2026.94-11, under the emulator:
+
+- **`apkg upgrade`** to 2026.94-12: rc 0, the running server restarted, and
+  `sftp-server` was not pulled in; the install's output named
+  `apkg install sftp-server`, which then installed it.
+- **`apkg install dropbear`** on a system with neither package: `sftp-server`
+  first, then dropbear, rc 0, and no line about `sftp-server`.
+- **`tests/smoke.sh` with `tests/host.sh`:** box 25 ok, host 24 ok, no FAIL;
+  OpenSSH's plain `scp` (SFTP) both ways and `scp -O` both ways.
+- `sftp-server`'s own acceptance (its README) ran on the same rows.
 
 **Emulator, 2026-12-08, 2026.94-11: PASS.** `dropbear-2026.94-11.pkg`,
 414208 bytes, md5 `e24bee3fcc8961c7428b920b501261f0`, sha256 `80f881ce…ee5c`

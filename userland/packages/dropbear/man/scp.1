@@ -81,11 +81,18 @@ $ scp -r user@server:src .
 .fi
 .SH SEE ALSO
 .BR dbclient (1),
-.BR dropbear (8)
+.BR dropbear (8),
+.BR sftp-server (8)
 .SH NOTES
 This is the original scp protocol.
-From another system with OpenSSH 9.0 or later, whose
+OpenSSH 9.0 and later copy with SFTP unless told otherwise; the server
+serves SFTP through
+.BR sftp-server (8),
+which the dropbear package brings, so such an
 .B scp
-uses SFTP unless told otherwise, copy to and from this system with
+works against this system as it is.
+On a system without
+.BR sftp-server (8),
+copy with
 .BR "scp \-O" .
 File times are kept to the second.

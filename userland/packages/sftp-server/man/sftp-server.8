@@ -1,0 +1,150 @@
+.\" sftp-server(8) for Amix: OpenSSH 10.6p2's sftp-server as this package
+.\" builds it.  From upstream's page by Markus Friedl (OpenSSH licence, see
+.\" /opt/amix/doc/sftp-server/LICENCE), rewritten in -man for the system's
+.\" nroff.
+.TH SFTP-SERVER 8 "12 December 2026" "sftp-server 10.6p2"
+.SH NAME
+sftp-server \- SFTP server subsystem
+.SH SYNOPSIS
+.B /opt/amix/libexec/sftp-server
+[
+.B \-ehR
+] [
+.B \-d
+.I start_directory
+] [
+.B \-f
+.I log_facility
+] [
+.B \-l
+.I log_level
+] [
+.B \-P
+.I denied_requests
+] [
+.B \-p
+.I allowed_requests
+] [
+.B \-u
+.I umask
+]
+.br
+.B /opt/amix/libexec/sftp-server \-Q
+.I protocol_feature
+.SH DESCRIPTION
+.B sftp-server
+speaks the server side of the SFTP protocol on its standard output and
+reads the client's requests from its standard input.
+It is not run by hand: the SSH server starts it, as the user who logged
+in, when a client asks for the
+.B sftp
+subsystem.
+.BR dropbear (8)
+runs
+.B /opt/amix/libexec/sftp-server
+without options; the path is built into it.
+.PP
+OpenSSH 9.0 and later copy with SFTP by default, so OpenSSH's
+.B scp
+and
+.B sftp
+need this program on the server.
+Without it, use
+.B "scp \-O"
+(the old protocol), which
+.BR dropbear (8)
+serves by itself.
+.PP
+The options:
+.TP
+.BI \-d " start_directory"
+The directory the session starts in, instead of the user's home directory.
+In the name,
+.B %%
+is a literal
+.BR % ,
+.B %d
+the user's home directory and
+.B %u
+the user's name.
+.TP
+.B \-e
+Log to the standard error instead of
+.BR syslog (3),
+for debugging.
+.TP
+.BI \-f " log_facility"
+The
+.BR syslog (3)
+facility: DAEMON, USER, AUTH, LOCAL0 to LOCAL7.
+The default is AUTH.
+.TP
+.B \-h
+Print the usage.
+.TP
+.BI \-l " log_level"
+What is logged: QUIET, FATAL, ERROR, INFO, VERBOSE, DEBUG, DEBUG1,
+DEBUG2 or DEBUG3.
+INFO and VERBOSE log what the server does for the client; DEBUG is DEBUG1.
+The default is ERROR.
+.TP
+.BI \-P " denied_requests"
+Requests to refuse, separated by commas; each gets a failure.
+.B "\-Q requests"
+lists them.
+With both
+.B \-P
+and
+.BR \-p ,
+the refused list applies first.
+A server open to untrusted clients may refuse
+.B copy-data
+and
+.BR users-groups-by-id .
+.TP
+.BI \-p " allowed_requests"
+Requests to allow, separated by commas; any other is logged and gets a
+failure.
+Clients make some requests by themselves: allow those too.
+.TP
+.BI \-Q " protocol_feature"
+Print what the server supports.
+The one feature is
+.BR requests ,
+the names that
+.B \-P
+and
+.B \-p
+take.
+.TP
+.B \-R
+Read-only: opening a file for writing, and every other request that would
+change the file system, gets a failure.
+.TP
+.BI \-u " umask"
+The
+.BR umask (2)
+for the files and directories made, instead of the user's own.
+.SH FILES
+.TP
+.B /opt/amix/libexec/sftp-server
+the program
+.TP
+.B /opt/amix/doc/sftp-server/LICENCE
+OpenSSH's licence
+.SH NOTES
+This is
+.B sftp-server
+alone, built without OpenSSL; the package has no other OpenSSH program and
+no SFTP client.
+Files are limited to 2 GB less a byte, the system's largest.
+.SH SEE ALSO
+.BR dropbear (8),
+.BR scp (1),
+.BR syslog (3)
+.PP
+T. Ylonen and S. Lehtinen,
+.IR "SSH File Transfer Protocol" ,
+draft-ietf-secsh-filexfer-02.txt, October 2001.
+.SH AUTHORS
+Markus Friedl, for OpenBSD; OpenSSH portable by Damien Miller and others.

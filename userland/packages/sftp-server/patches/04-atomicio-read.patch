@@ -1,0 +1,19 @@
+Amix declares read(2) as int read(int, void *, unsigned), and GCC 14's
+size_t is unsigned long: the same width, but a different type, so passing
+read where atomicio() wants ssize_t (*)(int, void *, size_t) is an error.
+The pointer is cast to that type; the call is the same at the machine level
+(every argument and the result a 32-bit value).
+
+diff -u a/sftp-server.c b/sftp-server.c
+--- a/sftp-server.c	2026-12-12 17:57:43.695124901 +0200
++++ b/sftp-server.c	2026-12-12 17:57:43.707348114 +0200
+@@ -1681,7 +1681,8 @@
+ 		len = MINIMUM(sizeof(buf), read_len);
+ 		read_len -= len;
+ 
+-		ret = atomicio(read, read_fd, buf, len);
++		ret = atomicio((ssize_t (*)(int, void *, size_t))read, read_fd,
++		    buf, len);
+ 		if (ret == 0 && errno == EPIPE) {
+ 			status = copy_until_eof ? SSH2_FX_OK : SSH2_FX_EOF;
+ 			break;

@@ -127,7 +127,8 @@ run)
 	         "-o Ciphers=aes128-ctr -o MACs=hmac-sha1" "-o HostKeyAlgorithms=ecdsa-sha2-nistp256"; do
 		if $SSH $K $o $B true > /dev/null 2>&1; then echo "RES FAIL accepted: $o"; else echo "RES ok   refused: $o"; fi
 	done
-	# OpenSSH's scp, the original protocol (-O): no SFTP on the box
+	# OpenSSH's scp, the original protocol (-O), which the server speaks
+	# itself, and without -O, over SFTP: sftp-server, a dependency
 	head -c 200000 /dev/urandom > "$H/scp-up"
 	if scp -O -F /dev/null $NOMUX -o UserKnownHostsFile="$H/known_hosts" $K "$H/scp-up" "$B:/usr/tmp/scp-up" > /dev/null 2>&1 &&
 	   scp -O -F /dev/null $NOMUX -o UserKnownHostsFile="$H/known_hosts" $K "$B:/usr/tmp/scp-up" "$H/scp-back" > /dev/null 2>&1 &&
@@ -136,7 +137,15 @@ run)
 	else
 		echo "RES FAIL OpenSSH scp -O"
 	fi
-	$SSH $K $B 'rm -f /usr/tmp/scp-up' > /dev/null 2>&1
+	rm -f "$H/scp-back"
+	if scp -F /dev/null $NOMUX -o UserKnownHostsFile="$H/known_hosts" $K "$H/scp-up" "$B:/usr/tmp/scp-sftp" > /dev/null 2>&1 &&
+	   scp -F /dev/null $NOMUX -o UserKnownHostsFile="$H/known_hosts" $K "$B:/usr/tmp/scp-sftp" "$H/scp-back" > /dev/null 2>&1 &&
+	   cmp -s "$H/scp-up" "$H/scp-back"; then
+		echo "RES ok   OpenSSH scp (SFTP) both ways"
+	else
+		echo "RES FAIL OpenSSH scp (SFTP)"
+	fi
+	$SSH $K $B 'rm -f /usr/tmp/scp-up /usr/tmp/scp-sftp' > /dev/null 2>&1
 	# the box's client key, for smoke.sh's half; then let it go on
 	box "cat ${W:?}/tests/box.pub" | grep '^ssh-ed25519 ' >> "$H/authorized_keys"
 	grep -q '^ssh-ed25519 ' "$H/authorized_keys" && echo "RES ok   box key taken" || echo "RES FAIL no box key"

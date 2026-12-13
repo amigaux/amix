@@ -1,0 +1,18 @@
+Amix's <limits.h> has no SSIZE_MAX, which openbsd-compat's glob.c uses.
+ssize_t is int here (configure finds it), so its limit is INT_MAX, the
+value defines.h already gives when it has to supply ssize_t itself.
+
+diff -u a/defines.h b/defines.h
+--- a/defines.h	2026-12-12 17:54:21.722888345 +0200
++++ b/defines.h	2026-12-12 17:54:21.738942335 +0200
+@@ -367,6 +367,10 @@
+ # define HAVE_SSIZE_T
+ #endif /* HAVE_SSIZE_T */
+ 
++#ifndef SSIZE_MAX
++# define SSIZE_MAX INT_MAX
++#endif
++
+ #ifndef HAVE_CLOCK_T
+ typedef long clock_t;
+ # define HAVE_CLOCK_T

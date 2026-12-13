@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-13 — sftp-server 10.6p2-1 (new), dropbear 2026.94-12: SFTP for the SSH server (c4f5615f, 4449ea3e, 8cdaf6b3)
+
+sftp-server is OpenSSH 10.6p2's sftp-server alone, built without OpenSSL, in /opt/amix/libexec/sftp-server, with its man page and OpenSSH's licence. It serves SFTP for dropbear, so OpenSSH's scp (without -O) and sftp work against Amix. dropbear 2026.94-12 depends on it. An `apkg upgrade` from 2026.94-11 does not pull it in: the upgrade says so and names `apkg install sftp-server`; scp -O works meanwhile. scp(1) and dropbear(8) are updated. Tested in emulation on the 68030 kernel: upgrade, fresh install, scp both ways, an sftp session and 9 MiB files.
+
 ## 2026-12-11 — Docs: missing libc calls, what is built again, CI on a pull request (bd4d64b7, c9903f43, 97940a20, 09d00814)
 
 README has a section on COMPAT with the table of calls, what is found elsewhere and how to add one, and says when a dependency is built again. The porting guides send missing calls there. CONTRIBUTING says which CI failures to expect, also for a new revision of a published package, and that private network addresses are refused. cde's build.sh renames its COMPAT variable to CDE_COMPAT; the package is the same bytes.
