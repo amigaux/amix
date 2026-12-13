@@ -29,7 +29,7 @@
 
 #include <stdio.h>
 
-#define APKG_VERSION "0.3.30"
+#define APKG_VERSION "0.3.31"
 
 /*
  * Built-in defaults for every knob on the fetch path.  All seven are
@@ -322,6 +322,8 @@ struct pkgent {
     int toonew;       /* refused because this apkg is too old for it
                        * (an unknown mandatory key, or !apkg=)          */
     int kdesc;        /* desc is the entry's #kdesc text (C2-2 v9)     */
+    struct pkgent *needby; /* scratch, upgrade (0.3.31): a package this one
+                       * is installed for, new; NULL otherwise           */
 };
 
 struct catalog {

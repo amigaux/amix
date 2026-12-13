@@ -1,6 +1,6 @@
 .\" apkg.1 - manual page for apkg, the Amix remote package client.
 .\" Copyright (c) 2026 Jussi Alanärä.  MIT license - see LICENSE.
-.TH APKG 1 "December 2026" "apkg 0.3.30" "Amix User Commands"
+.TH APKG 1 "December 2026" "apkg 0.3.31" "Amix User Commands"
 .SH NAME
 apkg \- remote package client for Amiga Unix (SVR4)
 .SH SYNOPSIS
@@ -183,13 +183,28 @@ before the first
 one journal covers them, and a transaction that changes kernel space ends
 with one kbootset build and commit (so a kernel, the loader and kbootset
 upgrade into one generation).  A name not in the catalog (exit 5) or not
-installed (exit 1) refuses the whole call before anything is fetched.  No
-dependency is pulled in, with two exceptions: a kernel brings its set (see
-.BR "KERNEL SPACE" ),
-and an installed dependency below the floor a package being upgraded
-names for it is upgraded too, as for
+installed (exit 1) refuses the whole call before anything is fetched.
+.IP
+A dependency the new version names and the system does not have (a
+package the old version did not need, say) is installed in the same
+transaction, before the package that needs it, and so are its own missing
+dependencies; the plan says "installing <name> <version> (new, needed by
+<package> <version>)", and the summary names it the same way.
+.B amix-base
+is never pulled in.  When the catalog cannot supply such a dependency (it
+is not in the catalog, its entry is refused, it is a kernel-space package,
+or the new dependencies need each other), the package that needs it is not
+upgraded, with a line that says why; the rest of the upgrade goes on, and
+the exit status is 5.  An installed dependency below the floor a package
+being upgraded names for it is upgraded too, as for
 .BR install ;
-a floor the catalog cannot meet refuses the call (exit 5).
+a floor the catalog cannot meet refuses the call (exit 5), and so does a
+dependency that cannot be had of a package a floor brought in.  An
+installed dependency without a floor stays as it is.  A kernel brings its
+set (see
+.BR "KERNEL SPACE" ).
+Before 0.3.31 an upgrade installed no dependency that was missing: the
+package went in without it.
 .IP
 With no names, every installed package whose catalog version is newer
 moves, as one transaction ("every installed package is up to date" when

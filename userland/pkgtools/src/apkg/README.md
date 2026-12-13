@@ -26,7 +26,9 @@ install <name>...       resolve deps -> download+verify all -> pkgadd each;
                         an installed dep below its floor is upgraded first
 upgrade <name>...       catalog newer than installed: ONE pkgadd over each
                         installed instance (instance=overwrite, no pkgrm);
-                        several names = one transaction, one kbootset trigger
+                        several names = one transaction, one kbootset trigger;
+                        a dependency the new version adds and the system lacks
+                        is installed first ("new, needed by <pkg>")
 remove [--purge] <name>... pkgrm wrapper, one transaction; edited config files stay
 purge <name>...         remove, and delete the config files remove keeps
 conffiles [list|resolve] [<name>]
@@ -289,6 +291,12 @@ against test vectors in the suite.
   (`instance=overwrite`) — the operator's own keys copied across, only the
   `instance=` line replaced.  Every failure path (fetch, md5, staging,
   pkgadd) therefore leaves the installed package in place.
+* **an upgrade installs what the new version adds** (`upgrade_newdeps`,
+  0.3.31): a dependency the system does not have (neither installed nor cut
+  short) joins the transaction with its own missing ones, ahead of the
+  package that needs it. One the catalog cannot supply leaves that package
+  out, and the rest goes on (exit 5); for a package a floor brought in it
+  refuses the call. `amix-base` is never pulled in.
 * **`-f` is scoped to the named packages** (`is_named()`): forcing the whole
   dependency closure meant re-`pkgadd`ing the 2.3 MB engine package on a
   68LC060 — minutes of work before reaching what was asked for.  A *missing*
