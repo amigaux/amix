@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-14 — licence texts, draft builds, clearer gate messages, COMPAT=bzero (30d1c3e3, dcb5d16b)
+
+- A recipe names its licence text with `LICENSE_TEXT` (a file it ships, or `spdx` for a text from build/pkg/licenses) and may give a `COPYRIGHT` line. A recipe whose package ships no licence text is refused.
+- A package directory with no commit yet builds as a draft: epoch 946684800, a `-draft` PSTAMP, "draft no-commit" in BUILD.txt. `make dist`, the catalogs and mklock refuse drafts.
+- `EXTRA_CFLAGS`, `MAKE_CFLAGS`, `ASM_REVIEWED`, `ZERO_OK` or `AMIX_LL_PRINTF_REVIEWED` set in package.sh is refused with a message naming the variable and build.sh, where it was silently dropped before.
+- Gate messages name build.sh and the gate that failed.
+- `COMPAT=bzero` gives a package bzero as a function.
+- No published package changes: a full dist rebuilt every package of the published lock to the same bytes.
+
 ## 2026-12-13 — licence texts, draft builds, clearer gate messages, COMPAT=bzero (ae78b7b4, dba3b0f5)
 
 - LICENSE_TEXT=spdx with COPYRIGHT writes the package's licence text from SPDX texts kept in build/pkg/licenses (MIT, ISC, Zlib, BSD-2/3-Clause, GPL-2.0/3.0, LGPL-2.0/2.1), and every build checks that the payload holds a non-empty licence text. COMPAT-NOTICES no longer counts as one.

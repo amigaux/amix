@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-14 — packager docs for licence texts and drafts; libjpeg names its licence text (b283c610, 6393420d)
+
+- README, CONTRIBUTING and docs/first-package.md describe `LICENSE_TEXT`, `COPYRIGHT`, draft builds and `COMPAT=bzero`.
+- libjpeg names its README as its licence text. libjpeg 9f-1 is not rebuilt; its bytes are unchanged.
+
 ## 2026-12-13 — docs for licence texts, draft builds and COMPAT=bzero (867310af, a9dad659)
 
 The README, CONTRIBUTING and docs/first-package.md describe the licence text by LICENSE_TEXT (upstream's, a payload path, or spdx with COPYRIGHT), the first build of a new directory as a draft, files/ for what the stage hook installs as is, the variables that belong in build.sh, and COMPAT=bzero. libjpeg names its README as its licence text; no byte of the package changes.
