@@ -178,7 +178,11 @@ PKGTRANS="$HOSTBIN/pkgtrans"
 # a several-name remove on its own), and only from an engine that takes it
 # (APKGENG 1.12.13 beside the default one, a pkgrm set in apkg.conf; never
 # the stock one).
-VER_APKG="0.3.32"
+# 0.3.33 (2026-12-15): 0.3.32 with the release line's 0.3.18.4 in this
+# line's form: the compose check already refuses a remove that leaves a
+# module without one it names in depend= (kbootset's gate 3); apkg.1 says
+# so, and how a system an older apkg left that way gets out.
+VER_APKG="0.3.33"
 # VER_ENG: 1.12.1 (2026-10-05) -- the first engine mint whose binaries carry
 # no 68060-unimplemented integer instruction (heirloom/amix-cc expands the
 # 64-bit multiply; scan060 gates it below).  1.12.0 names TWO different
@@ -250,7 +254,7 @@ VER_ENG="1.12.13"
 # file's last commit (which every arm here shares).  EPOCH_ENG:
 # 2026-12-15 00:00:00 UTC, the day 1.12.13 was set (1.12.12's and 1.12.11's 1796688000, 1.12.10's was 1793923200, 1.12.9's 1793836800,
 # 1.12.7's and 1.12.8's 1793750400, 1.12.6's 1793577600, 1.12.5's 1793318400); EPOCH_APKG: 2026-12-15
-# 00:00:00 UTC, the day 0.3.32 was set (0.3.31's was 1797120000, 0.3.30's 1796947200, 0.3.27 to 0.3.29's was 1796774400, 0.3.24 to 0.3.26's was 1796688000, 0.3.20 to 0.3.23's was 1796515200, 0.3.19's was 1796083200, 0.3.18's was 1795996800, 0.3.17's 1795910400, 0.3.16's 1795737600, 0.3.15's 1795651200, 0.3.14's 1795478400, 0.3.12 and 0.3.13's 1794700800, 0.3.7 to 0.3.11's 1793750400, 0.3.6's 1793577600, 0.3.5's
+# 00:00:00 UTC, the day 0.3.33 was set (0.3.32's too; 0.3.31's was 1797120000, 0.3.30's 1796947200, 0.3.27 to 0.3.29's was 1796774400, 0.3.24 to 0.3.26's was 1796688000, 0.3.20 to 0.3.23's was 1796515200, 0.3.19's was 1796083200, 0.3.18's was 1795996800, 0.3.17's 1795910400, 0.3.16's 1795737600, 0.3.15's 1795651200, 0.3.14's 1795478400, 0.3.12 and 0.3.13's 1794700800, 0.3.7 to 0.3.11's 1793750400, 0.3.6's 1793577600, 0.3.5's
 # 1793491200, 0.3.4's
 # 1793318400).  The other arms roll without one, as before.
 EPOCH_APKG=1797292800
@@ -742,6 +746,8 @@ EOF
   # other payload byte is 0.3.30's.
   # Version 0.3.32 (2026-12-15).  The apkg binary and apkg.1 change; every
   # other payload byte is 0.3.31's.
+  # Version 0.3.33 (2026-12-15).  The apkg binary (its version) and apkg.1
+  # change; every other payload byte is 0.3.32's.
   { printf 'APKG: the apkg client, contents-fsck and amix-sadm-migrate, MIT.\n'
     printf 'Source: https://github.com/amigaux/amix, in userland/pkgtools.\n\n'
     cat "$REPO/src/apkg/LICENSE"; } > "$A/copyright"

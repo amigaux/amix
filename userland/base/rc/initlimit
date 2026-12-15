@@ -1,0 +1,72 @@
+#!/sbin/sh
+# initlimit -- run a command init starts with the file size limit a login
+# gets: ULIMIT in /etc/default/login.
+#
+#   /sbin/initlimit command [argument ...]
+#
+# login(1) sets the file size limit of each login, soft and hard, to ULIMIT
+# (512-byte blocks). What init starts otherwise keeps the kernel's 524288
+# blocks (256 MiB): the boot scripts, and through them cron, inetd (rsh,
+# rexec), dropbear's ssh sessions and the display manager's X sessions. The
+# base package's /etc/inittab runs its entries through initlimit, so they
+# get the login's value, read from the same line.
+#
+# The first ULIMIT= line counts, as for login. Its value, the first word
+# after the =, must be 1 to 9 digits, not all 0, and taken by the shell's
+# ulimit; with no file, no such line or another value nothing is changed. Either way
+# the command then replaces this shell (exec), so init waits for, or starts
+# again, the command itself. Built-ins only: it runs before /usr may be
+# mounted. Page initlimit(1M).
+#
+# MIT licence: /opt/amix/doc/amix-base/LICENSE (LICENSE at the top of the
+# repository).
+
+INITLIMIT_FILE=${INITLIMIT_FILE:-/etc/default/login}
+
+if [ $# -eq 0 ]
+then
+	echo "usage: initlimit command [argument ...]" >&2
+	exit 2
+fi
+
+# The value, in a subshell of its own: IFS and set -- stay there. IFS is
+# = for the read alone: the Bourne shell splits every word on IFS, the =
+# of a test as well. Plain [0-9] patterns, one for each length, so no
+# shell's [!...] is relied on.
+v=
+if [ -f "$INITLIMIT_FILE" ] && [ -r "$INITLIMIT_FILE" ]
+then
+	v=`
+	while :
+	do
+		k= x=
+		IFS='='
+		read k x
+		e=$?
+		IFS=' 	
+'
+		if [ "$k" = ULIMIT ]
+		then
+			set -- = $x
+			case $2 in
+			[0-9]|[0-9][0-9]|[0-9][0-9][0-9]|[0-9][0-9][0-9][0-9]|[0-9][0-9][0-9][0-9][0-9]|[0-9][0-9][0-9][0-9][0-9][0-9]|[0-9][0-9][0-9][0-9][0-9][0-9][0-9]|[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]|[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9])
+				case $2 in
+				*[1-9]*)
+					echo "$2"
+					;;
+				esac
+				;;
+			esac
+			break
+		fi
+		[ $e -eq 0 ] || break
+	done < "$INITLIMIT_FILE"
+	`
+fi
+
+# a value the kernel refuses would end this shell: try it in a subshell
+if [ -n "$v" ] && (ulimit $v) > /dev/null 2>&1
+then
+	ulimit $v
+fi
+exec "$@"

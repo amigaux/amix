@@ -9,6 +9,7 @@ group(4)         group - the group file
 ifdown(1m)       ifup, ifdown - bring network interfaces up or down
 ifup(1m)         ifup, ifdown - bring network interfaces up or down
 inittab(4)       inittab - what init starts, at boot and at each run level
+initlimit(1m)    initlimit - run what init starts with the file size limit of a login
 initwait(1m)     initwait - change the run level, and see that init does it (the last step of shutdown)
 interfaces(4)    interfaces - how each network interface is set up at boot
 link.d(4)        link.d - the network drivers present, one file each

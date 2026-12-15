@@ -1,3 +1,14 @@
+## 2026-12-15 — apkg 0.3.33 on next: the release line's 0.3.18.4 in this line's form (merge of master db7b270d)
+
+- apkg 0.3.33 is 0.3.32 with the man page of the release line's 0.3.18.4. On this line the compose check already refuses a remove that leaves a module without one it names in depend= (kbootset's gate 3 on the shadow root, exit 7, nothing removed), so 0.3.18.4's own depend= reader is not taken. apkg.1 and the READMEs say so, and how a system an older apkg left without the module gets out (apkg install of it again).
+- kbootset-consumer checks it against the real kbootset: remove, by pkginst, under --force-remove-essential and purge are refused at gate 3; a disabled dependent lets it go; the way out; both in one call make one generation.
+
+## 2026-12-15 — apkg 0.3.18.4: remove keeps a module another module depends on (pkgtools-rel c7e87724, da273918)
+
+- `apkg remove` and `apkg purge` refuse a kernel module that another installed module names in depend=, before anything is touched: one line names the module that needs it and what to remove first, exit 5. kbootset would refuse the next boot generation otherwise, with the package already gone.
+- A system already in that state gets out with `apkg install` of the removed module; apkg(1) and the README say so.
+- apkg reads the module data kbootset reads; a test runs the case against the real tool. Removal of a module nothing depends on is unchanged.
+- Package: APKG-0.3.18.4 0eec3f89 (md5 cbbef1b4). Rows E12171g, E12172g on both kernels.
 ## 2026-12-15 — apkg 0.3.32 and APKGENG 1.12.13 on next: pkgrm keeps essential and kernel-space packages (merge of master 8b767e3a)
 
 - APKGENG 1.12.13 from the release line, the same heirloom tree: the engine's pkgrm refuses a package whose installed pkginfo says APKG_ESSENTIAL=yes and one with a kernel-space record, unless given -E.

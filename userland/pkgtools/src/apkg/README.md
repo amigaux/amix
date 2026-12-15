@@ -121,6 +121,16 @@ NOTES.md 2026-10-25 is the record of what was built and how it was tested.
   0644 root root`), which pkgadd makes and the contents database records
   (the install record's `file` lines stay plain files); anything else,
   including a `c` in a kernel or loader package, refuses with exit 3.
+- **A module another one needs stays.**  `remove` (and `purge`) of a
+  module package whose module another installed, not disabled module
+  names in `depend=` is refused by the compose check: kbootset's gate 3
+  on the shadow root names the module that needs it, and nothing is
+  removed (exit 7).  `--force-remove-essential` does not override it;
+  removing both in one call is one generation.  The release line's apkg
+  reads `depend=` itself from 0.3.18.4 (exit 5), as the 1.1 kbootset has
+  no dry compose.  A system an older apkg or a hand `pkgrm` left with the
+  module gone (every build refused at gate 3, the committed generation
+  still boots) gets out with `apkg install` of the module package again.
 - **Records.** `/var/apkg/kpkg/<pkginst>` after each pkgadd (C2-2 v4: the file is
   named by `pkginst=`, else the name, so a long name and its `.new` cannot collide
   on an s5 root's 14 characters; the full name is the `name` line), with one

@@ -1,0 +1,198 @@
+.TH INITLIMIT 1M "15 December 2026" "amix-base"
+.SH NAME
+initlimit \- run what init starts with the file size limit of a login
+.SH SYNOPSIS
+.B /sbin/initlimit
+.I command
+.RI [ argument " ...]"
+.SH DESCRIPTION
+.BR login (1)
+sets the file size limit of each login, the soft and the hard limit alike,
+to
+.B ULIMIT
+in
+.B /etc/default/login
+.RB ( default (4)):
+with the base package, 4194303 blocks of 512 bytes, the largest file the
+ufs file system holds (2 GiB less 512 bytes).
+A process that
+.B init
+starts by another way than a login keeps the kernel's own limit, 524288
+blocks (256 MiB), with no hard limit: the boot scripts, and what they
+start, which is
+.BR cron (1M)
+and its jobs,
+.BR inetd (1M)
+and so
+.B rsh
+and
+.BR rexec ,
+the ssh server and every ssh session, and the display manager with the X
+sessions it starts.
+Writing a bigger file there fails: a program run from
+.BR sh (1)
+or
+.BR ksh (1)
+reports
+.B "File too large"
+(EFBIG), and under
+.B bash
+it is killed with SIGXFSZ.
+.PP
+.B initlimit
+reads the same line, sets the limit, soft and hard, to its value as
+.B login
+does, and then runs
+.I command
+with its arguments in its own place
+.RB ( exec ),
+so that
+.B init
+waits for, or starts again, the command itself.
+The base package's
+.B /etc/inittab
+runs each entry that starts lasting processes through it
+.RB ( inittab (4)):
+.BR /etc/sysinit ,
+.BR /etc/brc ,
+the
+.B rc
+scripts, the power-failure shutdown,
+.BR sac (1M),
+so that everything the boot starts has the limit of a login.
+The console login is left as it is:
+.B login
+sets the limit itself.
+.PP
+The hard limit becomes the same value.
+A process may lower its limit, but only
+.B root
+can raise it above
+.BR ULIMIT ;
+before, the hard limit of what the boot started was unlimited, and any user
+could raise the soft one.
+With 4194303 that loses next to nothing: no ufs file can be more than 511
+bytes bigger.
+.SS The value
+The first line that starts with
+.B ULIMIT=
+counts, as for
+.BR login ;
+its value is the first word after the
+.BR = .
+It must be 1 to 9 digits, not all 0, and a value the shell's
+.B ulimit
+takes.
+When there is no
+.BR /etc/default/login ,
+no such line (the system's own file has it commented out), or another
+value,
+.B initlimit
+changes nothing and still runs
+.IR command .
+.PP
+A change of
+.B ULIMIT
+applies to each new login at once, and to what the boot starts from the
+next boot on.
+.SS Reading the limit
+.B sh
+and
+.B ksh
+count 512-byte blocks,
+.B bash
+1024-byte blocks: with the base package's value,
+.B ulimit
+in
+.B sh
+prints 4194303,
+.B "ulimit \-f"
+in
+.B ksh
+4194303, and in
+.B bash
+2097151.
+.B "ulimit \-Hf"
+prints the hard limit, in the same blocks.
+.SS An edited /etc/inittab
+An update of the base package keeps an
+.B /etc/inittab
+that has been edited, puts its new file beside it as
+.BR /etc/inittab.new ,
+and says so; when the kept file does not run
+.BR initlimit ,
+one more line says that what the boot starts keeps the 256 MiB limit.
+To have the limit there, put
+.B /sbin/initlimit
+before the command of the same entries as
+.B /etc/inittab.new
+does, for example
+.PP
+.nf
+.ft CW
+s2:23:wait:/sbin/initlimit /etc/rc2 >/dev/console 2>&1 </dev/console
+.ft R
+.fi
+.PP
+and reboot.
+.SS When /sbin/initlimit is missing
+The package lays
+.B /sbin/initlimit
+before its
+.BR /etc/inittab ,
+so an update stopped half-way leaves the old file, which does not need it.
+Should the program be gone while the entries name it, none of them runs:
+no
+.BR /etc/sysinit ,
+so no file system check; no
+.B rc
+script, so no file systems besides the root, no network, no daemons; and
+.B sac
+is started again and again until
+.B init
+gives up on it for a while.
+Shutting down does not halt the machine either, as
+.B rc0
+does not run.
+The console login still works.
+Log in there as
+.B root
+and either put the program back (from a backup, or by adding the base
+package again with
+.BR "pkgadd \-d" ),
+or take the word
+.B /sbin/initlimit
+out of the entries:
+.PP
+.nf
+.ft CW
+sed 's|:/sbin/initlimit |:|' /etc/inittab > /tmp/inittab
+cp /tmp/inittab /etc/inittab
+.ft R
+.fi
+.PP
+then
+.B "init 6"
+to start again.
+.SH EXIT STATUS
+That of
+.IR command ;
+2, with a usage line, when no
+.I command
+is given.
+.SH FILES
+.TP
+.B /etc/default/login
+the
+.B ULIMIT
+line.
+.TP
+.B /etc/inittab
+the entries that run
+.BR initlimit .
+.SH SEE ALSO
+.BR init (1M),
+.BR login (1),
+.BR sh (1),
+.BR default (4),
+.BR inittab (4)

@@ -1,4 +1,4 @@
-.TH INITTAB 4 "31 October 2026" "amix-base"
+.TH INITTAB 4 "15 December 2026" "amix-base"
 .SH NAME
 inittab \- what init starts, at boot and at each run level
 .SH SYNOPSIS
@@ -10,7 +10,9 @@ reads
 at boot and whenever the run level changes, and starts, waits for or
 restarts the commands it lists.
 The file shipped with the base package is the system's own, from release
-2.1p2a, with one line added.
+2.1p2a, with one line added and
+.B /sbin/initlimit
+put before the command of ten entries (below).
 .SS Format
 Each entry is one line of four fields separated by colons:
 .PP
@@ -100,7 +102,8 @@ and
 linked to the console);
 .IP \(bu 3
 .BR /etc/sysinit ,
-the system's own early checks.
+the system's own early checks, which also starts the floppy and the screen
+menu daemons.
 .PP
 After them come
 .B /etc/brc
@@ -121,9 +124,47 @@ Logins on the serial ports and the other screens are set up with
 .BR pmadm (1M),
 not here.
 .PP
+Each of these, from
+.B /etc/sysinit
+on, but the console login, runs through
+.BR initlimit (1M),
+as in
+.PP
+.nf
+.ft CW
+s2:23:wait:/sbin/initlimit /etc/rc2 >/dev/console 2>&1 </dev/console
+.ft R
+.fi
+.PP
+.B initlimit
+sets the file size limit, soft and hard, to
+.B ULIMIT
+of
+.B /etc/default/login
+.RB ( default (4)),
+the value a login gets, and runs the command in its place.
+So the boot scripts and everything they start (the ssh server and its
+sessions, cron, inetd, the display manager and its X sessions) may write
+files as big as a login may, not only up to the kernel's 256 MiB.
+The
+.BR dlm ,
+.B autopush
+and console set-up entries start nothing that stays, and are as before;
+so is the console login, as
+.B login
+sets the limit itself.
+A line added for a command of your own gets the same limit when it starts
+with
+.BR /sbin/initlimit .
+.PP
 An update of the base package keeps an edited
 .B /etc/inittab
 and puts the new default beside it as
+.BR /etc/inittab.new ;
+when the kept file does not run
+.BR initlimit ,
+the update says that what the boot starts keeps the 256 MiB limit until its
+entries do, as in
 .BR /etc/inittab.new .
 .PP
 The system's own page for this file, where it is installed, is shown by
@@ -134,4 +175,6 @@ The system's own page for this file, where it is installed, is shown by
 this file.
 .SH SEE ALSO
 .BR init (1M),
-.BR sh (1)
+.BR initlimit (1M),
+.BR sh (1),
+.BR default (4)

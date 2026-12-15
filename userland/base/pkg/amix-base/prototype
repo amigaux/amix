@@ -24,6 +24,7 @@ f none /usr/sbin/ntpsync 0555 root sys
 f none /usr/sbin/initwait 0555 root sys
 f none /usr/sbin/shutdown 0755 root sys
 l none /sbin/shutdown=/usr/sbin/shutdown
+f none /sbin/initlimit 0555 root sys
 f none /etc/rc2.d/S01MOUNTFSYS 0744 root sys
 l none /etc/init.d/MOUNTFSYS=/etc/rc2.d/S01MOUNTFSYS
 l none /etc/rc1.d/S01MOUNTFSYS=/etc/rc2.d/S01MOUNTFSYS
@@ -82,6 +83,7 @@ f none /opt/amix/man/1m/ifup 0644 root bin
 f none /opt/amix/man/1m/ifdown 0644 root bin
 f none /opt/amix/man/1m/ntpsync 0644 root bin
 f none /opt/amix/man/1m/initwait 0644 root bin
+f none /opt/amix/man/1m/initlimit 0644 root bin
 f none /opt/amix/man/4/rc.conf 0644 root bin
 f none /opt/amix/man/4/interfaces 0644 root bin
 f none /opt/amix/man/4/link.d 0644 root bin

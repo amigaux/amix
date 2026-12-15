@@ -1,4 +1,4 @@
-.TH DEFAULT 4 "31 October 2026" "amix-base"
+.TH DEFAULT 4 "15 December 2026" "amix-base"
 .SH NAME
 default \- the settings system commands start from
 .SH SYNOPSIS
@@ -25,13 +25,29 @@ read by
 for every login:
 .TP
 .BI ULIMIT= blocks
-the largest file a login's processes may write, in 512-byte blocks.
+the largest file a login's processes may write, in 512-byte blocks; the
+soft and the hard limit both become this value, so a user may lower it but
+only
+.B root
+can raise it again.
 The base package sets
 .BR 4194303 ,
 the largest file the ufs file system holds (2 GiB less 512 bytes); the
 system's own file leaves the line commented out, and a login is then held
 to the kernel's 524288 blocks (256 MiB), so writing a bigger file fails
 (EFBIG).
+.RS
+.PP
+The same value is the limit of everything the boot starts: the entries of
+.B /etc/inittab
+run through
+.BR initlimit (1M),
+which reads this line, so the boot scripts and what they start (the ssh
+server and its sessions, cron and its jobs, inetd with rsh and rexec, the
+display manager and its X sessions) have it too, from the next boot on.
+Without the line, or with a value that is not 1 to 9 digits, they keep the
+kernel's 256 MiB.
+.RE
 .TP
 .BI CONSOLE= device
 when set,
@@ -69,5 +85,7 @@ and puts the new default beside it as
 the settings of
 .BR login .
 .SH SEE ALSO
+.BR initlimit (1M),
 .BR login (1),
-.BR ulimit (1)
+.BR ulimit (1),
+.BR inittab (4)

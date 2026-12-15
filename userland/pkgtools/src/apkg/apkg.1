@@ -1,6 +1,6 @@
 .\" apkg.1 - manual page for apkg, the Amix remote package client.
 .\" Copyright (c) 2026 Jussi Alanärä.  MIT license - see LICENSE.
-.TH APKG 1 "December 2026" "apkg 0.3.32" "Amix User Commands"
+.TH APKG 1 "December 2026" "apkg 0.3.33" "Amix User Commands"
 .SH NAME
 apkg \- remote package client for Amiga Unix (SVR4)
 .SH SYNOPSIS
@@ -275,6 +275,21 @@ it is removed with
 .B pkgrm
 of the instance owning its recorded files, its record is deleted, and
 the next generation is built and committed without it.
+The compose check builds that generation first (see
+.BR "KERNEL SPACE" ):
+a module package whose module another installed module that is not
+disabled names in
+.B depend=
+(the module object's
+.BR .moddata )
+is refused there by kbootset's gate 3, whose line names the module that
+needs it, and nothing is removed (exit 7); kbootset would refuse every
+later generation without it.  Remove that package first, then this
+one, or both in one call.
+.B \-\-force\-remove\-essential
+does not override it, and
+.B purge
+refuses the same way.
 An essential package is refused (see
 .BR "ESSENTIAL PACKAGES" ).
 For these two kinds, kernel space and an essential package under
@@ -925,6 +940,23 @@ every installed module that does not fit the installed kernel of its
 line and what to do (upgrade, or remove it), or says that every module
 fits and kbootset's own line names the gate.  The generation committed
 before stays in the boot store and still boots.
+.PP
+.B "A module removed under another one."
+The release line's apkg before 0.3.18.4, or a
+.B pkgrm
+typed by hand, removes a module that another installed module depends on
+(monsw under z3660rtg).  kbootset's gate 3 then refuses every later
+generation, and the compose check refuses every kernel-space transaction
+that leaves the dependent without it (exit 7, kbootset's line names
+both).  The committed generation still boots.  To get out, install the module
+package again
+.RB ( "apkg install monsw-k30" ,
+or
+.B monsw-k46
+on the 68040/68060 kernel): the generation is built and committed with
+it, as before the remove.  To be without both, remove the dependent
+package instead
+.RB ( "apkg remove z3660rtg-k30" ).
 .PP
 .B "One kernel package per line."
 Every kernel package of a line, a static

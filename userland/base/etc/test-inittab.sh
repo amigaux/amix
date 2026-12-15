@@ -1,6 +1,8 @@
 #!/bin/sh
-# test-inittab.sh -- amix-base's /etc/inittab is the stock file with exactly
-# one line added: C3-5 section 5's dlm entry, as the first sysinit entry.
+# test-inittab.sh -- amix-base's /etc/inittab is the stock file with one
+# line added, C3-5 section 5's dlm entry as the first sysinit entry, and
+# /sbin/initlimit put before the command of the entries that start lasting
+# processes, nothing else.
 #
 #   sh userland/base/etc/test-inittab.sh
 #
@@ -28,9 +30,22 @@ want=$(sed -n 's/^.*`\(dlm::sysinit:[^`]*\)`.*$/\1/p' "$C35" | sort -u)
 # the first sysinit entry, after the initdefault line
 [ "$(awk -F: '$3 == "sysinit" { print NR; exit }' "$T/inittab")" = 2 ] && ok || bad "the dlm line is not the first sysinit entry"
 case $(sed -n 1p "$T/inittab") in *:initdefault:*) ok ;; *) bad "line 1 is not initdefault" ;; esac
-# dropping it gives back the stock bytes
-sed 2d "$T/inittab" | cmp -s - "$SYS/etc/inittab" && ok || bad "without line 2 the file is not the stock one"
+# the entries run through initlimit, and only they
+L='/sbin/initlimit '
+got=$(awk -F: -v l="$L" 'index($4, l) == 1 { printf "%s ", $1 }' "$T/inittab")
+[ "$got" = "S2 mt p3 s0 s1 s2 s3 s5 s6 sac " ] && ok || bad "entries through initlimit: [$got]"
+[ "$(grep -c "$L" "$T/inittab")" -eq 10 ] && ok || bad "initlimit elsewhere in the file"
+grep '^s2:23:wait:/sbin/initlimit /etc/rc2 >/dev/console 2>&1 </dev/console$' "$T/inittab" > /dev/null &&
+	ok || bad "the rc2 entry is not as expected"
+# the console login is the stock entry: login sets the limit itself
+grep '^con:123:respawn:/etc/getty console console	# System console' "$T/inittab" > /dev/null &&
+	ok || bad "the console entry is not the stock one"
+# dropping line 2 and the initlimit words gives back the stock bytes
+sed -e 2d -e "s|:$L|:|" "$T/inittab" | cmp -s - "$SYS/etc/inittab" && ok || bad "without line 2 and initlimit the file is not the stock one"
 [ $(($(wc -l < "$T/inittab") - $(wc -l < "$SYS/etc/inittab"))) -eq 1 ] && ok || bad "more than one line added"
+# the wrapper is shipped where the lines say
+grep '^f none /sbin/initlimit 0555 root sys$' "$here/../pkg/amix-base/prototype" > /dev/null &&
+	ok || bad "the prototype has no /sbin/initlimit 0555"
 # a stock file other than the manifest's is refused
 mkdir -p "$T/sys/etc"; cp "$SYS/etc/inittab" "$T/sys/etc/inittab"
 echo "# changed" >> "$T/sys/etc/inittab"

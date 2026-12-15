@@ -1,10 +1,22 @@
 #!/bin/sh
-# postinstall -- amix-base: the mount step's first record of the controller
-# cards (/etc/amix/cards, mountfsys(1M)), from the running kernel, so the
-# first boot after the install already compares against the cards of the
-# system it was installed on. A record already there is left: it may hold a
+# postinstall -- amix-base: one line when the update kept an edited
+# /etc/inittab whose entries do not run /sbin/initlimit, so that the admin
+# knows the boot still starts everything with the kernel's 256 MiB file size
+# limit (initlimit(1M); the conffile class has put the new file beside it as
+# /etc/inittab.new and said so).
+#
+# Then the mount step's first record of the controller cards
+# (/etc/amix/cards, mountfsys(1M)), from the running kernel, so the first
+# boot after the install already compares against the cards of the system
+# it was installed on. A record already there is left: it may hold a
 # change the step has not seen accepted. Not on another root (an image or
 # a medium being built): there the first boot writes it.
+I=${PKG_INSTALL_ROOT:-}/etc/inittab
+if [ -f $I.new ] && grep /sbin/initlimit $I.new > /dev/null 2>&1
+then
+	grep /sbin/initlimit $I > /dev/null 2>&1 ||
+	echo "amix-base: your /etc/inittab is kept; what the boot starts keeps the 256 MiB file size limit until its entries run /sbin/initlimit as in /etc/inittab.new (initlimit(1M))"
+fi
 [ "${PKG_INSTALL_ROOT:-/}" = / ] || exit 0
 R=/etc/amix/cards
 [ -s $R ] && exit 0

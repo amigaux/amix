@@ -47,6 +47,8 @@ stage() {
 	chmod 0755 "$DEST/usr/sbin/shutdown"
 	mkdir -p "$DEST/sbin"
 	ln "$DEST/usr/sbin/shutdown" "$DEST/sbin/shutdown"
+	# what init starts gets a login's file size limit (the inittab entries)
+	put 0555 rc/initlimit /sbin/initlimit
 	# the mount step in the stock MOUNTFSYS's place and shape (S01MOUNTFSYS
 	# the file, init.d/MOUNTFSYS and rc1.d/S01MOUNTFSYS linked to it), and
 	# the directory of its record
@@ -106,6 +108,7 @@ stage() {
 	sh etc/mkprofile.sh "$AMIX_SYSTEM" "$REPO/system/MANIFEST.sha256" "$DEST/etc/profile"
 	chmod 0644 "$DEST/etc/profile"
 	# the stock /etc/inittab with the dlm line first among sysinit (C3-5 5)
+	# and the entries that start lasting processes run through initlimit
 	sh etc/mkinittab.sh "$AMIX_SYSTEM" "$REPO/system/MANIFEST.sha256" "$DEST/etc/inittab"
 	chmod 0664 "$DEST/etc/inittab"
 	# the stock /etc/default/login with a login's file limit at ufs's ceiling
@@ -125,6 +128,7 @@ stage() {
 	put 0644 net/ifdown.1m /opt/amix/man/1m/ifdown
 	put 0644 net/ntpsync.1m /opt/amix/man/1m/ntpsync
 	put 0644 rc/initwait.1m /opt/amix/man/1m/initwait
+	put 0644 rc/initlimit.1m /opt/amix/man/1m/initlimit
 	put 0644 rc/rc.conf.4 /opt/amix/man/4/rc.conf
 	put 0644 net/interfaces.4 /opt/amix/man/4/interfaces
 	put 0644 net/link.d.4 /opt/amix/man/4/link.d
