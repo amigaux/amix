@@ -1,3 +1,10 @@
+## 2026-12-15 — APKGENG 1.12.13 and apkg 0.3.18.3: pkgrm keeps essential and kernel-space packages (pkgtools-rel c6d7bc78)
+
+- APKGENG 1.12.13: the engine's pkgrm refuses a package whose installed pkginfo says APKG_ESSENTIAL=yes and one with a kernel-space record /var/apkg/kpkg/<pkginst> (-R aware), with one line naming apkg, exit 1, nothing removed; new option -E removes it anyway. The stock /usr/sbin/pkgrm is untouched.
+- apkg 0.3.18.3: passes -E for --force-remove-essential and its own kernel-space removal, only to an engine that takes it (APKGENG 1.12.13 beside the default pkgrm, or a pkgrm set in apkg.conf); with an older or the stock engine it runs as before.
+- The catalog names apkg 0.3.18.3 as the engine's floor (apkgeng: apkg>=0.3.18.3; apkg no longer depends on apkgeng), so one `apkg upgrade` from 1.1.4 lays the engine, then apkg. apkg(1), pkgrm(1M) and the README say which command to type.
+- Packages: APKG-0.3.18.3 67ecd52b (md5 99f515c6), APKGENG-1.12.13 5b3295e1 (md5 8672be7a). Rows E12163g-E12166g on both kernels.
+
 ## 2026-12-13 — apkg 0.3.31: an upgrade installs a dependency the new version adds (abfa5829)
 
 When the new version of an installed package names a dependency the system does not have, `apkg upgrade` installs it in the same transaction, before that package, together with its own missing dependencies. The plan and the summary call it "new, needed by <package>". A dependency the catalog cannot supply leaves only that package out, and the rest of the upgrade goes on (exit 5). amix-base is never pulled in. An upgrade that adds no dependency is unchanged. The case was dropbear 2026.94-12, which needs sftp-server. APKG-0.3.31.pkg md5 50e2d88f; APKGENG 1.12.12 unchanged. Tested in emulation on the 68030 kernel only: with the new apkg, and with the released 0.3.18.2 handing over to it.

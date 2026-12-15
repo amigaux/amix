@@ -19,6 +19,8 @@
 .\" CDDL HEADER END
 .\"  Copyright 1989 AT&T  Copyright (c) 2001, Sun Microsystems, Inc.  All Rights Reserved
 .\" Portions Copyright (c) 2007 Gunnar Ritter, Freiburg i. Br., Germany
+.\" Portions Copyright 2026 Jussi Alan\(:ar\(:a.  Amix port changes are listed
+.\" in heirloom/AMIX-PORT.md.
 .\"
 .\" Sccsid @(#)pkgrm.1m	1.8 (gritter) 2/25/07
 .\"
@@ -31,7 +33,7 @@ pkgrm \- remove a package from the system
 .PD 0
 .ad l
 .nh
-\fBpkgrm\fR [\fB\-nv\fR]
+\fBpkgrm\fR [\fB\-Env\fR]
 .\" [\fB\-a\fR \fIadmin\fR]
 .\" [ [\fB\-A\fR | \fB\-M\fR] \fB\-R\fR \fIroot_path\fR]
 [\fB\-R\fR \fIroot_path\fR]
@@ -55,6 +57,29 @@ The default state for the command is in interactive mode, meaning that prompt me
 Non-interactive mode can be requested with the \fB\-n\fR option.
 .PP
 The \fB\-s\fR option can be used to specify the directory from which spooled packages should be removed.
+.PP
+On Amix,
+.IR apkg (1)
+removes packages and keeps what goes with them, and
+\fBpkgrm\fR does not remove two kinds of package that
+\fBapkg remove\fR looks after:
+.IP \(bu 3
+a package whose installed
+.IR pkginfo (5)
+says \fBAPKG_ESSENTIAL=yes\fR (any value but empty or \fBno\fR):
+the system may not boot without it, and
+\fBapkg remove\fR refuses it unless given \fB\-\-force\-remove\-essential\fR;
+.IP \(bu 3
+a kernel-space package, one with a record
+\fIroot_path\fR\fB/var/apkg/kpkg/\fR\fIpkginst\fR
+(for an instance \fIpkginst\fR\fB.\fR\fIn\fR, the record of \fIpkginst\fR):
+the record and the boot generation are \fBapkg\fR's, and
+\fBapkg remove\fR deletes the record and builds the next generation without the package.
+.PP
+Such a package is kept with one line saying why, exit status 1, and nothing removed.
+As after any failed removal, with \fB\-n\fR the packages named after it are not removed,
+and without \fB\-n\fR \fBpkgrm\fR asks whether to go on.
+\fB\-E\fR removes it anyway.
 .PP
 Certain unbundled and third-party packages are no longer entirely compatible with the latest version of \fBpkgrm\fR.
 These packages require user interaction throughout the removal and not just at the very beginning.
@@ -83,6 +108,12 @@ Instruct \fBpkgrm\fR not to use the \fB$\fR\fIroot_path\fR\fB/etc/vfstab\fR file
 This option assumes the mount points are correct on the server
 and it behaves consistently with Solaris 2.5 and earlier releases.
 ..
+.TP 13
+.B \-E
+Remove a package that the guards above keep: an essential package, or one with a kernel-space record.
+\fBapkg\fR passes it for \fB\-\-force\-remove\-essential\fR and for its own kernel-space removal.
+A kernel-space package removed with \fB\-E\fR by hand leaves its record behind, and the next boot set refuses it;
+use \fBapkg remove\fR.
 .TP 13
 .B \-n
 Non-interactive mode.
@@ -148,7 +179,7 @@ The following exit values are returned:
 Successful completion.
 .TP
 .B 1
-Fatal error.
+Fatal error, or a package kept by the guards (see \fB\-E\fR).
 .TP
 .B 2
 Warning.
@@ -165,6 +196,7 @@ Reboot after removal of all packages.
 .B 20
 Reboot after removal of this package.
 .SH SEE ALSO
+.IR apkg (1),
 .IR pkginfo (1),
 .IR pkgmk (1),
 .IR pkgparam (1),

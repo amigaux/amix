@@ -1950,7 +1950,8 @@ if [ -x "$HB/pkgmk" ] && command -v fakeroot >/dev/null 2>&1 &&
         bash -c "test ! -e '$R1/var/apkg/admin.new' && test -z \"\$(cat '$R1/var/sadm/conffiles/PENDING' 2>/dev/null)\""
     chk "$R1"; check "  ... plain pkgchk APKG clean" test $? -eq 0
     # pkgrm keeps both edits and their baselines, drops the .new files
-    fr "$HB/pkgrm" -R "$R1" -n -a "$S23/admin" APKG >"$WORK/t23.rm" 2>&1
+    # (-E: APKG is essential, and the engine keeps it without -E, T42)
+    fr "$HB/pkgrm" -R "$R1" -n -E -a "$S23/admin" APKG >"$WORK/t23.rm" 2>&1
     check "pkgrm APKG with both files edited: rc 0" test $? -eq 0
     check "  ... both edited files are kept" \
         bash -c "test \"\$(cat '$R1/etc/apkg.conf')\" = '$EDIT' && test -f '$R1/var/apkg/admin'"
@@ -2968,9 +2969,9 @@ if [ -x "$HB/pkgmk" ] && [ -x "$HB/pkgtrans" ] && [ -x "$APKGH" ] &&
         echo "#kpkg kmod-k46 1.0 role=module line=k46 kabi=k46.1.0 pin=gcc-x size=$(wc -c < "$S34/ks/pkgs/kmod46-1.0.pkg") sha256=$(sha256sum < "$S34/ks/pkgs/kmod46-1.0.pkg" | cut -c1-64) file=kmod46-1.0.pkg pkginst=kmod46"
         echo "#end kpkg"; } > "$S34/ks/catalog"
     printf '%s  catalog\n' "$(md5sum < "$S34/ks/catalog" | cut -c1-32)" > "$S34/ks/catalog.md5"
-    toy34 APKG 0.3.6 "$S34/ap/APKG-0.3.6.pkg"
+    toy34 APKG 0.3.36 "$S34/ap/APKG-0.3.36.pkg"
     toy34 APKGENG 1.12.6 "$S34/ap/APKGENG-1.12.6.pkg"
-    md5sum < "$S34/ap/APKG-0.3.6.pkg" | cut -c1-32 > "$S34/ap/APKG-0.3.6.pkg.md5"
+    md5sum < "$S34/ap/APKG-0.3.36.pkg" | cut -c1-32 > "$S34/ap/APKG-0.3.36.pkg.md5"
     toy34 core 2.1 "$S34/st/core-2.1.pkg" "" "$S34/p.elf"
     f="$S34/st/core-2.1.pkg"
     printf '# toy lock\ncore-2.1.pkg %s %s %s\n' "$(wc -c < "$f")" "$(md5sum < "$f" | cut -c1-32)" \
@@ -2998,9 +2999,9 @@ if [ -x "$HB/pkgmk" ] && [ -x "$HB/pkgtrans" ] && [ -x "$APKGH" ] &&
     check "a clean assembly: rc 0" test $? -eq 0
     C34="$S34/out/1.1/catalog"
     check "  ... one catalog: userland, kspace, base/ and stock/ rows, the kpkg line" \
-        bash -c "grep -q '^zlibt|1.0|' '$C34' && grep -q '^ktool|' '$C34' && grep -q '^apkg|0.3.6|APKG|base/APKG-0.3.6.pkg|' '$C34' && grep -q '^apkgeng|1.12.6|' '$C34' && grep -q '|stock/core-2.1.pkg|' '$C34' && grep -q '^#kpkg kmod-k46 1.0 ' '$C34'"
+        bash -c "grep -q '^zlibt|1.0|' '$C34' && grep -q '^ktool|' '$C34' && grep -q '^apkg|0.3.36|APKG|base/APKG-0.3.36.pkg|' '$C34' && grep -q '^apkgeng|1.12.6|' '$C34' && grep -q '|stock/core-2.1.pkg|' '$C34' && grep -q '^#kpkg kmod-k46 1.0 ' '$C34'"
     check "  ... every file at pkgs/<filename>, byte for byte" \
-        bash -c "cmp -s '$S34/ap/APKG-0.3.6.pkg' '$S34/out/1.1/pkgs/base/APKG-0.3.6.pkg' && cmp -s '$S34/st/core-2.1.pkg' '$S34/out/1.1/pkgs/stock/core-2.1.pkg' && cmp -s '$S34/ks/pkgs/kmod46-1.0.pkg' '$S34/out/1.1/pkgs/kmod46-1.0.pkg' && test ! -e '$S34/out/1.1/pkgs/deps.conf'"
+        bash -c "cmp -s '$S34/ap/APKG-0.3.36.pkg' '$S34/out/1.1/pkgs/base/APKG-0.3.36.pkg' && cmp -s '$S34/st/core-2.1.pkg' '$S34/out/1.1/pkgs/stock/core-2.1.pkg' && cmp -s '$S34/ks/pkgs/kmod46-1.0.pkg' '$S34/out/1.1/pkgs/kmod46-1.0.pkg' && test ! -e '$S34/out/1.1/pkgs/deps.conf'"
     check "  ... the userland catalog's fstype block is carried, after the rows and before the kpkg block" \
         bash -c "grep -A1 -x '#ext fstype 1' '$C34' | grep -qx '#fstype ufst ufs' && test \$(grep -n -x '#ext fstype 1' '$C34' | cut -d: -f1) -gt \$(grep -n '^zlibt|' '$C34' | cut -d: -f1) && test \$(grep -n -x '#ext fstype 1' '$C34' | cut -d: -f1) -lt \$(grep -n -x '#ext kpkg 1' '$C34' | cut -d: -f1)"
     # the installed sizes: gen-catalog --isize's, the install CD's way
@@ -3059,9 +3060,9 @@ if [ -x "$HB/pkgmk" ] && [ -x "$HB/pkgtrans" ] && [ -x "$APKGH" ] &&
     cp "$S34/ul/pkgs/zlibt-1.0.pkg" "$S34/zl.save"; printf 'x' >> "$S34/ul/pkgs/zlibt-1.0.pkg"
     t34no 1 "a row whose file differs: refused" "zlibt 1.0: zlibt-1.0.pkg is"
     cp "$S34/zl.save" "$S34/ul/pkgs/zlibt-1.0.pkg"
-    echo "deadbeefdeadbeefdeadbeefdeadbeef" > "$S34/ap/APKG-0.3.6.pkg.md5"
-    t34no 1 "an --apkg file its .md5 sidecar disagrees with: refused" "APKG-0.3.6.pkg.md5 says"
-    md5sum < "$S34/ap/APKG-0.3.6.pkg" | cut -c1-32 > "$S34/ap/APKG-0.3.6.pkg.md5"
+    echo "deadbeefdeadbeefdeadbeefdeadbeef" > "$S34/ap/APKG-0.3.36.pkg.md5"
+    t34no 1 "an --apkg file its .md5 sidecar disagrees with: refused" "APKG-0.3.36.pkg.md5 says"
+    md5sum < "$S34/ap/APKG-0.3.36.pkg" | cut -c1-32 > "$S34/ap/APKG-0.3.36.pkg.md5"
     mkdir -p "$S34/ul2/pkgs"; cp -r "$S34/ul/pkgs/." "$S34/ul2/pkgs/"; toy34 ktool 2.0 "$S34/ul2/pkgs/ktool-2.0.pkg"
     python3 "$GEN" --packages-conf none -o "$S34/ul2" "$S34/ul2/pkgs" >/dev/null 2>&1
     t34no 1 "one name in two inputs, another version: refused, naming both" \
@@ -3137,16 +3138,16 @@ if [ -x "$HB/pkgmk" ] && [ -x "$HB/pkgtrans" ] && [ -x "$APKGH" ] &&
         bash -c "test $? -eq 0 && grep -q 'not scanned, an ELF for another machine: xelf-1.0.pkg!.*opt/xelf.elf' '$WORK/t34.xe'"
 
     # the next release: the published tree is an input, and stays
-    rm -f "${S34:?}/ap/APKG-0.3.6.pkg" "${S34:?}/ap/APKG-0.3.6.pkg.md5"; toy34 APKG 0.3.10 "$S34/ap/APKG-0.3.10.pkg"
+    rm -f "${S34:?}/ap/APKG-0.3.36.pkg" "${S34:?}/ap/APKG-0.3.36.pkg.md5"; toy34 APKG 0.3.100 "$S34/ap/APKG-0.3.100.pkg"
     ar34 "$S34/out3/1.1" --previous "$S34/out/1.1" >"$WORK/t34.p" 2>&1
     check "with --previous and a newer APKG: rc 0" test $? -eq 0
     C3="$S34/out3/1.1/catalog"
-    check "  ... the live row is the newer one (0.3.10 after 0.3.6, as apkg compares)" \
-        bash -c "grep -q '^apkg|0.3.10|APKG|base/APKG-0.3.10.pkg|' '$C3' && test \$(grep -c '^apkg|' '$C3') = 1"
+    check "  ... the live row is the newer one (0.3.100 after 0.3.36, as apkg compares)" \
+        bash -c "grep -q '^apkg|0.3.100|APKG|base/APKG-0.3.100.pkg|' '$C3' && test \$(grep -c '^apkg|' '$C3') = 1"
     check "  ... the published row is kept verbatim in the older block" \
         bash -c "grep -qx \"#old \$(grep '^apkg|' '$C34')\" '$C3' && grep -qx '#ext older 1' '$C3' && grep -qx '#end older' '$C3'"
     check "  ... the published file stays, byte for byte, and every other row is as published" \
-        bash -c "cmp -s '$S34/out/1.1/pkgs/base/APKG-0.3.6.pkg' '$S34/out3/1.1/pkgs/base/APKG-0.3.6.pkg' && diff <(grep -v '^apkg|\|^#isize apkg ' '$C34') <(grep -v '^apkg|\|^#isize apkg \|^#ext older\|^#old \|^#end older' '$C3') >/dev/null"
+        bash -c "cmp -s '$S34/out/1.1/pkgs/base/APKG-0.3.36.pkg' '$S34/out3/1.1/pkgs/base/APKG-0.3.36.pkg' && diff <(grep -v '^apkg|\|^#isize apkg ' '$C34') <(grep -v '^apkg|\|^#isize apkg \|^#ext older\|^#old \|^#end older' '$C3') >/dev/null"
     check "  ... apkg reads one row per name (the older block is skipped)" \
         grep -q "apkg reads the tree: catalog updated: 6 packages, 1 kernel-space" "$WORK/t34.p"
     # make dist's catalogs have no #isize lines and a tree's has: not a note.
@@ -3154,7 +3155,7 @@ if [ -x "$HB/pkgmk" ] && [ -x "$HB/pkgtrans" ] && [ -x "$APKGH" ] &&
     check "  ... a republished row with the same text: no note" \
         bash -c "! grep -q 'published row' '$WORK/t34.p'"
     check "  ... the one note is the row that moved" \
-        bash -c "test \$(grep -c '^note: ' '$WORK/t34.p') = 1 && grep -q '^note: apkg 0.3.10 (apkg/stock) replaces apkg 0.3.6' '$WORK/t34.p'"
+        bash -c "test \$(grep -c '^note: ' '$WORK/t34.p') = 1 && grep -q '^note: apkg 0.3.100 (apkg/stock) replaces apkg 0.3.36' '$WORK/t34.p'"
     mkdir -p "$S34/uld/pkgs"; cp -r "$S34/ul/pkgs/." "$S34/uld/pkgs/"; printf 'zlibt: another description\n' >> "$S34/uld/pkgs/descs.conf"
     python3 "$GEN" --packages-conf none -o "$S34/uld" "$S34/uld/pkgs" >/dev/null 2>&1
     printf '#ext isize 1\n#isize ufst 1\n' >> "$S34/uld/catalog"
@@ -3180,7 +3181,7 @@ raise SystemExit(0 if v(b + '62.1', b + '62') == 1 and v(b + '62', b + '62.1') =
         bash -c "test $? -eq 0 && diff -r '$S34/out/1.1' '$D34/1.1' >/dev/null && test ! -e '$D34/1.1/pkgs/pkgs'"
     PUBLISH_DEST="$D34" PUBLISH_URL="file://$D34" bash "$PUB" 1.1 "$S34/out3/1.1" >"$WORK/t34.pub3" 2>&1
     check "  ... and the follow-on over it: rc 0, served as assembled, the older APKG still there" \
-        bash -c "test $? -eq 0 && diff -r '$S34/out3/1.1' '$D34/1.1' >/dev/null && cmp -s '$S34/out/1.1/pkgs/base/APKG-0.3.6.pkg' '$D34/1.1/pkgs/base/APKG-0.3.6.pkg'"
+        bash -c "test $? -eq 0 && diff -r '$S34/out3/1.1' '$D34/1.1' >/dev/null && cmp -s '$S34/out/1.1/pkgs/base/APKG-0.3.36.pkg' '$D34/1.1/pkgs/base/APKG-0.3.36.pkg'"
     ar34 "$S34/out4/1.1" --previous "$S34/out3/1.1" >/dev/null 2>&1
     check "a third assembly over that tree keeps the older block: rc 0, same catalog" \
         bash -c "test $? -eq 0 && cmp -s '$C3' '$S34/out4/1.1/catalog'"
@@ -3286,8 +3287,8 @@ raise SystemExit(0 if v(b + '62.1', b + '62') == 1 and v(b + '62', b + '62.1') =
     python3 "$GEN" --packages-conf none -o "$S34/ul2" "$S34/ul2/pkgs" >/dev/null 2>&1
     t34no 1 "a published version with other bytes: refused" "is published with other bytes" \
         --previous "$S34/out/1.1" --userland "$S34/ul2"
-    rm -f "${S34:?}/ap/APKG-0.3.10.pkg"; toy34 APKG 0.3.5 "$S34/ap/APKG-0.3.5.pkg"
-    t34no 1 "a version older than the published one: refused" "older than the published apkg 0.3.6" \
+    rm -f "${S34:?}/ap/APKG-0.3.100.pkg"; toy34 APKG 0.3.5 "$S34/ap/APKG-0.3.5.pkg"
+    t34no 1 "a version older than the published one: refused" "older than the published apkg 0.3.36" \
         --previous "$S34/out/1.1"
 else
     echo "  skip- assemble-release checks (no host pkgmk/pkgtrans, no host apkg or no m68k-linux-gnu-as/ld)"
@@ -3923,6 +3924,74 @@ if [ -x "$HB/pkgadd" ] && [ -x "$HB/pkgrm" ] && [ -x "$HB/pkgmk" ] && command -v
     check "  ... one line fewer for each of TA's own paths" test "$(( $(wc -l < "$S41/before") - $(wc -l < "$S41/after") ))" -eq 2
 else
     echo "  skip- pkgrm and the contents lines of other packages (no host engine or fakeroot)"
+fi
+
+# ---------------------------------------------------------------- T42 ----
+# The engine's pkgrm keeps what apkg removes: a package whose installed
+# pkginfo says APKG_ESSENTIAL=yes, and a package with a kernel-space record
+# <root>/var/apkg/kpkg/<pkginst> (an instance <pkginst>.<n> by its
+# <pkginst>'s record).  Each refusal is rc 1, one line naming apkg, and
+# nothing removed; -E removes either as before; APKG_ESSENTIAL=no and a
+# package without a record are not touched by the guards.
+echo "T42: pkgrm guards: essential packages and kernel-space records"
+S42="$WORK/t42"; mkdir -p "$S42"
+if [ -x "$HB/pkgadd" ] && [ -x "$HB/pkgrm" ] && [ -x "$HB/pkgmk" ] && command -v fakeroot >/dev/null 2>&1; then
+    mk42() { # mk42 <pkg> <extra pkginfo line or ""> [version [dir]]: one file /opt/<pkg>/f
+        local p="$1" d="$S42/${4:-$1}"; mkdir -p "$d/src" "$d/spool"
+        printf 'PKG=%s\nNAME=%s\nVERSION=%s\nARCH=Amiga\nCATEGORY=application\nCLASSES=none\nBASEDIR=/\n' "$p" "$p" "${3:-1.0}" > "$d/pkginfo"
+        [ -n "$2" ] && printf '%s\n' "$2" >> "$d/pkginfo"
+        echo "$p" > "$d/src/f"
+        printf 'i pkginfo=%s/pkginfo\nd none /opt 0755 root sys\nd none /opt/%s 0755 root sys\nf none /opt/%s/f=%s/src/f 0644 root sys\n' \
+            "$d" "$p" "$p" "$d" > "$d/prototype"
+        ( cd "$d" && "$HB/pkgmk" -o -d "$d/spool" -f prototype && "$HB/pkgtrans" -s "$d/spool" "$d/$p.pkg" "$p" ) >"$WORK/t42.mk" 2>&1
+    }
+    mk42 ESS 'APKG_ESSENTIAL=yes'
+    mk42 ESSB 'APKG_ESSENTIAL= yes '
+    mk42 NOTESS 'APKG_ESSENTIAL=no'
+    mk42 KMOD 'MAXINST=2'
+    mk42 PLAIN ''
+    mk42 KMOD 'MAXINST=2' 2.0 KMOD2
+    printf 'mail=\ninstance=unique\npartial=nocheck\nrunlevel=nocheck\nidepend=nocheck\nrdepend=nocheck\nspace=nocheck\nsetuid=nocheck\nconflict=nocheck\naction=nocheck\nbasedir=default\n' > "$S42/admin"
+    R42="$S42/root"; mkdir -p "$R42/etc" "$R42/var/sadm/install" "$R42/var/apkg/kpkg"
+    printf 'root:x:%s:%s::/:/bin/sh\n' "$(id -u)" "$(id -g)" > "$R42/etc/passwd"
+    printf 'root::%s:\nsys::%s:\n' "$(id -g)" "$(id -g)" > "$R42/etc/group"
+    SAVE42="$WORK/t42-fake"; : > "$SAVE42"
+    e42() { local c="$1"; shift; fakeroot -i "$SAVE42" -s "$SAVE42" "$HB/$c" -R "$R42" -n -a "$S42/admin" "$@" < /dev/null >"$WORK/t42.out" 2>&1; }
+    r42=0; for p in ESS ESSB NOTESS KMOD PLAIN; do e42 pkgadd -d "$S42/$p/$p.pkg" "$p" >>"$WORK/t42.log" 2>&1 || r42=1; cat "$WORK/t42.out" >> "$WORK/t42.log"; done
+    e42 pkgadd -d "$S42/KMOD2/KMOD.pkg" KMOD; cat "$WORK/t42.out" >> "$WORK/t42.log"     # 2.0 under instance=unique: KMOD.2
+    # the host engine's sadm tree is under its compiled prefix, inside the root
+    C42=$(find "$R42" -path '*/var/sadm/install/contents' | head -1); SP42=$(dirname "$(dirname "$C42")")/pkg
+    check "ESS, ESSB, NOTESS, KMOD, KMOD.2 and PLAIN install" bash -c "test $r42 -eq 0 && test -d '$SP42/KMOD.2' && test -d '$SP42/PLAIN'"
+    printf 'name kmod\nversion 1.0\nrole module\n' > "$R42/var/apkg/kpkg/KMOD"
+    e42 pkgrm ESS; rc=$?
+    check "pkgrm ESS (APKG_ESSENTIAL=yes): rc 1" test "$rc" -eq 1
+    check "  ... one line that names apkg and the override" \
+        grep -qx 'pkgrm: ERROR: <ESS> is an essential package (APKG_ESSENTIAL=yes): the system may not boot without it; not removed (apkg --force-remove-essential remove, or pkgrm -E, overrides)' "$WORK/t42.out"
+    check "  ... nothing removed" bash -c "test -f '$R42/opt/ESS/f' && test -d '$SP42/ESS' && grep -q '^/opt/ESS/f .* ESS\$' '$C42'"
+    e42 pkgrm ESSB; rc=$?
+    check "pkgrm ESSB (APKG_ESSENTIAL= yes , blanks): rc 1, kept" bash -c "test $rc -eq 1 && test -f '$R42/opt/ESSB/f'"
+    e42 pkgrm NOTESS
+    check "pkgrm NOTESS (APKG_ESSENTIAL=no): rc 0, removed" bash -c "test $? -eq 0 && test ! -e '$R42/opt/NOTESS/f' && test ! -d '$SP42/NOTESS'"
+    e42 pkgrm KMOD; rc=$?
+    check "pkgrm KMOD (record var/apkg/kpkg/KMOD): rc 1" test "$rc" -eq 1
+    check "  ... says kernel-space and apkg remove" \
+        grep -qx "pkgrm: ERROR: <KMOD> is a kernel-space package (record $R42/var/apkg/kpkg/KMOD): not removed; remove it with apkg remove, which also updates the boot generation" "$WORK/t42.out"
+    check "  ... nothing removed, the record stays" bash -c "test -f '$R42/opt/KMOD/f' && test -d '$SP42/KMOD' && test -f '$R42/var/apkg/kpkg/KMOD'"
+    e42 pkgrm KMOD.2; rc=$?
+    check "pkgrm KMOD.2 (an instance of KMOD, by KMOD's record): rc 1, kept" bash -c "test $rc -eq 1 && test -d '$SP42/KMOD.2'"
+    e42 pkgrm -E ESS
+    check "pkgrm -E ESS: rc 0, removed" bash -c "test $? -eq 0 && test ! -e '$R42/opt/ESS/f' && test ! -d '$SP42/ESS' && ! grep -q ' ESS\$' '$C42'"
+    e42 pkgrm -E KMOD.2
+    check "pkgrm -E KMOD.2: rc 0, removed; the record is not pkgrm's" bash -c "test $? -eq 0 && test ! -d '$SP42/KMOD.2' && test -f '$R42/var/apkg/kpkg/KMOD'"
+    e42 pkgrm -E KMOD
+    check "pkgrm -E KMOD: rc 0, removed" bash -c "test $? -eq 0 && test ! -e '$R42/opt/KMOD/f' && test ! -d '$SP42/KMOD'"
+    e42 pkgrm ESSB PLAIN; rc=$?
+    check "pkgrm -n ESSB PLAIN: rc not 0, ESSB kept, and PLAIN too (-n stops after a failure, as ever)" \
+        bash -c "test $rc -ne 0 && test -f '$R42/opt/ESSB/f' && test -f '$R42/opt/PLAIN/f'"
+    e42 pkgrm PLAIN
+    check "pkgrm PLAIN (neither): rc 0, removed" bash -c "test $? -eq 0 && test ! -e '$R42/opt/PLAIN/f'"
+else
+    echo "  skip- pkgrm guards (no host engine or fakeroot)"
 fi
 
 # -------------------------------------------------------------- done ----

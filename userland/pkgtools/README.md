@@ -75,6 +75,25 @@ transfer may take, because the timer is re-armed by every chunk that arrives. Si
 package size is a category error — an 8.2 MB package over the measured ~37 KB/s A4000D path is
 ~220 s of perfectly healthy, continuously flowing transfer. See `apkg(1)` for the full table.
 
+### Which command to type
+
+`apkg install <name>` and `apkg remove <name>` are the supported way to add and remove
+packages. A `pkgadd` or `pkgrm` typed by hand skips what `apkg` does around them: the catalog's
+dependencies, the journal from which `apkg recover` finishes a cut run, the essential check, and
+for a kernel-space package its record and the boot generation.
+
+From `APKGENG` 1.12.13 the engine's `/usr/apkg/bin/pkgrm` does not remove two kinds of package,
+and says so in one line (exit 1, nothing removed):
+
+* an **essential** package (`APKG_ESSENTIAL=yes` in its installed pkginfo, such as the base
+  package) — the system may not boot without it. `apkg --force-remove-essential remove` or
+  `pkgrm -E` overrides;
+* a **kernel-space** package (one with a record `/var/apkg/kpkg/<pkginst>`) — remove it with
+  `apkg remove`, which also deletes the record and builds the next boot generation.
+
+`apkg` passes `-E` for these two cases itself, and only to an engine that takes it (`APKGENG`
+1.12.13 or newer). The stock `/usr/sbin/pkgrm` has no such guards and is left as it is.
+
 ### Repairing the factory contents database
 
 Worth doing on any factory install, whether or not you use `apkg` — the corrupt record is what

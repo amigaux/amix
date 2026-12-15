@@ -755,6 +755,22 @@ int conf_stock_engine(const struct conf *cf, const char *engine)
     return r;
 }
 
+int conf_pkgrm_kind(const struct conf *cf, const char *pkgrm)
+{
+    char *p;
+    int k;
+
+    p = cat2(cf->root, DEF_PKGRM);
+    k = strcmp(p, pkgrm) == 0;
+    free(p);
+    if (k)
+        return 1;
+    p = cat2(cf->root, DEF_PKGRM_FB);
+    k = strcmp(p, pkgrm) == 0;
+    free(p);
+    return k ? 2 : 0;
+}
+
 /* the stock /usr/sbin/pkgadd under the root, allocated, when it is
  * executable; NULL when not */
 char *conf_stock_pkgadd(const struct conf *cf)

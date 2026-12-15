@@ -17,6 +17,9 @@
  * information: Portions Copyright [yyyy] [name of copyright owner]
  *
  * CDDL HEADER END
+ *
+ * Portions Copyright 2026 Jussi Alanärä.  Amix port changes are marked
+ * "AMIX PORT" at each site and listed in heirloom/AMIX-PORT.md.
  */
 
 /*
@@ -53,6 +56,9 @@
 #include <pkglocs.h>
 #include <pkglib.h>
 #include <assert.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+#include <limits.h>
 
 /*
  * libspmi includes
@@ -137,6 +143,9 @@ static int	old_pkg = 0;
 static int	old_symlinks = 0;
 static int	no_map_client = 0;
 
+/* AMIX PORT: -E removes a package the apkg guards would keep (apkg_guard) */
+static int	guard_override = 0;
+
 /* Set by -O nozones: do not process any zones */
 
 static boolean_t	noZones = B_FALSE;
@@ -189,6 +198,7 @@ extern char	*pkgdir;
  */
 
 static void		ckreturn(int retcode);
+static int		apkg_guard(char *a_pkginst);	/* AMIX PORT */
 #ifdef __sun
 static void		create_zone_adminfile(char **r_zoneAdminFile,
 				char *a_zoneTempDir, char *a_admnfile);
@@ -310,7 +320,7 @@ main(int argc, char **argv)
 	 * ********************************************************************
 	 */
 
-	while ((c = getopt(argc, argv, "?Aa:b:FMnO:R:s:V:vY:Z")) != EOF) {
+	while ((c = getopt(argc, argv, "?Aa:b:EFMnO:R:s:V:vY:Z")) != EOF) {
 		switch (c) {
 		/*
 		 * Public interface: Allow admin to remove objects
@@ -366,6 +376,17 @@ main(int argc, char **argv)
 		 */
 		case 'F':
 		    nodelete++;
+		    break;
+
+		/*
+		 * AMIX PORT: remove a package the apkg guards keep
+		 * (apkg_guard): an essential one, or one with a
+		 * kernel-space record.  apkg passes it for
+		 * --force-remove-essential and for its own kernel-space
+		 * removal.
+		 */
+		case 'E':
+		    guard_override++;
 		    break;
 
 		/*
@@ -911,6 +932,13 @@ doRemove(int a_nodelete, char *a_altBinDir, int a_longestPkg, char *a_adminFile,
 		progerr(ERR_NO_SUCH_INSTANCE, pkginst);
 		pkginfoFree(&pinfo);
 		return (2);
+	}
+
+	/* AMIX PORT: the apkg guards, before any question is asked */
+
+	if (pinfo->status != PI_SPOOLED && apkg_guard(pkginst) != 0) {
+		pkginfoFree(&pinfo);
+		return (1);
 	}
 
 	/* entry debugging info */
@@ -1916,6 +1944,83 @@ pkgRemove(int a_nodelete, char *a_altBinDir, char *a_adminFile,
 	/* return results of pkgrm in this zone */
 
 	return (n);
+}
+
+/*
+ * AMIX PORT: the apkg removal guards.  apkg removes these packages and
+ * keeps what goes with them; a bare pkgrm would not:
+ *   - a package whose installed pkginfo says APKG_ESSENTIAL=yes (any
+ *     value but empty or "no", blanks around it ignored, as apkg reads
+ *     it): the system may not boot without it;
+ *   - a package with a kernel-space record <root>/var/apkg/kpkg/<pkginst>
+ *     (or, for an instance <pkginst>.<n>, the record of <pkginst>): the
+ *     record and the boot generation are apkg's, and a removal that
+ *     leaves them makes the next boot set refuse.
+ * -E (guard_override) removes them anyway.  Returns 0 to go on, 1 when
+ * the package is kept (the reason printed, one line).
+ */
+static int
+apkg_guard(char *a_pkginst)
+{
+	char		*val;
+	char		*v;
+	char		*root;
+	char		*dot;
+	char		key[PATH_MAX];
+	char		path[PATH_MAX];
+	size_t		n;
+	struct stat	st;
+	int		kept;
+
+	if (guard_override) {
+		return (0);
+	}
+
+	kept = 0;
+	val = pkgparam(a_pkginst, "APKG_ESSENTIAL");
+	if (val != (char *)NULL) {
+		v = val;
+		while (*v == ' ' || *v == '\t') {
+			v++;
+		}
+		n = strlen(v);
+		while (n > 0 && (v[n - 1] == ' ' || v[n - 1] == '\t' ||
+		    v[n - 1] == '\n')) {
+			v[--n] = '\0';
+		}
+		if (*v != '\0' && strcmp(v, "no") != 0) {
+			progerr(ERR_APKG_ESSENTIAL, a_pkginst, v);
+			kept = 1;
+		}
+		free(val);
+	}
+	(void) pkgparam((char *)NULL, (char *)NULL);
+	if (kept) {
+		return (1);
+	}
+
+	root = get_inst_root();
+	if (root == (char *)NULL) {
+		root = "";
+	}
+	(void) strlcpy(key, a_pkginst, sizeof (key));
+	for (;;) {
+		n = (size_t)snprintf(path, sizeof (path),
+		    "%s/var/apkg/kpkg/%s", root, key);
+		if (n >= sizeof (path) ||
+		    (stat(path, &st) == 0 && S_ISREG(st.st_mode))) {
+			progerr(ERR_APKG_KSPACE, a_pkginst, path);
+			return (1);
+		}
+		/* an instance <pkginst>.<n>: the record is <pkginst>'s */
+		dot = strrchr(key, '.');
+		if (dot == (char *)NULL || dot == key || dot[1] == '\0' ||
+		    strspn(dot + 1, "0123456789") != strlen(dot + 1)) {
+			break;
+		}
+		*dot = '\0';
+	}
+	return (0);
 }
 
 static void

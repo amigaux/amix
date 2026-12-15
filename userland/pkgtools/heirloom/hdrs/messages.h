@@ -675,7 +675,11 @@ extern "C" {
 #define	ERR_USAGE_PKGASK		gettext("usage: %s -r response [-d device] [pkg [pkg ...]]\n")
 #define	ERR_USAGE_PKGINSTALL  		gettext("usage:\n\tpkginstall [-o] [-n] [-d device] [-m mountpt [-f fstype]] [-v] [[-M] -R host_path] [-V fs_file] [-b bindir] [-a admin_file] [-r resp_file] [-N calling_prog] directory pkginst\n")
 #define	ERR_USAGE_PKGREMOVE		gettext("usage:\n\tpkgremove [-a admin_file] [-n] [-V ...] [[-M|-A] -R host_path] [-v] [-o] [-N calling_prog] pkginst\n")
-#define	ERR_USAGE_PKGRM  		gettext("usage:\n\t%s [-a admin] [pkg [pkg ...]]\n\t%s -n [-a admin] pkg [pkg ...]\n\t%s -s spool [pkg [pkg ...]]\n")
+/* AMIX PORT: -E (pkgrm apkg_guard) */
+#define	ERR_USAGE_PKGRM  		gettext("usage:\n\t%s [-E] [-a admin] [pkg [pkg ...]]\n\t%s -n [-E] [-a admin] pkg [pkg ...]\n\t%s -s spool [pkg [pkg ...]]\n")
+/* AMIX PORT: the pkgrm apkg guards (pkgrm/main.c apkg_guard) */
+#define	ERR_APKG_ESSENTIAL		gettext("<%s> is an essential package (APKG_ESSENTIAL=%s): the system may not boot without it; not removed (apkg --force-remove-essential remove, or pkgrm -E, overrides)")
+#define	ERR_APKG_KSPACE			gettext("<%s> is a kernel-space package (record %s): not removed; remove it with apkg remove, which also updates the boot generation")
 #define	ERR_VALINST			gettext(" Allowable instances include (in order of preference:)\n")
 #define	ERR_V_USED_AND_PKGRMREMOTE	gettext("cannot use the -V option with the -A option")
 #define	ERR_V_USED_WITH_GZS		gettext("cannot use the -V option when non-global zones exist")

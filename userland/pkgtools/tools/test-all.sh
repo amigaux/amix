@@ -114,6 +114,7 @@ run apkg-depfloor bash src/apkg/tests/depfloor.sh
 run apkg-engine-fallback bash src/apkg/tests/engine-fallback.sh
 run apkg-durable bash src/apkg/tests/durable.sh
 run apkg-engstep bash src/apkg/tests/engstep.sh
+run apkg-pkgrm-override bash src/apkg/tests/pkgrm-override.sh
 run apkg-nohttp-variant sh src/apkg/tests/nohttp-variant.sh
 run conffile sh src/conffile/tests/run-tests.sh
 run contents-fsck make -C src/contents-fsck test

@@ -1,6 +1,6 @@
 .\" apkg.1 - manual page for apkg, the Amix remote package client.
 .\" Copyright (c) 2026 Jussi Alanärä.  MIT license - see LICENSE.
-.TH APKG 1 "December 2026" "apkg 0.3.31" "Amix User Commands"
+.TH APKG 1 "December 2026" "apkg 0.3.32" "Amix User Commands"
 .SH NAME
 apkg \- remote package client for Amiga Unix (SVR4)
 .SH SYNOPSIS
@@ -42,6 +42,32 @@ to install and remove them.  Installed state is read from the stock
 database, so
 .B apkg
 coexists with the native tools.
+.SS "Which command to type"
+To add a package, type
+.B apkg install
+.IR name ;
+to remove one,
+.B apkg remove
+.IR name .
+These are the supported way.  A
+.B pkgadd
+or
+.B pkgrm
+typed by hand skips what
+.B apkg
+does around them: the catalog's dependencies, the journal from which
+.B apkg recover
+finishes a cut run, the essential check, and for a kernel-space package
+its record and the boot generation.  From APKGENG 1.12.13 the engine\(aqs
+.B /usr/apkg/bin/pkgrm
+does not remove an essential package or one with a kernel-space record
+(see
+.B ESSENTIAL PACKAGES
+and
+.BR "KERNEL SPACE" );
+the stock
+.B /usr/sbin/pkgrm
+removes either like any other package.
 .SH VERBS
 .TP
 .B update
@@ -251,6 +277,16 @@ of the instance owning its recorded files, its record is deleted, and
 the next generation is built and committed without it.
 An essential package is refused (see
 .BR "ESSENTIAL PACKAGES" ).
+For these two kinds, kernel space and an essential package under
+.BR \-\-force\-remove\-essential ,
+.B pkgrm
+gets
+.B \-E
+as well, which lets the engine\(aqs pkgrm remove a package its guards keep;
+each package of a several-name remove gets it on its own
+account; an engine without the guards (APKGENG before 1.12.13, or the stock
+.BR /usr/sbin/pkgrm )
+is run without it.
 .IP
 Several names are ONE transaction (from apkg 0.3.20): every name is
 checked before anything is removed, one journal covers them, and a
@@ -514,11 +550,22 @@ one kernel package of a line for another (see
 .BR "KERNEL SPACE" ),
 are not removals and are not affected.
 .PP
-Only
+From APKGENG 1.12.13 the engine\(aqs
+.B /usr/apkg/bin/pkgrm
+keeps an essential package too: typed by hand it says, in one line, that
+the package is essential and that
+.B apkg \-\-force\-remove\-essential remove
+or
+.B pkgrm \-E
+overrides, exits 1 and removes nothing.
 .B apkg
-honours the mark.  The engine ignores the parameter, and the stock
-.BR pkgrm (1M)
-removes an essential package like any other when asked to directly.
+passes
+.B \-E
+when it removes the package with
+.BR \-\-force\-remove\-essential .
+Older engines and the stock
+.B /usr/sbin/pkgrm
+remove an essential package like any other when asked to directly.
 .SH "A SYSTEM THAT IS NOT A 1.1 INSTALL"
 .B amix-base
 is the base package of an amigaux 1.1 install.  The 1.1 installer lays
@@ -994,7 +1041,16 @@ apkg.  The record is apkg's alone: a bare
 or
 .B pkgrm
 never writes or removes it, and a package cannot carry a script that
-would.  kbootset compares every generation member with its record, so a
+would.  From APKGENG 1.12.13 the engine\(aqs
+.B /usr/apkg/bin/pkgrm
+does not remove a package that has a record
+.BI /var/apkg/kpkg/ pkginst
+(with
+.BR \-R ,
+under the target): it says in one line that the package is kernel-space
+and to remove it with
+.BR "apkg remove" ,
+exits 1 and removes nothing.  kbootset compares every generation member with its record, so a
 file laid by hand or by a bare
 .B pkgadd
 is refused at the next build ("has no apkg record" or "differs from
@@ -1411,6 +1467,10 @@ pkgrm binary (default
 .BR /usr/apkg/bin/pkgrm ,
 fallback
 .BR /usr/sbin/pkgrm ).
+A pkgrm set here other than these two is taken to accept
+.BR \-E ;
+the default one gets it only when the installed APKGENG is 1.12.13 or
+newer, the stock one never.
 Before apkg 0.3.30 the stock
 .B /usr/sbin/pkgrm
 did not remove a package that has removal scripts, conffiles included,

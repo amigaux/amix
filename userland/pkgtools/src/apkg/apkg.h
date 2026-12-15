@@ -29,7 +29,7 @@
 
 #include <stdio.h>
 
-#define APKG_VERSION "0.3.31"
+#define APKG_VERSION "0.3.32"
 
 /*
  * Built-in defaults for every knob on the fetch path.  All seven are
@@ -260,6 +260,14 @@ extern int conf_load(const char *conffile_opt, const char *target_opt,
                      struct conf *cf);
 extern char *conf_pkgcmd(const struct conf *cf, int is_rm);
 extern int conf_stock_engine(const struct conf *cf, const char *engine);
+/* which pkgrm the path is: 1 the default engine (/usr/apkg/bin/pkgrm
+ * under the root), 2 the stock /usr/sbin/pkgrm, 0 another one (set in
+ * apkg.conf) */
+extern int conf_pkgrm_kind(const struct conf *cf, const char *pkgrm);
+/* the first APKGENG whose pkgrm keeps an essential package and one with
+ * a kernel-space record unless given -E (apkg passes -E for
+ * --force-remove-essential and its own kernel-space removal) */
+#define ENG_GUARD_VERSION "1.12.13"
 extern char *conf_stock_pkgadd(const struct conf *cf);
 
 /* the resolver's -v line (nameserver list, dns_timeout, dns_retries),
