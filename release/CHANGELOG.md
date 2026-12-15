@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-15 — the lock of the 2026-12-15 package update
+
+amix-1.1-2026-12-15-published.lock (052aedeb), written by the build at 8b767e3a, catalog 09036136: APKGENG 1.12.13 and apkg 0.3.18.3 new; every other served file kept byte for byte.
+
 ## 2026-12-13 — the lock of the fourth 2026-12-13 package update
 
 amix-1.1-2026-12-13-4-published.lock (444f1d53), written by the build at e41112fd, catalog e0976136: thttpd 2.29-1 new; every other served file kept byte for byte.
