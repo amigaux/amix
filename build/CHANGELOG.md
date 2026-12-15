@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-15 — the mkstemp compat test no longer fails by chance (d0282d39)
+
+- The test failed whenever the first generated character was X; it now checks for six letters or digits, and a second name that differs.
+
 ## 2026-12-14 — licence texts, draft builds, clearer gate messages, COMPAT=bzero (30d1c3e3, dcb5d16b)
 
 - A recipe names its licence text with `LICENSE_TEXT` (a file it ships, or `spdx` for a text from build/pkg/licenses) and may give a `COPYRIGHT` line. A recipe whose package ships no licence text is refused.

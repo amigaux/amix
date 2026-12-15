@@ -19,7 +19,10 @@ main(void)
 	errno = 77;
 	fa = mkstemp(a);
 	CHECK(fa >= 0 && errno == 77);
-	CHECK(strncmp(a, "/tmp/cpt", 8) == 0 && strlen(a) == 14 && strchr(a, 'X') != a + 8);
+	/* six letters or digits, which may be X too; that they are new, the
+	 * second name below shows */
+	CHECK(strncmp(a, "/tmp/cpt", 8) == 0 && strlen(a) == 14
+	    && strspn(a + 8, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == 6);
 	CHECK(stat(a, &st) == 0 && st.st_size == 0 && (st.st_mode & 0777) == 0600);
 	CHECK(write(fa, "x", 1) == 1 && lseek(fa, 0L, 0) == 0 && read(fa, c, 1) == 1 && c[0] == 'x');
 	fb = mkstemp(b);
