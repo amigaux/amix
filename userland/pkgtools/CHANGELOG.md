@@ -1,3 +1,9 @@
+## 2026-12-15 — apkg 0.3.32 and APKGENG 1.12.13 on next: pkgrm keeps essential and kernel-space packages (merge of master 8b767e3a)
+
+- APKGENG 1.12.13 from the release line, the same heirloom tree: the engine's pkgrm refuses a package whose installed pkginfo says APKG_ESSENTIAL=yes and one with a kernel-space record, unless given -E.
+- apkg 0.3.32 is 0.3.31 plus the release line's 0.3.18.3. It passes -E for --force-remove-essential and for its own kernel-space removal, and only to an engine that takes it. In a remove of several names, each package gets -E on its own account.
+- The catalog names apkg 0.3.32 as the engine's floor on this line (apkgeng: apkg>=0.3.32). 0.3.31 compares newer than 0.3.18.3 but passes no -E.
+
 ## 2026-12-15 — APKGENG 1.12.13 and apkg 0.3.18.3: pkgrm keeps essential and kernel-space packages (pkgtools-rel c6d7bc78)
 
 - APKGENG 1.12.13: the engine's pkgrm refuses a package whose installed pkginfo says APKG_ESSENTIAL=yes and one with a kernel-space record /var/apkg/kpkg/<pkginst> (-R aware), with one line naming apkg, exit 1, nothing removed; new option -E removes it anyway. The stock /usr/sbin/pkgrm is untouched.
