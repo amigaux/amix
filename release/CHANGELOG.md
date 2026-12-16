@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-16 — the lock of the 2026-12-16 package update
+
+amix-1.1-2026-12-16-published.lock (aeaa6d4c), written by the build at 264804fd, catalog e7df9ceb: amix-base 1.0-54 and apkg 0.3.18.4 new; every other served file kept byte for byte.
+
 ## 2026-12-15 — the lock of the 2026-12-15 package update
 
 amix-1.1-2026-12-15-published.lock (052aedeb), written by the build at 8b767e3a, catalog 09036136: APKGENG 1.12.13 and apkg 0.3.18.3 new; every other served file kept byte for byte.
