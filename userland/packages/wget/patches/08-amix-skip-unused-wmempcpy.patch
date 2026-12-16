@@ -1,0 +1,12 @@
+# AMIX has no wide-character API. When native fnmatch is selected,
+# gnulib's wmempcpy replacement is unused and should not be compiled.
+--- a/configure
++++ b/configure
+@@ -66314 +66314,6 @@
+-     if test $HAVE_WMEMPCPY = 0 || test $REPLACE_WMEMPCPY = 1; then
++     # AMIX has no wide-character API; its native fnmatch makes this
++     # gnulib-only wmempcpy replacement object unnecessary.
++     if test "$host" = m68k-cbm-sysv4         && test "$HAVE_FNMATCH" = 1         && test "$REPLACE_FNMATCH" = 0; then
++  GL_COND_OBJ_WMEMPCPY_TRUE='#'
++  GL_COND_OBJ_WMEMPCPY_FALSE=
++elif test $HAVE_WMEMPCPY = 0 || test $REPLACE_WMEMPCPY = 1; then

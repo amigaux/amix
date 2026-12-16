@@ -1,0 +1,11 @@
+# Permit gnulib's assert wrapper to be included again after config.h
+# manipulates assert. AMIX's GCC 14 wrapper guard otherwise blocks it.
+--- a/lib/assert.in.h
++++ b/lib/assert.in.h
+@@ -24,0 +25,6 @@
++/* AMIX's GCC14 fixed assert.h wrapper is guarded, but assert.h
++   must be re-includable after config.h undefines the assert macro. */
++#if defined __amix__
++# undef AMIX_CXX_WRAP_ASSERT_H
++#endif
++

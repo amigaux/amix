@@ -1,0 +1,42 @@
+AMIX: Keep build-container paths out of Wget version metadata.
+
+Wget embeds its compiler and linker command lines in version.c.
+Filter transient build paths from those informational strings without
+changing the actual compilation or linking commands.
+
+--- a/src/Makefile.am
++++ b/src/Makefile.am
+@@ -121,0 +122,9 @@
++WGET_VERSION_STRING_FILTER = sed \
++    -e 's,/opt/amix/gcc14-cross-amix/build/prefix/bin/,,g' \
++    -e 's,-ffile-prefix-map=[^ "]*,,g' \
++    -e 's,-I/src[^ "]*,,g' \
++    -e 's,-isystem /src[^ "]*,,g' \
++    -e 's,-include /src[^ "]*,,g' \
++    -e 's,-L/src[^ "]*,,g' \
++    -e 's, /src[^ "]*,,g'
++
+@@ -129 +138 @@
+-	    | $(ESCAPEQUOTE) >> $@
++	    | $(WGET_VERSION_STRING_FILTER) | $(ESCAPEQUOTE) >> $@
+@@ -132 +141 @@
+-	    | $(ESCAPEQUOTE) >> $@
++	    | $(WGET_VERSION_STRING_FILTER) | $(ESCAPEQUOTE) >> $@
+--- a/src/Makefile.in
++++ b/src/Makefile.in
+@@ -3392,0 +3393,9 @@
++WGET_VERSION_STRING_FILTER = sed \
++    -e 's,/opt/amix/gcc14-cross-amix/build/prefix/bin/,,g' \
++    -e 's,-ffile-prefix-map=[^ "]*,,g' \
++    -e 's,-I/src[^ "]*,,g' \
++    -e 's,-isystem /src[^ "]*,,g' \
++    -e 's,-include /src[^ "]*,,g' \
++    -e 's,-L/src[^ "]*,,g' \
++    -e 's, /src[^ "]*,,g'
++
+@@ -3400 +3409 @@
+-	    | $(ESCAPEQUOTE) >> $@
++	    | $(WGET_VERSION_STRING_FILTER) | $(ESCAPEQUOTE) >> $@
+@@ -3403 +3412 @@
+-	    | $(ESCAPEQUOTE) >> $@
++	    | $(WGET_VERSION_STRING_FILTER) | $(ESCAPEQUOTE) >> $@

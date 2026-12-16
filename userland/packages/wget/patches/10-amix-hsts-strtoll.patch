@@ -1,0 +1,45 @@
+# AMIX's native sscanf does not reliably parse the two 64-bit SCNd64
+# HSTS database fields. Keep sscanf for the hostname and integer fields,
+# then parse created and max-age with checked strtoll conversions.
+# Wget's configured gnulib rpl_strtoll provides checked conversion and overflow reporting.
+--- a/src/hsts.c
++++ b/src/hsts.c
+@@ -44,0 +45 @@
++#include <errno.h>
+@@ -277,0 +279,2 @@
++  int offset;
++  char *end;
+@@ -296 +299,2 @@
+-      items_read = sscanf (p, "%255s %d %d %" SCNd64 " %" SCNd64,
++      offset = 0;
++      items_read = sscanf (p, "%255s %d %d %n",
+@@ -300,2 +304 @@
+-                           &created,
+-                           &max_age);
++                           &offset);
+@@ -303,2 +306,23 @@
+-      if (items_read == 5)
+-        func (store, host, port, created, max_age, !!include_subdomains);
++      if (items_read != 3)
++        continue;
++
++      p += offset;
++
++      errno = 0;
++      created = strtoll (p, &end, 10);
++      if (end == p || errno == ERANGE || !c_isspace (*end))
++        continue;
++
++      p = end;
++      errno = 0;
++      max_age = strtoll (p, &end, 10);
++      if (end == p || errno == ERANGE)
++        continue;
++
++      while (c_isspace (*end))
++        end++;
++
++      if (*end != '\0')
++        continue;
++
++      func (store, host, port, created, max_age, !!include_subdomains);

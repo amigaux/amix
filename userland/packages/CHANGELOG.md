@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-16 — wget 1.25.0-1, a new package, contributed (64d62ca9, 743bd6b7, 49522b4f..a331a5b5)
+
+- GNU Wget 1.25.0 (GPL-3.0-or-later, with OpenSSL's Apache-2.0 and BSD-2-Clause notices; network, extra): HTTP, HTTPS and FTP downloads, linked statically against OpenSSL 3.5.10, with wget(1), wgetrc(5) and /opt/amix/etc/wgetrc as a configuration file an upgrade keeps. It needs an FPU.
+- On top of the contribution: built on OpenSSL 3.5 (COMPAT nanosleep; OpenSSL's licence and libcrypto's notices in doc/wget); it depends on ca-cert, so verified HTTPS works on install; network failures in the smoke test's live checks are skips; a redundant compile flag dropped.
+- Tested in emulation on the 68030 and 68060 kernels: install with ca-cert, HTTP and HTTPS against a test server with refusals of unknown and self-signed certificates, the smoke test, removal.
+
 ## 2026-12-16 — openssl 3.5.10-1, a new package, contributed (6b5b82a2, 2ceb5e09..f2626e9f)
 
 - OpenSSL 3.5.10 (Apache-2.0 AND BSD-2-Clause; library, extra, UFS only): the `openssl` command, the static libcrypto.a and libssl.a with their headers, /opt/amix/ssl/openssl.cnf as a configuration file an upgrade keeps, and a manual page for every command. Needs an FPU (the 68LC060 kernels' software FPU will do) and the random module's /dev/urandom.

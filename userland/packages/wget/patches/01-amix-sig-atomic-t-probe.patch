@@ -1,0 +1,9 @@
+# Keep the sig_atomic_t configure probe limited to signal.h. The
+# unrelated stdio, sys/types and inttypes headers are unnecessary
+# for this type check and cause incompatibilities with AMIX headers.
+--- a/configure
++++ b/configure
+@@ -14988,3 +14987,0 @@
+-#include <stdio.h>
+-#include <sys/types.h>
+-#include <inttypes.h>

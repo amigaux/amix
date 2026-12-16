@@ -1,0 +1,7 @@
+# AMIX has PATH_MAX but lacks the openat() interfaces required by
+# Gnulib's chdir-long implementation. Use the native chdir() fallback.
+--- a/lib/chdir-long.h
++++ b/lib/chdir-long.h
+@@ -31 +31 @@
+-#ifndef PATH_MAX
++#if !defined PATH_MAX || defined __amix__

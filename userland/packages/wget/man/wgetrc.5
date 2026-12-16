@@ -1,0 +1,50 @@
+.TH WGETRC 5
+.SH NAME
+wgetrc \- Wget initialization file
+.SH DESCRIPTION
+Wget reads initialization files to obtain default settings.
+The system-wide initialization file for this AMIX build is
+.B /opt/amix/etc/wgetrc .
+It applies to all users.
+.PP
+Wget also reads a per-user initialization file.
+If the environment variable
+.B WGETRC
+is set, its value names that file.
+Otherwise Wget looks for
+.B $HOME/.wgetrc .
+The per-user file is read after the system-wide file, so its
+settings override conflicting system-wide settings.
+.SH SYNTAX
+Each setting has the form:
+.PP
+.nf
+variable = value
+.fi
+.PP
+Lines beginning with
+.B #
+are comments. The package's
+.B /opt/amix/etc/wgetrc
+is a sample configuration; remove the comment character from a
+setting to activate it.
+.PP
+Setting names are case-insensitive. Hyphens and underscores may
+be used interchangeably in names.
+.PP
+The available settings and their meanings are documented in the
+GNU Wget manual's Startup File section. The command-line options
+.B --config
+and
+.B --no-config
+are documented in
+.BR wget (1).
+.SH FILES
+.TP
+.B /opt/amix/etc/wgetrc
+System-wide initialization file.
+.TP
+.B $HOME/.wgetrc
+Per-user initialization file used when WGETRC is not set.
+.SH SEE ALSO
+.BR wget (1)

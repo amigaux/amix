@@ -1,0 +1,8 @@
+# AMIX's public resource header declares struct rlimit but omits
+# getrlimit(). Declare the system interface used by getdtablesize().
+--- a/lib/getdtablesize.c
++++ b/lib/getdtablesize.c
+@@ -94,0 +95,3 @@
++/* AMIX declares getrlimit in no public header.  */
++extern int getrlimit (int, struct rlimit *);
++

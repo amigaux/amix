@@ -1,0 +1,10 @@
+# AMIX's sys/select.h supplies fd_set but omits select()'s prototype.
+# Declare the interface in gnulib's select replacement source.
+--- a/lib/select.c
++++ b/lib/select.c
+@@ -568,0 +569,5 @@
++#if defined __amix__
++/* AMIX's sys/select.h defines fd_set but omits select's prototype. */
++extern int select (int, fd_set *, fd_set *, fd_set *, struct timeval *);
++#endif
++

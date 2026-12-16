@@ -1,0 +1,8 @@
+# AMIX has no public getprogname() interface. Use the unknown-name
+# fallback rather than failing gnulib's platform selection.
+--- a/lib/getprogname.c
++++ b/lib/getprogname.c
+@@ -299,0 +300,3 @@
++# elif defined __amix__
++  /* AMIX has no public interface to retrieve the process name.  */
++  return "?";

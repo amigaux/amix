@@ -1,0 +1,6 @@
+# Include sys/types.h before sys/file.h because AMIX's file-locking
+# declarations depend on system types not supplied by sys/file.h.
+--- a/lib/flock.c
++++ b/lib/flock.c
+@@ -24,0 +25 @@
++#include <sys/types.h>
