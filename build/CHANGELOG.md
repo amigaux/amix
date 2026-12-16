@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-16 — the checks' allowlists cover OpenSSL's published test data (664e6623, 32fc9e5d)
+
+- privacy-allow: the X25519 known-answer key of RFC 7748 section 6.1 in the openssl smoke test.
+- release-allow: OpenSSL's upstream example text in ossl-cmp(1), x509v3_config(5) and openssl.cnf (example private addresses and the commented "password = secret" placeholders), each entry pinned to its file and value; a planted address or password in the same file still fails.
+
 ## 2026-12-15 — the mkstemp compat test no longer fails by chance (d0282d39)
 
 - The test failed whenever the first generated character was X; it now checks for six letters or digits, and a second name that differs.

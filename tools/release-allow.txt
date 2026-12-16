@@ -23,3 +23,11 @@
 1 **/Xsource-2.1.pkg/root/usr/src/X/contrib/clients/xpostit/xpostit.h
 1 **/Xsource-2.1.pkg/root/usr/src/X/contrib/clients/xpostit/note.c
 1 **/X11r5src-2.1.pkg/root/usr/x11r5/demos/gpc/objects/map.bif
+
+# OpenSSL's manuals and sample configuration: the example proxy, subjectAltName
+# and nameConstraints addresses, and openssl.cnf's commented-out key password
+# placeholders ("secret").
+1 **/openssl-*.pkg/root/opt/amix/man/1/ossl-cmp ^192\.168\.1\.1$
+1 **/openssl-*.pkg/root/opt/amix/man/5/x509v3_config ^192\.168\.(7\.1|0\.0)$
+1 **/openssl-*.pkg/root/opt/amix/ssl/openssl.cnf ^192\.168\.1\.1$
+3 **/openssl-*.pkg/root/opt/amix/ssl/openssl.cnf ^password = secret$
