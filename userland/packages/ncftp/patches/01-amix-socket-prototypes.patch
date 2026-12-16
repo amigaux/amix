@@ -1,0 +1,70 @@
+# AMIX: provide networking declarations and select types needed by NcFTP.
+# The AMIX headers used by this build do not expose these API prototypes
+# or reliably provide fd_set through NcFTP's normal conditional includes.
+# Keep the additions AMIX-only; other platforms retain their own headers.
+--- a/sio/syshdrs.h
++++ b/sio/syshdrs.h
+@@ -137,6 +137,13 @@
+ #	ifdef CAN_USE_SYS_SELECT_H
+ #		include <sys/select.h>
+ #	endif
++#if defined(__amix__) || defined(__AMIX__) || defined(AMIX)
++# include <sys/select.h>
++extern int res_init(void);
++extern int getdomainname(char *, int);
++extern int recvmsg(int, struct msghdr *, int);
++extern int sendmsg(int, const struct msghdr *, int);
++#endif
+ #	define MY_FD_ZERO FD_ZERO
+ #	define MY_FD_SET FD_SET
+ #	define MY_FD_CLR FD_CLR
+--- a/libncftp/syshdrs.h
++++ b/libncftp/syshdrs.h
+@@ -173,6 +173,11 @@
+ #	ifdef CAN_USE_SYS_SELECT_H
+ #		include <sys/select.h>
+ #	endif
++#if defined(__amix__) || defined(__AMIX__) || defined(AMIX)
++# include <sys/select.h>
++extern int recvmsg(int, struct msghdr *, int);
++extern int sendmsg(int, const struct msghdr *, int);
++#endif
+ #	define MY_FD_ZERO FD_ZERO
+ #	define MY_FD_SET FD_SET
+ #	define MY_FD_CLR FD_CLR
+--- a/ncftp/syshdrs.h
++++ b/ncftp/syshdrs.h
+@@ -150,6 +150,9 @@
+ #	ifdef CAN_USE_SYS_SELECT_H
+ #		include <sys/select.h>
+ #	endif
++#if defined(__amix__) || defined(__AMIX__) || defined(AMIX)
++# include <sys/select.h>
++#endif
+ #	ifdef HAVE_SYS_ID_H
+ #		include <sys/id.h>
+ #	endif
+--- a/ncftp/gl_getline.c
++++ b/ncftp/gl_getline.c
+@@ -113,6 +113,9 @@
+ #	ifdef CAN_USE_SYS_SELECT_H
+ #		include <sys/select.h>
+ #	endif
++#if defined(__amix__) || defined(__AMIX__) || defined(AMIX)
++# include <sys/select.h>
++#endif
+ #	include <fcntl.h>
+ #	include <errno.h>
+ #	include <dirent.h>
+--- a/libncftp/io_sendfile.c
++++ b/libncftp/io_sendfile.c
+@@ -93,6 +93,9 @@
+ #ifdef HAVE_SYS_SELECT_H
+ #	include <sys/select.h>
+ #endif
++#if defined(__amix__) || defined(__AMIX__) || defined(AMIX)
++# include <sys/select.h>
++#endif
+ #ifdef HAVE_SYS_SENDFILE_H
+ #	include <sys/sendfile.h>
+ #endif

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-16 — ncftp 3.2.7-1, a new package, contributed (fc54d006, fd67991d, 13b0a707..1c7c76f7, ee9d2760)
+
+- NcFTP 3.2.7 (ClArtistic; network, extra): ncftp, ncftpget, ncftpput, ncftpls, ncftpbatch/ncftpspooler and ncftpbookmarks, linked statically against ncurses. The programs need an FPU.
+- On top of the contribution: regular (PORT) data connections are the default on Amix, because a passive upload there can lose part of the file while the transfer still reports success (`-F` or `set passive on` still select passive mode); the shared libsocket.so instead of the static archive; a loopback transfer in the smoke test; README notes on root's home.
+- Tested in emulation on the 68030 and 68060 kernels: install, the smoke test, uploads across the network, removal.
+
+## 2026-12-16 — dopewars 1.4.8-1, a new package, contributed (7eb5d4a8, a23b8fbe, 6a40f7ef..0086028c)
+
+- dopewars 1.4.8 (GPL-2.0-or-later; games, extra): the curses game with single-player, antique and network play, linked statically against ncurses.
+- On top of the contribution: the high-score file is /var/opt/amix/dopewars.sco, made by postinstall only when missing and not a package object, so pkgchk stays clean after a game and upgrades and removal keep the scores; a smoke test in the result-line format; patch headers that state what the Amix headers lack; README notes on the version and `dopewars -n`.
+- Tested in emulation on the 68030 and 68060 kernels: install, the smoke test, a game, removal.
+
 ## 2026-12-14 — packager docs for licence texts and drafts; libjpeg names its licence text (b283c610, 6393420d)
 
 - README, CONTRIBUTING and docs/first-package.md describe `LICENSE_TEXT`, `COPYRIGHT`, draft builds and `COMPAT=bzero`.

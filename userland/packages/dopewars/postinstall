@@ -1,0 +1,25 @@
+#!/bin/sh
+# postinstall -- the high-score file /var/opt/amix/dopewars.sco, made empty
+# only when there is none.  It is not a package object: an upgrade or a
+# reinstall keeps the scores, and pkgrm leaves the file (README.md, Files).
+# Mode 0666, so every player's game can record a score.
+
+ROOT=${PKG_INSTALL_ROOT:-/}
+
+if [ "$ROOT" = / ]; then
+    ROOT=
+fi
+DIR="$ROOT/var/opt/amix"
+SCORES="$DIR/dopewars.sco"
+
+if [ ! -d "$DIR" ]; then
+    mkdir -p "$DIR" || exit 1
+    chmod 0755 "$ROOT/var/opt" "$DIR"
+fi
+
+if [ ! -f "$SCORES" ]; then
+    : > "$SCORES" || exit 1
+    chmod 0666 "$SCORES" || exit 1
+    echo "dopewars: made the high-score file $SCORES"
+fi
+exit 0

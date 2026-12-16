@@ -1,0 +1,34 @@
+#
+# prototype -- dopewars 1.4.8 installed layout under /opt/amix.
+#
+# Authored package prototype.  No object under /var: postinstall makes the
+# high-score file /var/opt/amix/dopewars.sco when there is none, so an
+# upgrade keeps the scores and pkgrm leaves them.
+#
+i pkginfo
+i postinstall
+
+# Shared add-on prefix
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+
+# Executable
+d none /opt/amix/bin 0755 root sys
+f none /opt/amix/bin/dopewars 0755 root bin
+
+# Documentation and licence
+d none /opt/amix/doc 0755 root sys
+d none /opt/amix/doc/dopewars 0755 root sys
+f none /opt/amix/doc/dopewars/AUTHORS 0644 root bin
+f none /opt/amix/doc/dopewars/COPYING 0644 root bin
+f none /opt/amix/doc/dopewars/LICENCE 0644 root bin
+f none /opt/amix/doc/dopewars/NEWS 0644 root bin
+f none /opt/amix/doc/dopewars/README 0644 root bin
+f none /opt/amix/doc/dopewars/TODO 0644 root bin
+f none /opt/amix/doc/dopewars/example-cfg 0644 root bin
+
+d none /opt/amix/man 0755 root sys
+d none /opt/amix/man/6 0755 root sys
+f none /opt/amix/man/6/dopewars 0644 root bin
+d none /opt/amix/man/whatis.d 0755 root sys
+f none /opt/amix/man/whatis.d/dopewars 0644 root bin

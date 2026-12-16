@@ -1,0 +1,30 @@
+.TH NCFTPBOOKMARKS 1 "NcFTP 3.2.7" "NcFTP" "User Commands"
+.SH NAME
+ncftpbookmarks \- full-screen editor for NcFTP bookmarks
+.SH SYNOPSIS
+.B ncftpbookmarks
+.RI [ --dimensions | --dimensions-terse | --debug ]
+.SH DESCRIPTION
+.B ncftpbookmarks
+is the full-screen utility used to view and edit the user's stored FTP
+bookmarks.  The main
+.BR ncftp (1)
+client normally starts it when the user chooses to edit bookmarks.
+It can also be run directly.
+.SH OPTIONS
+.TP
+.B --dimensions
+Print terminal dimensions for the calling program and exit.
+.TP
+.B --dimensions-terse
+Print terminal dimensions in the terse form used by
+.BR ncftp (1)
+for terminal handling.
+.TP
+.B --debug
+Enable debugging and continue into the bookmark editor.
+.SH SEE ALSO
+.BR ncftp (1),
+.BR ncftpbatch (1),
+.BR ncftpget (1),
+.BR ncftpput (1)

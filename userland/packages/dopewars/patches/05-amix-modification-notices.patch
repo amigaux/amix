@@ -1,0 +1,55 @@
+--- a/dopeos.h
++++ b/dopeos.h
+@@ -19,6 +19,8 @@
+ /* Foundation, Inc., 59 Temple Place - Suite 330, Boston,               */
+ /*                   MA  02111-1307, USA.                               */
+ 
++/* This file was modified for the AMIX port on 2026-12-16. */
++
+ #ifndef __DOPEOS_H__
+ #define __DOPEOS_H__
+ 
+--- a/dopewars.c
++++ b/dopewars.c
+@@ -18,6 +18,8 @@
+ /* Foundation, Inc., 59 Temple Place - Suite 330, Boston,               */
+ /*                   MA  02111-1307, USA.                               */
+ 
++/* This file was modified for the AMIX port on 2026-12-16. */
++
+ #include "dopewars.h"
+ 
+ #include <stdio.h>
+--- a/message.c
++++ b/message.c
+@@ -18,6 +18,8 @@
+ /* Foundation, Inc., 59 Temple Place - Suite 330, Boston,               */
+ /*                   MA  02111-1307, USA.                               */
+ 
++/* This file was modified for the AMIX port on 2026-12-16. */
++
+ #ifdef HAVE_UNISTD_H
+ #include <unistd.h>
+ #endif
+--- a/dopewars.h
++++ b/dopewars.h
+@@ -18,6 +18,8 @@
+ /* Foundation, Inc., 59 Temple Place - Suite 330, Boston,               */
+ /*                   MA  02111-1307, USA.                               */
+ 
++/* This file was modified for the AMIX port on 2026-12-16. */
++
+ 
+ #ifndef __DOPEWARS_H__
+ #define __DOPEWARS_H__
+--- a/serverside.c
++++ b/serverside.c
+@@ -18,6 +18,8 @@
+ /* Foundation, Inc., 59 Temple Place - Suite 330, Boston,               */
+ /*                   MA  02111-1307, USA.                               */
+ 
++/* This file was modified for the AMIX port on 2026-12-16. */
++
+ 
+ #include <stdio.h>
+ #include <string.h>

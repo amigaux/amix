@@ -1,0 +1,150 @@
+.TH DOPEWARS 6 "December 2026" "dopewars 1.4.8" "Games"
+.SH NAME
+dopewars \- drug dealing strategy game
+.SH SYNOPSIS
+.B dopewars
+.RI [ OPTION ]...
+.SH DESCRIPTION
+.B dopewars
+is a drug dealing strategy game based on "Drug Wars" by John E. Dell.
+Buy and sell drugs, manage money and compete against other players.
+.PP
+The game supports single-player operation, networked multiplayer games,
+computer players and server mode. Multiplayer clients connect directly
+to a server using its hostname and network port. Antique mode attempts
+to reproduce the original game as closely as possible.
+.SH OPTIONS
+.TP
+.B -a
+Play antique dopewars, keeping as closely to the original version as
+possible. This also disables networking.
+.TP
+.B -b
+Use black and white display without colours.
+.TP
+.B -c
+Create and run a computer player.
+.TP
+.BI "-f " file
+Use
+.I file
+as the high-score table. By default,
+.I /var/opt/amix/dopewars.sco
+is used.
+.TP
+.BI "-g " file
+Read configuration settings from
+.I file.
+The file is read immediately when this option is encountered.
+.TP
+.B -h
+Display help information and exit.
+.TP
+.B -n
+Disable connections to available dopewars servers and play in single-player
+mode.
+.TP
+.BI "-o " addr
+Specify the hostname of the server to use for a multiplayer game.
+The hostname must be in human-readable form.
+.TP
+.BI "-p " port
+Use the specified network port. The default port is 7902.
+.TP
+.BI "-r " file
+Maintain a process ID file at
+.I file
+while running as a server.
+.TP
+.B -s
+Run in server mode, accepting direct multiplayer connections.
+.TP
+.B -S
+Same as
+.BR -s .
+This option is retained for compatibility.
+.TP
+.B -v
+Display version information and exit.
+.SH CONFIGURATION
+On startup, dopewars reads configuration settings from the following
+files, if they exist:
+.TP
+.I /etc/dopewars
+System-wide configuration file.
+.TP
+.I $HOME/.dopewars
+Per-user configuration file. Settings here are read after the system-wide
+configuration and can override its values.
+.PP
+An additional configuration file can be specified with the
+.B -g
+option.
+.SH EXAMPLES
+Play a single-player game:
+.PP
+.nf
+.RS
+dopewars -n
+.RE
+.fi
+.PP
+Play in antique mode:
+.PP
+.nf
+.RS
+dopewars -a
+.RE
+.fi
+.PP
+Run a non-interactive server:
+.PP
+.nf
+.RS
+dopewars -s < /dev/null >> logfile &
+.RE
+.fi
+.PP
+Connect to a server on a specified host and port:
+.PP
+.nf
+.RS
+dopewars -o nowhere.com -p 7902
+.RE
+.fi
+.PP
+Use a separate configuration file:
+.PP
+.nf
+.RS
+dopewars -g /path/to/config
+.RE
+.fi
+.PP
+Specify a different high-score file:
+.PP
+.nf
+.RS
+dopewars -f ~/.dopewars.sco
+.RE
+.fi
+.SH FILES
+.TP
+.I /etc/dopewars
+System-wide configuration file.
+.TP
+.I $HOME/.dopewars
+Per-user configuration file.
+.TP
+.I /var/opt/amix/dopewars.sco
+Default high-score table.
+.SH AUTHORS
+dopewars was written by Ben Webb.
+.PP
+Based on "Drug Wars" by John E. Dell.
+.SH BUGS
+Report bugs to ben@bellatrix.pcl.ox.ac.uk.
+.SH COPYRIGHT
+Copyright \(co Ben Webb 1998\-2000.
+.PP
+Released under the GNU General Public License (GPL).

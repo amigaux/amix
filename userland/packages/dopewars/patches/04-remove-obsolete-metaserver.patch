@@ -1,0 +1,540 @@
+# Purpose: Remove obsolete HTTP/UDP metaserver support while retaining direct TCP multiplayer.
+--- a/dopewars.c
++++ b/dopewars.c
+@@ -39,22 +39,11 @@
+ 
+ #define CM_SERVER 0
+ #define CM_PROMPT 1
+-#define CM_META   2
+-#define CM_SINGLE 3
++#define CM_SINGLE 2
+ char ConnectMethod=CM_SERVER;
+-struct SERVERLIST {
+-   char *Name;
+-   int Port;
+-   int MaxPlayers,CurPlayers;
+-   char *Comment;
+-   char *Version;
+-   char *Update;
+-   char *UpSince;
+-   struct SERVERLIST *Next;
+-};
+ 
+-int ClientSock,ListenSock;     
+-char Network,Client,Server,NotifyMetaServer,AIPlayer;
++int ClientSock,ListenSock;
++char Network,Client,Server,AIPlayer;
+ /* dopewars acting as standalone TCP server:
+              Network=Server=TRUE   Client=FALSE
+    dopewars acting as client, connecting to standalone server:
+@@ -93,10 +82,6 @@
+ struct BITCH Bitch = {
+    50000,150000
+ };
+-struct METASERVER MetaServer = {
+-   1,80,7802,"bellatrix.pcl.ox.ac.uk","/~ben/cgi-bin/server.pl","","",
+-   "dopewars server"
+-};
+ int NumTurns=31;
+ 
+ struct GLOBALS Globals[NUMGLOB] = {
+@@ -106,26 +91,6 @@
+      NULL,NULL,0,"",NULL },
+    { NULL,NULL,ServerName,80,"Server","Name of the server to connect to",
+      NULL,NULL,0,"",NULL },
+-   { &MetaServer.Active,NULL,NULL,-1,"MetaServer.Active",
+-     "Non-zero if server should report to a metaserver",
+-     NULL,NULL,0,"",NULL },
+-   { &MetaServer.HttpPort,NULL,NULL,-1,"MetaServer.HttpPort",
+-     "Port used by the client to communicate with the metaserver",
+-     NULL,NULL,0,"",NULL },
+-   { &MetaServer.UdpPort,NULL,NULL,-1,"MetaServer.UdpPort",
+-     "Port used by the server to communicate with the metaserver",
+-     NULL,NULL,0,"",NULL },
+-   { NULL,NULL,MetaServer.Name,160,"MetaServer.Name",
+-     "Metaserver name to report server details to",NULL,NULL,0,"",NULL },
+-   { NULL,NULL,MetaServer.Path,160,"MetaServer.Path",
+-     "Path of the CGI script, for the client, on the metaserver",
+-     NULL,NULL,0,"",NULL },
+-   { NULL,NULL,MetaServer.LocalName,160,"MetaServer.LocalName",
+-     "Preferred hostname of your server machine",NULL,NULL,0,"",NULL },
+-   { NULL,NULL,MetaServer.Password,80,"MetaServer.Password",
+-     "Authentication for LocalName with the metaserver",NULL,NULL,0,"",NULL },
+-   { NULL,NULL,MetaServer.Comment,160,"MetaServer.Comment",
+-     "Server description, reported to the metaserver",NULL,NULL,0,"",NULL },
+    { NULL,NULL,Pager,80,"Pager","Program used to display multi-page output",
+      NULL,NULL,0,"",NULL },
+    { &NumTurns,NULL,NULL,-1,"NumTurns",
+@@ -1478,143 +1443,16 @@
+    Port=atoi(text);
+ }
+ 
+-char *SelectServerFromMetaServer() {
+-/* Contacts the dopewars metaserver, and obtains a list of valid */
+-/* server/port pairs, one of which the user should select.       */
+-/* Returns a pointer to a static string containing an error      */
+-/* message if the connection failed, otherwise NULL.             */
+-   static char NoHost[] = "Cannot locate metaserver";
+-   static char NoSocket[] = "Cannot create socket";
+-   static char NoService[] = "Metaserver not running HTTP or connection denied";
+-   static char NoServers[] = "No servers listed on metaserver";
+-   struct sockaddr_in HttpAddr;
+-   struct hostent *he;
+-   char ServerList;
+-   int c;
+-   struct SERVERLIST *FirstServer=NULL,*ThisServer,*NextServer;
+-   int HttpSock;
+-   char buf[BUFLEN];
+-
+-   ServerName[0]=0;
+-   attrset(TextAttr);
+-   clear_bottom();
+-   mvaddstr(17,1,"Please wait... attempting to contact metaserver...");
+-   refresh();
+-   if ((he=gethostbyname(MetaServer.Name))==NULL) return NoHost;
+-   if ((HttpSock=socket(AF_INET,SOCK_STREAM,0))==-1) return NoSocket;
+-   HttpAddr.sin_family=AF_INET;
+-   HttpAddr.sin_port=htons(MetaServer.HttpPort);
+-   HttpAddr.sin_addr=*((struct in_addr *)he->h_addr);
+-   memset(HttpAddr.sin_zero,0,sizeof(HttpAddr.sin_zero));
+-   if (connect(HttpSock,(struct sockaddr *)&HttpAddr,
+-       sizeof(struct sockaddr))==SOCKET_ERROR) {
+-      CloseSocket(HttpSock);
+-      return NoService;
+-   }
+-   clear_line(17);
+-   mvaddstr(17,1,
+-            "Connection to metaserver established. Obtaining server list...");
+-   refresh();
+-   sprintf(buf,"GET %s?output=text&getlist=%d HTTP/1.0\n\n",
+-          MetaServer.Path,METAVERSION);
+-   send(HttpSock,buf,strlen(buf),0);
+-   ServerList=FALSE;
+-   while (bgets(buf,BUFLEN,HttpSock)) {
+-      chomp(buf); chomp(buf);
+-      if (ServerList) {
+-         ThisServer=(struct SERVERLIST *)malloc(sizeof(struct SERVERLIST));
+-         ThisServer->Name=strdup(buf);
+-         bgets(buf,BUFLEN,HttpSock); chomp(buf); chomp(buf);
+-         ThisServer->Port=atoi(buf);
+-         bgets(buf,BUFLEN,HttpSock); chomp(buf); chomp(buf);
+-         ThisServer->Version=strdup(buf);
+-         bgets(buf,BUFLEN,HttpSock); chomp(buf); chomp(buf);
+-         if (buf[0]) ThisServer->CurPlayers=atoi(buf);
+-         else ThisServer->CurPlayers=-1;
+-         bgets(buf,BUFLEN,HttpSock); chomp(buf); chomp(buf);
+-         ThisServer->MaxPlayers=atoi(buf);
+-         bgets(buf,BUFLEN,HttpSock); chomp(buf); chomp(buf);
+-         ThisServer->Update=strdup(buf);
+-         bgets(buf,BUFLEN,HttpSock); chomp(buf); chomp(buf);
+-         ThisServer->Comment=strdup(buf);
+-         bgets(buf,BUFLEN,HttpSock); chomp(buf); chomp(buf);
+-         ThisServer->UpSince=strdup(buf);
+-         ThisServer->Next=FirstServer ? FirstServer : NULL;
+-         FirstServer=ThisServer;
+-      } else if (strncmp(buf,"MetaServer:",11)==0) ServerList=TRUE;
+-   }
+-   CloseSocket(HttpSock);
+-   ThisServer=FirstServer;
+-   while (ThisServer) {
+-      attrset(TextAttr);
+-      clear_bottom();
+-      mvaddstr(17,1,"Server : "); addstr(ThisServer->Name);
+-      sprintf(buf,"Port   : %d",ThisServer->Port);
+-      mvaddstr(18,1,buf);
+-      mvaddstr(18,40,"Version    : "); addstr(ThisServer->Version);
+-      if (ThisServer->CurPlayers==-1) {
+-         sprintf(buf,"Players: -unknown- (maximum %d)",ThisServer->MaxPlayers);
+-      } else {
+-         sprintf(buf,"Players: %d (maximum %d)",ThisServer->CurPlayers,
+-                                                ThisServer->MaxPlayers);
+-      }
+-      mvaddstr(19,1,buf);
+-      mvaddstr(19,40,"Up since   : "); addstr(ThisServer->UpSince);
+-      mvaddstr(20,1,"Comment: "); addstr(ThisServer->Comment);
+-      attrset(PromptAttr);
+-      mvaddstr(23,1,"N>ext server; P>revious server; S>elect this server... ");
+-      c=GetKey("NPS");
+-      switch(c) {
+-         case 'S': strcpy(ServerName,ThisServer->Name);
+-                   Port=ThisServer->Port;
+-                   ThisServer=NULL;
+-                   break;
+-         case 'N': ThisServer=ThisServer->Next;
+-                   if (!ThisServer) ThisServer=FirstServer;
+-                   break;
+-         case 'P': if (ThisServer==FirstServer) {
+-                      while (ThisServer->Next) {
+-                         ThisServer=ThisServer->Next;
+-                      }
+-                   } else {
+-                      NextServer=ThisServer;
+-                      ThisServer=FirstServer;
+-                      while (ThisServer->Next!=NextServer) {
+-                         ThisServer=ThisServer->Next;
+-                      }
+-                   }
+-                   break;
+-      }
+-   }
+-   if (!FirstServer) return NoServers;
+-   
+-   ThisServer=FirstServer;
+-   while (ThisServer) {
+-      NextServer=ThisServer->Next;
+-      free(ThisServer->Name);
+-      free(ThisServer->Version);
+-      free(ThisServer->Update);
+-      free(ThisServer->Comment);
+-      free(ThisServer->UpSince);
+-      free(ThisServer);
+-      ThisServer=NextServer;
+-   }
+-   clear_line(17);
+-   refresh();
+-   return NULL;
+-}
+-
+ char ConnectToServer(struct PLAYER *Play) {
+ /* Connects to a dopewars server. Prompts the user to select a server */
+ /* if necessary. Returns TRUE, unless the user elected to quit the    */
+ /* program rather than choose a valid server.                         */
+-   char *pt,*MetaError=NULL;
++   char *pt;
+    int c;
+-   if (strcasecmp(ServerName,"(MetaServer)")==0 || ConnectMethod==CM_META) {
+-      ConnectMethod=CM_META;
+-      MetaError=SelectServerFromMetaServer();
+-   } else if (strcasecmp(ServerName,"(Prompt)")==0 ||
+-              ConnectMethod==CM_PROMPT) {
++
++   if (strcasecmp(ServerName,"(MetaServer)")==0 ||
++       strcasecmp(ServerName,"(Prompt)")==0 ||
++       ConnectMethod==CM_PROMPT) {
+       ConnectMethod=CM_PROMPT;
+       SelectServerManually();
+    } else if (strcasecmp(ServerName,"(Single)")==0 ||
+@@ -1622,41 +1460,31 @@
+       ConnectMethod=CM_SINGLE;
+       return TRUE;
+    }
++
+    while (1) {
+       attrset(TextAttr);
+       clear_bottom();
+-      if (!MetaError) {
+-         mvaddstr(17,1,
+-                  "Please wait... attempting to contact dopewars server...");
+-         refresh();
+-         pt=SetupNetwork();
+-      }
+-      if (pt || MetaError) {
++      mvaddstr(17,1,
++               "Please wait... attempting to contact dopewars server...");
++      refresh();
++      pt=SetupNetwork();
++
++      if (pt) {
+          clear_line(17);
+-         if (MetaError) {
+-            mvaddstr(17,1,"Error: ");
+-            addstr(MetaError);
+-         } else {
+-            mvaddstr(17,1,"Could not start multiplayer dopewars (");
+-            addstr(pt);
+-            addstr(") ");
+-         }
+-         pt=MetaError=NULL;
++         mvaddstr(17,1,"Could not start multiplayer dopewars (");
++         addstr(pt);
++         addstr(") ");
+          attrset(PromptAttr);
+          mvaddstr(18,1,"Will you... C>onnect to a different host and/or port");
+-         mvaddstr(19,13,"L>ist the servers on the metaserver, and select one");
+-         mvaddstr(20,13,"Q>uit (where you can start a server by typing ");
+-         mvaddstr(21,20,"dopewars -s < /dev/null & )");
+-         mvaddstr(22,10,"or P>lay single-player ? ");
++         mvaddstr(19,13,"Q>uit (where you can start a server by typing ");
++         mvaddstr(20,20,"dopewars -s < /dev/null & )");
++         mvaddstr(21,10,"or P>lay single-player ? ");
+          attrset(TextAttr);
+-         c=GetKey("CLQP");
++         c=GetKey("CQP");
+          switch(c) {
+             case 'Q': return FALSE;
+             case 'P': ConnectMethod=CM_SINGLE;
+                       return TRUE;
+-            case 'L': ConnectMethod=CM_META;
+-                      MetaError=SelectServerFromMetaServer();
+-                      break;
+             case 'C': ConnectMethod=CM_PROMPT;
+                       SelectServerManually();
+                       break;
+@@ -2347,8 +2175,8 @@
+          case '?': WantHelp=1; break;
+          case 'f': strcpy(HiScoreFile,optarg); break;
+          case 'o': strcpy(ServerName,optarg); break;
+-         case 's': Server=TRUE; NotifyMetaServer=TRUE; break;
+-         case 'S': Server=TRUE; NotifyMetaServer=FALSE; break;
++         case 's':
++         case 'S': Server=TRUE; break;
+          case 'p': Port=atoi(optarg); break;
+          case 'g': ProcessConfigFile(optarg); break;
+          case 'r': PidFile=strdup(optarg); break;
+@@ -2383,8 +2211,7 @@
+       puts("  -s       run in server mode (note: for a \"non-interactive\" \
+ server, simply");
+       puts("              run as dopewars -s < /dev/null >> logfile & )");
+-      puts("  -S       run a \"private\" server (i.e. do not notify the \
+-dopewars metaserver)");
++      puts("  -S       same as -s (retained for compatibility)");
+       puts("  -p       specify the network port to use (default: 7902)");
+       puts("  -g file  specify the pathname of a dopewars configuration file. \
+ This file is");
+--- a/dopewars.h
++++ b/dopewars.h
+@@ -63,16 +63,6 @@
+    char Officer[NMLEN],ReserveOfficer[NMLEN];
+ };
+ 
+-struct METASERVER {
+-   int Active;
+-   int HttpPort,UdpPort;
+-   char Name[160];
+-   char Path[160];
+-   char LocalName[160];
+-   char Password[80];
+-   char Comment[160];
+-};
+-
+ struct PRICES {
+    price_t Spy,Tipoff;
+ };
+@@ -82,7 +72,7 @@
+ };
+ 
+ extern int ClientSock,ListenSock;
+-extern char Network,Client,Server,NotifyMetaServer,AIPlayer;
++extern char Network,Client,Server,AIPlayer;
+ extern int Port,Sanitized;
+ extern int NumLocation,NumGun,NumDrug;
+ extern char HiScoreFile[80],ServerName[80];
+@@ -97,7 +87,6 @@
+ extern price_t StartCash,StartDebt;
+ extern struct COPS Cops;
+ extern struct NAMES Names;
+-extern struct METASERVER MetaServer;
+ extern int NumTurns;
+ 
+ #define DM_NONE       0
+@@ -148,7 +137,6 @@
+ #define DEFGUNSHOP   2
+ #define DEFROUGHPUB  2
+ 
+-#define METAVERSION 2
+ 
+ #define FIRSTTURN   1
+ #define DEADHARDASS 2
+@@ -269,7 +257,7 @@
+    struct PLAYER *Next;
+ };
+ 
+-#define NUMGLOB 73
++#define NUMGLOB 65
+ #define GNLEN   30
+ #define GHLEN   60
+ struct GLOBALS {
+--- a/serverside.c
++++ b/serverside.c
+@@ -40,14 +40,7 @@
+ 
+ #define SD_SEND 1
+ 
+-/* Maximum time, in seconds, between reports from this server to the   */
+-/* metaserver. Setting this to be too small will most likely annoy the */
+-/* metaserver maintainer, and result in your host being blocked... ;)  */
+-#define METATIME (1200)
+-
+-int TerminateRequest,ReregisterRequest;
+-
+-int MetaTimeout;
++int TerminateRequest;
+ 
+ #define LOGF(x, args...) if (Network) printf(x, ## args)
+ /* Prints a status message to standard output, unless the server is */
+@@ -61,74 +54,6 @@
+ int SendSingleHighScore(struct PLAYER *Play,struct HISCORE *Score,
+                         int index,char Bold);
+ 
+-int SendToMetaServer(char Up,int MetaSock,char *data,
+-                     struct sockaddr_in *MetaAddr) {
+-/* Sends server details, and any additional data, to the metaserver */
+-   char buf[2000];
+-   int numbytes;
+-   sprintf(buf,"R:%d\n%d\n%s\n%s",
+-           METAVERSION,Port,MetaServer.LocalName,MetaServer.Password);
+-   if (data) { strcat(buf,"\n"); strcat(buf,data); }
+-   numbytes=sendto(MetaSock,buf,strlen(buf),0,
+-                   (struct sockaddr *)MetaAddr,sizeof(struct sockaddr));
+-   if (numbytes==-1) {
+-      printf("Error: cannot send data to metaserver\n");
+-      return 0;
+-   }
+-   return 1;
+-}
+-
+-void RegisterWithMetaServer(char Up,char SendData) {
+-/* Sends server details to the metaserver, if specified. If "Up" is  */
+-/* TRUE, informs the metaserver that the server is now accepting     */
+-/* connections - otherwise tells the metaserver that this server is  */
+-/* about to go down. If "SendData" is TRUE, then also sends game     */
+-/* data (e.g. scores) to the metaserver. If networking is disabled,  */
+-/* does nothing.                                                     */
+-#if NETWORKING
+-   struct HISCORE MultiScore[NUMHISCORE],AntiqueScore[NUMHISCORE];
+-   struct sockaddr_in MetaAddr;
+-   struct hostent *he;
+-   int MetaSock;
+-   char buf[900],prstr[100];
+-   int i,numbytes;
+-   if (!MetaServer.Active || !NotifyMetaServer) return;
+-   printf("%s metaserver at %s\n",SendData ? "Sending data to" : "Notifying",
+-                                  MetaServer.Name);
+-   if ((he=gethostbyname(MetaServer.Name))==NULL) {
+-      printf("Error: cannot locate metaserver\n");
+-      return;
+-   }
+-   MetaSock=socket(AF_INET,SOCK_DGRAM,0);
+-   if (MetaSock==-1) {
+-      printf("Error: cannot create socket for metaserver communication\n");
+-      return;
+-   }
+-   memset(&MetaAddr,0,sizeof(struct sockaddr_in));
+-   MetaAddr.sin_family=AF_INET;
+-   MetaAddr.sin_port=htons(MetaServer.UdpPort);
+-   MetaAddr.sin_addr=*((struct in_addr *)he->h_addr);
+-
+-   sprintf(buf,"report\n%d\n%s\n%d\n%d\n%s",
+-           Up ? 1 : 0,VERSION,CountPlayers(FirstServer),
+-           MaxClients,MetaServer.Comment);
+-   if (!SendToMetaServer(Up,MetaSock,buf,&MetaAddr)) return;
+-
+-   if (SendData) {
+-      if (HighScoreRead(MultiScore,AntiqueScore)) {
+-         for (i=0;i<NUMHISCORE;i++) {
+-            sprintf(buf,"multi\n%d\n%s^%s^%s^%c",
+-                    i,FormatPrice(MultiScore[i].Money,prstr),MultiScore[i].Time,
+-                    MultiScore[i].Name,MultiScore[i].Dead ? '1':'0');
+-            if (!SendToMetaServer(Up,MetaSock,buf,&MetaAddr)) return;
+-         }
+-      } else { printf("Error: cannot read high score file\n"); }
+-   }
+-   CloseSocket(MetaSock);
+-   MetaTimeout=time(NULL)+METATIME;
+-#endif /* NETWORKING */
+-}
+-
+ void SendGameData(struct PLAYER *To) {
+ /* Sends all the game data required by a client (names of locations,  */
+ /* drugs, guns, etc.) This can be skipped if the server is virtual    */
+@@ -221,7 +146,6 @@
+                   }
+                }
+                SendServerMessage(NULL,C_NONE,C_ENDLIST,From,NULL);
+-               RegisterWithMetaServer(TRUE,FALSE);
+                From->ConnectTimeout=0;
+ 
+                LOGF("%s joins the game!\n",From->Name);
+@@ -397,9 +321,6 @@
+                ClientLeftServer(tmp);
+ /* Blank the name, so that CountPlayers ignores this player */
+                tmp->Name[0]=0;
+-/* Report the new high scores (if any) and the new number of players
+-   to the metaserver */
+-               RegisterWithMetaServer(TRUE,TRUE);
+             }
+             RemovePlayer(tmp,&FirstServer);
+             if (!FirstServer && WantQuit) return -1;
+@@ -420,7 +341,6 @@
+ 
+ void CleanUpServer() {
+ /* Closes down the server and frees up associated handles and memory */
+-   if (Server) RegisterWithMetaServer(FALSE,FALSE);
+    while (FirstServer) {
+       RemovePlayer(FirstServer,&FirstServer);
+    }
+@@ -429,12 +349,6 @@
+ #endif
+ }
+ 
+-void ReregisterHandle(int sig) {
+-/* Responds to a SIGUSR1 signal, and requests the main event loop to  */
+-/* reregister the server with the dopewars metaserver.                */
+-   ReregisterRequest=1;
+-}
+-
+ void BreakHandle(int sig) {
+ /* Traps an attempt by the user to send dopewars a SIGTERM or SIGINT  */
+ /* (e.g. pressing Ctrl-C) and signals for a "nice" shutdown. Restores */
+@@ -574,18 +488,7 @@
+       perror("listen socket"); exit(1);
+    }
+ 
+-   MetaTimeout=0;
+-
+-   TerminateRequest=ReregisterRequest=0;
+-
+-#if !CYGWIN
+-   sact.sa_handler=ReregisterHandle;
+-   sact.sa_flags=0;
+-   sigemptyset(&sact.sa_mask);
+-   if (sigaction(SIGUSR1,&sact,NULL)==-1) {
+-      printf("Cannot install SIGUSR1 interrupt handler!\n");
+-   }
+-#endif
++   TerminateRequest=0;
+ 
+    sact.sa_handler=BreakHandle;
+    sact.sa_flags=0;
+@@ -607,8 +510,6 @@
+       printf("Cannot install pipe handler!\n");
+    }
+ 
+-   RegisterWithMetaServer(TRUE,TRUE);
+-
+    while (1) {
+       FD_ZERO(&readfs);
+       if (!InputClosed) FD_SET(0,&readfs);
+@@ -631,11 +532,8 @@
+       if (bselect(topsock,&readfs,NULL,&errorfs,
+                  MinTimeout==-1 ? NULL : &timeout)==-1) {
+          if (errno==EINTR) {
+-            if (ReregisterRequest) {
+-               ReregisterRequest=0;
+-               RegisterWithMetaServer(TRUE,TRUE);
+-               continue;
+-            } else if (TerminateRequest) break; else continue;
++            if (TerminateRequest) break;
++            else continue;
+          }
+          perror("select"); exit(1);
+       }
+@@ -1905,7 +1803,6 @@
+    time_t timenow;
+ 
+    timenow=time(NULL);
+-   if (AddTimeout(MetaTimeout,timenow,&mintime)) return 0;
+    for (tmp=First;tmp;tmp=tmp->Next) {
+       if (AddTimeout(tmp->FightTimeout,timenow,&mintime) ||
+           AddTimeout(tmp->IdleTimeout,timenow,&mintime) ||
+@@ -1921,10 +1818,6 @@
+ 
+    First=*FirstPt;
+    timenow=time(NULL);
+-   if (MetaTimeout!=0 && MetaTimeout<=timenow) {
+-      MetaTimeout=0;
+-      RegisterWithMetaServer(TRUE,FALSE);
+-   }
+    tmp=First;
+    while (tmp) {
+       tmp2=tmp->Next;

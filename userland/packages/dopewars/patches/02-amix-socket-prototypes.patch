@@ -1,0 +1,50 @@
+# Purpose: Add AMIX compatibility declarations for POSIX file and
+# socket interfaces used by dopewars.
+# Rationale: AMIX's <sys/socket.h> defines only types and declares none of
+# the BSD socket calls, and <sys/types.h> has no ssize_t; GCC 14 rejects
+# the implicit declarations.  The lengths are int, as in AMIX libsocket.
+# Dependency: Apply after 01-amix-select-prototype.patch.
+
+diff --git a/dopeos.h b/dopeos.h
+--- a/dopeos.h
++++ b/dopeos.h
+@@ -125,6 +125,14 @@
+ 
+ #else /* Definitions for Unix build */
+ 
++#include <sys/types.h>
++#if defined(__amix__) || HAVE_UNISTD_H
++#include <unistd.h>
++#endif
++#if defined(__amix__) || HAVE_FCNTL_H
++#include <fcntl.h>
++#endif
++
+ #if NETWORKING
+ #include <sys/socket.h>
+ #include <sys/select.h>
+@@ -132,10 +140,22 @@
+ #include <netinet/in.h>
+ #include <arpa/inet.h>
+ #include <netdb.h>
++#ifdef __amix__
++typedef int ssize_t;
++extern int socket(int, int, int);
++extern int bind(int, const struct sockaddr *, int);
++extern int connect(int, const struct sockaddr *, int);
++extern int listen(int, int);
++extern int accept(int, struct sockaddr *, int *);
++extern int shutdown(int, int);
++extern int send(int, const void *, int, int);
++extern int recv(int, void *, int, int);
++extern int sendto(int, const void *, int, int,
++                  const struct sockaddr *, int);
++extern int setsockopt(int, int, int, const void *, int);
++#endif
+ extern int select(int, fd_set *, fd_set *, fd_set *, struct timeval *);
+ #endif /* NETWORKING */
+-
+-#include <sys/types.h>
+ 
+ /* Only include sys/wait.h on those systems which support it */
+ #if HAVE_SYS_WAIT_H

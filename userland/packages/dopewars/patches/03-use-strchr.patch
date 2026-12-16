@@ -1,0 +1,41 @@
+# Purpose: Replace BSD index() calls with standard C strchr() calls.
+# Rationale: Avoid dependence on the legacy BSD string-search interface.
+# The replacements provide equivalent single-character searching.
+
+diff --git a/dopewars.c b/dopewars.c
+--- a/dopewars.c
++++ b/dopewars.c
+@@ -2069,7 +2069,7 @@
+    if (len==0) return -3;
+    linept[len]='\0';
+ 
+-   pt=index(line,'=');
++   pt=strchr(line,'=');
+    if (pt) {
+       *HasEquals=1;
+       *pt='\0';
+@@ -2080,9 +2080,9 @@
+       pt[len]='\0';
+       strncpy(value,pt,valuelen);
+    }
+-   lbrack=index(linept,'[');
+-   rbrack=index(linept,']');
+-   dot=index(linept,'.');
++   lbrack=strchr(linept,'[');
++   rbrack=strchr(linept,']');
++   dot=strchr(linept,'.');
+    if (lbrack && !rbrack) ReportError("[ without ]!\n");
+    if (lbrack && rbrack) {
+       if (!dot) ReportError("Missing .\n");
+diff --git a/message.c b/message.c
+--- a/message.c
++++ b/message.c
+@@ -277,7 +277,7 @@
+ /* to MaxLen-1 characters if necessary. WARNING: "text" is modified.     */
+    char *ind;
+    if (!text) return NULL;
+-   ind=index(text,Delim);
++   ind=strchr(text,Delim);
+    NewWord[0]=0;
+    if (ind) {
+       *ind=0;

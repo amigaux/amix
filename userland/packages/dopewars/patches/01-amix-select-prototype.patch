@@ -1,0 +1,21 @@
+# Purpose: Declare select() and include the headers for its fd_set and
+# timeval argument types.
+# Rationale: AMIX's <sys/select.h> defines fd_set but declares no select(),
+# and GCC 14 rejects the implicit declaration.
+
+diff --git a/dopeos.h b/dopeos.h
+--- a/dopeos.h
++++ b/dopeos.h
+@@ -127,9 +127,12 @@
+ 
+ #if NETWORKING
+ #include <sys/socket.h>
++#include <sys/select.h>
++#include <sys/time.h>
+ #include <netinet/in.h>
+ #include <arpa/inet.h>
+ #include <netdb.h>
++extern int select(int, fd_set *, fd_set *, fd_set *, struct timeval *);
+ #endif /* NETWORKING */
+ 
+ #include <sys/types.h>
