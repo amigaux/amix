@@ -1,0 +1,23 @@
+# AMIX: Exclude temporary build paths from embedded compiler information.
+# AMIX: OpenSSL embeds its compiler flags in the build-information strings.
+# AMIX: Remove file-prefix-map options and AMIX support-header paths so
+# AMIX: installed binaries do not disclose transient container paths or
+# AMIX: build-tree-specific include locations.
+
+--- a/util/mkbuildinf.pl
++++ b/util/mkbuildinf.pl
+@@ -12,6 +12,14 @@
+ my $platform = pop @ARGV;
+ my $cflags = join(' ', @ARGV);
+ $cflags =~ s(\\)(\\\\)g;
++
++# Do not record transient AMIX build-container paths or flags.
++$cflags =~ s/(^|\s)-ffile-prefix-map=\S+/$1/g;
++$cflags =~ s/\s+-include\s+\S*amix-decls\.h//g;
++$cflags =~ s/\s+-isystem\s+\S*amix-compat\/include//g;
++$cflags =~ s/\s+/ /g;
++$cflags =~ s/^\s+|\s+$//g;
++
+ $cflags = "compiler: $cflags";
+ 
+ # Use the value of the envvar SOURCE_DATE_EPOCH, even if it's

@@ -1,0 +1,20 @@
+# AMIX: Connect to a numeric IPv4 address.
+# AMIX: Without getaddrinfo() BIO_lookup_ex() asks gethostbyname(), and the
+# AMIX: stock one answers HOST_NOT_FOUND for a dotted quad, so
+# AMIX: "s_client -connect 192.0.2.1:443" failed. inet_addr() fills the
+# AMIX: fallback hostent OpenSSL already keeps for a NULL host.
+
+--- a/crypto/bio/bio_addr.c
++++ b/crypto/bio/bio_addr.c
+@@ -840,6 +840,11 @@
+                 ret = 0;
+                 goto err;
+             }
++#ifdef AMIX
++        } else if ((he_fallback_address = inet_addr(host)) != (uint32_t)-1) {
++            /* the stock gethostbyname() resolves no dotted quad */
++            he = &he_fallback;
++#endif
+         } else {
+             he = gethostbyname(host);
+ 

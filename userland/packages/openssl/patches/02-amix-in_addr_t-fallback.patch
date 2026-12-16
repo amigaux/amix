@@ -1,0 +1,19 @@
+# AMIX: Provide a fallback for the missing in_addr_t type.
+# AMIX: AMIX system headers do not define in_addr_t. Reuse OpenSSL's
+# AMIX: existing 32-bit fallback address storage, previously provided
+# AMIX: for Windows and MS-DOS, in the BIO address implementation.
+
+--- a/crypto/bio/bio_addr.c
++++ b/crypto/bio/bio_addr.c
+@@ -785,8 +785,9 @@
+ #pragma pointer_size save
+ #pragma pointer_size 32
+ #endif
+-        /* Windows doesn't seem to have in_addr_t */
+-#if defined(OPENSSL_SYS_WINDOWS) || defined(OPENSSL_SYS_MSDOS)
++        /* Some platforms don't provide in_addr_t */
++#if defined(OPENSSL_SYS_WINDOWS) || defined(OPENSSL_SYS_MSDOS) \
++    || defined(AMIX)
+         static uint32_t he_fallback_address;
+         static const char *he_fallback_addresses[] = {
+             (char *)&he_fallback_address, NULL

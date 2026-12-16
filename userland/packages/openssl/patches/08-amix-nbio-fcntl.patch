@@ -1,0 +1,18 @@
+# AMIX: Let BIO_socket_nbio() set a socket blocking or not.
+# AMIX: It uses FIONBIO, else fcntl() with O_NONBLOCK, else it fails with
+# AMIX: "passed invalid argument". AMIX keeps FIONBIO in <sys/filio.h> and
+# AMIX: the fcntl() names in <fcntl.h>, neither included here, so every
+# AMIX: connect of s_client failed. Take the POSIX fcntl() path.
+
+--- a/crypto/bio/bio_sock.c
++++ b/crypto/bio/bio_sock.c
+@@ -10,6 +10,9 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include "bio_local.h"
++#ifdef AMIX
++#include <fcntl.h> /* F_GETFL, O_NONBLOCK for BIO_socket_nbio() */
++#endif
+ 
+ #ifndef OPENSSL_NO_SOCK
+ #define SOCKET_PROTOCOL IPPROTO_TCP

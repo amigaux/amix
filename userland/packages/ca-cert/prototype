@@ -1,0 +1,22 @@
+#
+# prototype -- Mozilla CA certificate bundle from Certifi.
+#
+# The PEM bundle is installed at OpenSSL's compiled default CA file:
+# /opt/amix/ssl/cert.pem (OPENSSLDIR=/opt/amix/ssl).
+#
+# Data-only package. No executables, libraries, symlinks or install scripts.
+#
+i pkginfo
+#
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+#
+# --- OpenSSL default CA certificate bundle -------------------------------
+d none /opt/amix/ssl 0755 root sys
+f none /opt/amix/ssl/cert.pem 0644 root bin
+#
+# --- upstream licence ------------------------------------------------------
+d none /opt/amix/doc 0755 root sys
+d none /opt/amix/doc/ca-cert 0755 root sys
+f none /opt/amix/doc/ca-cert/LICENSE 0644 root bin
+f none /opt/amix/doc/ca-cert/MPL-2.0 0644 root bin

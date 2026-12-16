@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-16 — openssl 3.5.10-1, a new package, contributed (6b5b82a2, 2ceb5e09..f2626e9f)
+
+- OpenSSL 3.5.10 (Apache-2.0 AND BSD-2-Clause; library, extra, UFS only): the `openssl` command, the static libcrypto.a and libssl.a with their headers, /opt/amix/ssl/openssl.cnf as a configuration file an upgrade keeps, and a manual page for every command. Needs an FPU (the 68LC060 kernels' software FPU will do) and the random module's /dev/urandom.
+- On top of the contribution (OpenSSL 1.1.1w, no longer publicly maintained): the 3.5 long-term line; NetBSD's m68k AES and __muldi3 assembly with their notices, NetBSD's m68k bignum setting and small-footprint bignum and SHA-512 code (RSA, P-256 and AES markedly faster on the 68060); per-object `-fno-jump-tables` in place of a source attribute; `s_client` connects to a numeric address and sets its socket non-blocking; no datagram BIO (no DTLS or QUIC); no pkg-config files; an on-box smoke test.
+- Tested in emulation on the 68030 and 68060 kernels and on an A4000T with a 68060: install, the smoke test, TLS 1.2 and 1.3 verification against local and public servers with refusals of bad certificates, an upgrade keeping an edited openssl.cnf, removal.
+
+## 2026-12-16 — ca-cert 2026.11.20-1, a new package, contributed (179e85b6, 135c3336)
+
+- ca-cert 2026.11.20 (MPL-2.0; network, extra): Mozilla's CA root certificates from certifi as /opt/amix/ssl/cert.pem, OpenSSL's default bundle.
+- On top of the contribution: the MPL-2.0 text is shipped; the smoke test wants exactly the packaged 113 certificates and has OpenSSL parse them when it is installed; README notes on local CAs (certs/ and `openssl rehash`) and on updates, which come as new package versions.
+- Tested with openssl 3.5.10-1 on the 68030 and 68060 kernels in emulation and on an A4000T with a 68060.
+
 ## 2026-12-16 — ncftp 3.2.7-1, a new package, contributed (fc54d006, fd67991d, 13b0a707..1c7c76f7, ee9d2760)
 
 - NcFTP 3.2.7 (ClArtistic; network, extra): ncftp, ncftpget, ncftpput, ncftpls, ncftpbatch/ncftpspooler and ncftpbookmarks, linked statically against ncurses. The programs need an FPU.

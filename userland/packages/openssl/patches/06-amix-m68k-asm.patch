@@ -1,0 +1,29 @@
+# AMIX: Build two m68k assembly files from NetBSD into libcrypto.
+# AMIX: aes-m68k.S (AES key schedules, encrypt and decrypt) takes the place
+# AMIX: of aes_core.c, as in NetBSD's own m68k build; muldi3.S gives the
+# AMIX: 68060 a __muldi3 without the 64-bit mulu.l it lacks. build.sh copies
+# AMIX: both from the recipe's files/, with the three-macro machine/asm.h.
+
+--- a/crypto/aes/build.info
++++ b/crypto/aes/build.info
+@@ -1,6 +1,6 @@
+ LIBS=../../libcrypto
+ 
+-$AESASM=aes_core.c aes_cbc.c
++$AESASM=aes-m68k.S aes_cbc.c
+ IF[{- !$disabled{asm} -}]
+   $AESASM_x86=aes-586.S
+   $AESDEF_x86=AES_ASM
+--- a/crypto/build.info
++++ b/crypto/build.info
+@@ -70,6 +70,10 @@
+ INCLUDE[cpuid.o]=..
+ 
+ SOURCE[../libcrypto]=$CPUID_COMMON
++
++# NetBSD's __muldi3 for the 68060, with a <machine/asm.h> of three macros
++SOURCE[../libcrypto]=muldi3.S
++INCLUDE[muldi3.o]=amix
+ DEFINE[../libcrypto]=$CPUIDDEF
+ SOURCE[../providers/libfips.a]=$CPUID_COMMON
+ DEFINE[../providers/libfips.a]=$CPUIDDEF
