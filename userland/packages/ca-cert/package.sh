@@ -4,6 +4,7 @@ NAME=ca-cert
 PKG=ca-cert
 VERSION=2026.11.20
 PKGREV=1
+SOURCE_EPOCH=1797425046   # the -1 build of record (135c3336), kept when only docs or build scripts change
 
 SUMMARY="Mozilla CA root certificate bundle"
 DESC="Mozilla's curated collection of root certificates for TLS verification."

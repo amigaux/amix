@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-16 — the five packages of the second update pin their build time (6bece1ef)
+
+- ncftp 3.2.7-1, dopewars 1.4.8-1, openssl 3.5.10-1, ca-cert 2026.11.20-1 and wget 1.25.0-1 pin SOURCE_EPOCH to the time stamps of their published packages (amix-1.1-2026-12-16-2-published.lock). A rebuild gives the published bytes: all five were rebuilt and compared.
+
 ## 2026-12-16 — wget 1.25.0-1, a new package, contributed (64d62ca9, 743bd6b7, 49522b4f..a331a5b5)
 
 - GNU Wget 1.25.0 (GPL-3.0-or-later, with OpenSSL's Apache-2.0 and BSD-2-Clause notices; network, extra): HTTP, HTTPS and FTP downloads, linked statically against OpenSSL 3.5.10, with wget(1), wgetrc(5) and /opt/amix/etc/wgetrc as a configuration file an upgrade keeps. It needs an FPU.

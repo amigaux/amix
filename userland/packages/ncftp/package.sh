@@ -4,6 +4,7 @@ NAME=ncftp
 PKG=ncftp
 VERSION=3.2.7
 PKGREV=1
+SOURCE_EPOCH=1797421438   # the -1 build of record (ee9d2760), kept when only docs or build scripts change
 
 SUMMARY="NcFTP File Transfer Client"
 DESC="NcFTP is a full-featured command-line FTP client with support for directory browsing, file transfers, bookmarks, and batch operations."

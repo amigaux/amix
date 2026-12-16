@@ -2,6 +2,7 @@ NAME=wget
 PKG=wget
 VERSION=1.25.0
 PKGREV=1
+SOURCE_EPOCH=1797429239   # the -1 build of record (a331a5b5), kept when only docs or build scripts change
 SUMMARY="GNU network downloader"
 DESC="GNU Wget is a non-interactive network downloader supporting HTTP, HTTPS and FTP."
 CATEGORY=network

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-16 — the lock of the second 2026-12-16 package update
+
+amix-1.1-2026-12-16-2-published.lock (e04335ad), written by the build at c4b3ccc4, catalog 3a467217: ncftp 3.2.7-1, dopewars 1.4.8-1, openssl 3.5.10-1, ca-cert 2026.11.20-1 and wget 1.25.0-1 new; every other served file kept byte for byte.
+
 ## 2026-12-16 — the lock of the 2026-12-16 package update
 
 amix-1.1-2026-12-16-published.lock (aeaa6d4c), written by the build at 264804fd, catalog e7df9ceb: amix-base 1.0-54 and apkg 0.3.18.4 new; every other served file kept byte for byte.
