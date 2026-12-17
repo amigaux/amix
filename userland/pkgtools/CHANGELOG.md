@@ -1,3 +1,7 @@
+## 2026-12-17 — test: T42 writes the kernel-space record before the installs (pkgtools-rel ce8903ec)
+
+- Written after them, the record could take the inode of a directory removed under fakeroot and look like one to pkgrm, so the guard test failed on filesystems that reuse inode numbers (red on CI only). pkgrm and the packages are unchanged.
+
 ## 2026-12-15 — apkg 0.3.33 on next: the release line's 0.3.18.4 in this line's form (merge of master db7b270d)
 
 - apkg 0.3.33 is 0.3.32 with the man page of the release line's 0.3.18.4. On this line the compose check already refuses a remove that leaves a module without one it names in depend= (kbootset's gate 3 on the shadow root, exit 7, nothing removed), so 0.3.18.4's own depend= reader is not taken. apkg.1 and the READMEs say so, and how a system an older apkg left without the module gets out (apkg install of it again).

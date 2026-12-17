@@ -3956,13 +3956,18 @@ if [ -x "$HB/pkgadd" ] && [ -x "$HB/pkgrm" ] && [ -x "$HB/pkgmk" ] && command -v
     printf 'root:x:%s:%s::/:/bin/sh\n' "$(id -u)" "$(id -g)" > "$R42/etc/passwd"
     printf 'root::%s:\nsys::%s:\n' "$(id -g)" "$(id -g)" > "$R42/etc/group"
     SAVE42="$WORK/t42-fake"; : > "$SAVE42"
+    # the record first: fakeroot's saved database keeps the mode of files
+    # removed under it by inode, and a record written later may get such
+    # an inode back and look like a directory inside fakeroot
+    printf 'name kmod\nversion 1.0\nrole module\n' > "$R42/var/apkg/kpkg/KMOD"
     e42() { local c="$1"; shift; fakeroot -i "$SAVE42" -s "$SAVE42" "$HB/$c" -R "$R42" -n -a "$S42/admin" "$@" < /dev/null >"$WORK/t42.out" 2>&1; }
     r42=0; for p in ESS ESSB NOTESS KMOD PLAIN; do e42 pkgadd -d "$S42/$p/$p.pkg" "$p" >>"$WORK/t42.log" 2>&1 || r42=1; cat "$WORK/t42.out" >> "$WORK/t42.log"; done
     e42 pkgadd -d "$S42/KMOD2/KMOD.pkg" KMOD; cat "$WORK/t42.out" >> "$WORK/t42.log"     # 2.0 under instance=unique: KMOD.2
     # the host engine's sadm tree is under its compiled prefix, inside the root
     C42=$(find "$R42" -path '*/var/sadm/install/contents' | head -1); SP42=$(dirname "$(dirname "$C42")")/pkg
     check "ESS, ESSB, NOTESS, KMOD, KMOD.2 and PLAIN install" bash -c "test $r42 -eq 0 && test -d '$SP42/KMOD.2' && test -d '$SP42/PLAIN'"
-    printf 'name kmod\nversion 1.0\nrole module\n' > "$R42/var/apkg/kpkg/KMOD"
+    check "  ... fakeroot's database has no entry for the record's inode" \
+        bash -c "! grep -q \",ino=\$(stat -c %i '$R42/var/apkg/kpkg/KMOD'),\" '$SAVE42'"
     e42 pkgrm ESS; rc=$?
     check "pkgrm ESS (APKG_ESSENTIAL=yes): rc 1" test "$rc" -eq 1
     check "  ... one line that names apkg and the override" \
