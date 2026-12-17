@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-17 — the lock of the 2026-12-17 package update
+
+amix-1.1-2026-12-17-published.lock (98f8fd99), written by the build at d42b60a7, catalog 18486df2: libsockfix 1.0-2, openssl 3.5.10-2, ncftp 3.2.7-3 and wget 1.25.0-2 new; every other served file kept byte for byte.
+
 ## 2026-12-16 — the lock of the second 2026-12-16 package update
 
 amix-1.1-2026-12-16-2-published.lock (e04335ad), written by the build at c4b3ccc4, catalog 3a467217: ncftp 3.2.7-1, dopewars 1.4.8-1, openssl 3.5.10-1, ca-cert 2026.11.20-1 and wget 1.25.0-1 new; every other served file kept byte for byte.
