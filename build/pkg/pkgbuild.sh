@@ -63,8 +63,10 @@
 # STYLE=configure links it by itself, another style's recipe puts
 # $AMIX_COMPAT_LIB last on its link lines and $AMIX_COMPAT_CPPFLAGS on its
 # compile lines. After the stage every listed call must be in a staged
-# binary, and the notices file /opt/amix/doc/<NAME>/COMPAT-NOTICES is added
-# to the payload and its prototype.
+# binary, or called from a staged static library (which holds no call's code:
+# the program that links it lists the call), and the notices file
+# /opt/amix/doc/<NAME>/COMPAT-NOTICES is added to the payload and its
+# prototype when a binary holds one.
 #
 # VARIANT=shared (the default) or static: a recipe with a prototype.shared
 # beside its prototype builds its shared variant with VARIANT=shared, the
@@ -182,7 +184,8 @@ AMIX_RECIPE_TOOLCHAINS=$TOOLCHAIN
 . "$COMMON/fetch.sh"
 . "$COMMON/pkgroll.sh"
 . "$COMMON/gates.sh"
-[ -z "$COMPAT" ] || . "$COMMON/compat.sh"
+# compat.sh only defines functions: its link hint serves a recipe without COMPAT too
+. "$COMMON/compat.sh"
 AMIX_COMPAT_CALLS= AMIX_COMPAT_LIB= AMIX_COMPAT_CPPFLAGS= AMIX_COMPAT_PRINTF_IN=
 . "$PKGDIR/styles/$STYLE.sh"
 EXTRA_CFLAGS= MAKE_CFLAGS= ASM_REVIEWED= ZERO_OK= AMIX_LL_PRINTF_REVIEWED=
@@ -351,9 +354,13 @@ echo
 cd "$TREE"
 [ "$LAYOUT" != amix ] || amix_gate_hosttools_path "before the build" || exit 1
 # --- 2b. the libc calls Amix lacks: COMPAT (common/compat.sh) ------------------------
-if [ -n "$COMPAT" ]; then
+# what this build leaves to its consumers is written again by this build
+rm -f "$BUILD/compat-left"
+_cd_note=$(amix_compat_deps_note)
+if [ -n "$COMPAT" ] || [ -n "$_cd_note" ]; then
 	echo "--- compat ---"
-	amix_compat_build || exit 1
+	[ -z "$_cd_note" ] || echo "$_cd_note"
+	[ -z "$COMPAT" ] || amix_compat_build || exit 1
 	echo
 fi
 # --- 3. configure (the style's) ------------------------------------------------------
@@ -362,13 +369,17 @@ style_configure
 # --- 4. build (strict) -------------------------------------------------------------------
 echo "--- make ---"
 if [ "${STYLE_LOG:-}" = own ]; then
-	# the style writes make.log itself (styles/hooks.sh)
+	# the style writes make.log itself (styles/hooks.sh); a build hook that
+	# fails exits, and the link hint follows it
 	: > "$BUILD/make.log"
+	trap 'amix_compat_link_hint "$BUILD/make.log"' EXIT
 	style_make
+	trap - EXIT
 else
 	style_make > "$BUILD/make.log" 2>&1 || {
 		echo "[FAIL] make failed; see $BUILD/make.log" >&2
 		tail -25 "$BUILD/make.log" >&2
+		amix_compat_link_hint "$BUILD/make.log"
 		exit 1
 	}
 fi

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-17 — COMPAT for packages that ship a static library (4ab6f096, bf1f53ec)
+
+- A staged .a now uses a listed COMPAT call when a member leaves it undefined; the archive holds no call's code (an archive with $AMIX_COMPAT_LIB's members is refused), the build records its calls in $BUILD/compat-left, and the program that links it lists them in its own COMPAT, which holds the one copy and ships the notices.
+- A configure or link that misses a COMPAT call fails with the call to add and the BUILD_DEPENDS library that calls it. New: compatmeta defined-by.
+- No package's bytes change (openssl and wget built before and after: identical). The packages README says what a library port lists.
+
 ## 2026-12-17 — privacy-allow covers the RFC 9500 test key (cf1ffb05)
 
 - The published testRSA2048 key of RFC 9500 section 2.1 in the openssl smoke test, pinned to that file and its marker line.

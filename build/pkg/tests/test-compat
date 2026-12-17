@@ -172,6 +172,8 @@ def main():
         check("field: each word once", meta("field", "--dir", d, "Defines", "one", "two")
               == (0, "one\none_r\ntwo\n"))
         check("programs-only", meta("programs-only", "--dir", d, "ftell", "one") == (0, "ftell\n"))
+        check("defined-by: the member of each symbol, nothing for the others",
+              meta("defined-by", "--dir", d, "one_r", "nosuch", "two") == (0, "one_r one\ntwo two\n"))
         v = os.path.join(tmp, "view")
         meta("view", "--dir", d, "-o", v, "ftell")
         check("a view without the call has neither its region nor its header",

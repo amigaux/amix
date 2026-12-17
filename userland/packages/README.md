@@ -177,8 +177,29 @@ The log then says which calls went where:
 `strtoull` and `vasprintf` came along because the other two use them. The notices file holds the
 licences of the calls in the package; the build writes it and its prototype lines, so add neither.
 
-The build refuses a listed call that no staged program holds (drop it from the list), and a call
-marked "programs only" in a shared library (it keeps state, which the program would have twice).
+The build refuses a listed call that no staged program holds and no staged static library calls
+(drop it from the list), and a call marked "programs only" in a shared library (it keeps state,
+which the program would have twice).
+
+**A library port that ships a static library** (`libfoo.a`) lists in `COMPAT` the calls its
+objects call, as a program would. The archive holds none of their code: the build checks that a
+member calls each listed call, and refuses an archive that took `$AMIX_COMPAT_LIB`'s members. A
+program that links `libfoo.a` lists the calls it ends up needing in its own `COMPAT` and puts
+`$AMIX_COMPAT_LIB` after `-lfoo` on its link line, so the program holds the one copy and ships the
+notices. The program's build log names the calls of its `BUILD_DEPENDS` libraries:
+
+```
+  COMPAT from libfoo: its static libraries call strtoull; not in COMPAT: strtoull (list those a program here links)
+```
+
+A program that links `libfoo.a` without the call fails with what to add:
+
+```
+[FAIL] the link needs strtoull, which Amix's libc lacks: add strtoull to COMPAT in package.sh
+       (TOOLCHAIN=gcc14) and put $AMIX_COMPAT_LIB last on the link line
+       strtoull is called from the static library of libfoo (/opt/amix/lib/libfoo.a), which leaves it to the program
+```
+
 `COMPAT` needs `TOOLCHAIN=gcc14`. Adding it to a published package changes the package's bytes, so
 it takes a new `PKGREV`.
 

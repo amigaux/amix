@@ -204,6 +204,94 @@ must cptnone "the same recipe without COMPAT"
 	fail "a recipe without COMPAT has some of it"
 ok "a recipe without COMPAT has none of it"
 
+# --- static libraries: the archive calls, the program that links it holds -------------
+# librecipe <name> <COMPAT> <foo.c's body>: STYLE=make, stages libfoo.a and foo.h only
+librecipe() {
+	recipe "$1" "$2"
+	r=$T/recipes/$1
+	echo 'STYLE=make' >> "$r/package.sh"
+	rm -f "$r/src/configure" "$r/src/prog.c"
+	printf 'unsigned long long foo_parse(const char *);\n' > "$r/src/foo.h"
+	printf '#include <stdlib.h>\n#include "foo.h"\nunsigned long long foo_parse(const char *s) { %s }\n' "$3" > "$r/src/foo.c"
+	printf 'libfoo.a: foo.o\n\t$(AR) rc libfoo.a foo.o\n\t$(RANLIB) libfoo.a\n' > "$r/src/Makefile"
+	cat > "$r/build.sh" <<'EOP'
+stage() {
+	mkdir -p "$DEST/opt/amix/lib" "$DEST/opt/amix/include"
+	cp libfoo.a "$DEST/opt/amix/lib/libfoo.a"
+	cp foo.h "$DEST/opt/amix/include/foo.h"
+}
+EOP
+	printf 'i pkginfo\nd none /opt 0755 root sys\nd none /opt/amix 0755 root sys\nd none /opt/amix/lib 0755 root bin\nd none /opt/amix/include 0755 root bin\nf none /opt/amix/lib/libfoo.a 0644 root bin\nf none /opt/amix/include/foo.h 0644 root bin\n' > "$r/prototype"
+}
+# userecipe <name> <COMPAT> <link line's libraries>: STYLE=make, a program that
+# links cptlib's libfoo.a (BUILD_DEPENDS) and prints what foo_parse gives
+userecipe() {
+	recipe "$1" "$2"
+	r=$T/recipes/$1
+	printf 'STYLE=make\nBUILD_DEPENDS=cptlib\n' >> "$r/package.sh"
+	rm -f "$r/src/configure"
+	cat > "$r/src/prog.c" <<'EOP'
+#include <stdio.h>
+#include "foo.h"
+int main(void) {
+	unsigned long long v = foo_parse("0xFFFFFFFFFFFFFFFF");
+	if (v != 18446744073709551615ULL) {
+		printf("FAIL strtoull: foo_parse gave %lu %lu\n", (unsigned long)(v >> 32), (unsigned long)v);
+		return 1;
+	}
+	printf("ok strtoull: libfoo.a's foo_parse, through the program's own copy\n");
+	return 0;
+}
+EOP
+	printf 'prog: prog.o\n\t$(CC) $(CFLAGS) -o prog prog.o %s\nprog.o: prog.c\n\t$(CC) $(CFLAGS) -I$(FOO)/opt/amix/include -c prog.c\n' "$3" > "$r/src/Makefile"
+	cat >> "$r/build.sh" <<'EOP'
+make_args() { echo "FOO=$(dep_tree cptlib)/dest" 'LDLIBS=$(AMIX_COMPAT_LIB)'; }
+EOP
+}
+librecipe cptlib "strtoull" 'return strtoull(s, NULL, 0);'
+must cptlib "a static library that calls strtoull, with COMPAT=strtoull"
+B=$T/build/cptlib
+grep -x "  COMPAT left /opt/amix/lib/libfoo.a: strtoull (the program that links it lists them)" "$T/cptlib.out" >/dev/null ||
+	{ tail -30 "$T/cptlib.out" >&2; fail "the line naming what the archive leaves"; }
+[ "$(cat "$B/compat-left")" = "strtoull /opt/amix/lib/libfoo.a" ] || fail "compat-left: $(cat "$B/compat-left")"
+[ ! -e "$B/dest/opt/amix/doc/cptlib/COMPAT-NOTICES" ] && ! grep -F COMPAT-NOTICES "$B/pkgwork/prototype" >/dev/null ||
+	fail "a static library that holds no call ships notices"
+! "$G14/prefix/bin/m68k-elf-nm" "$B/dest/opt/amix/lib/libfoo.a" | grep -E ' [TDa] (strtoull|amix_compat_)' ||
+	fail "the archive holds strtoull's code"
+[ "$(grep '^compat ' "$B/BUILD.txt")" = "$($META records strtoull | sed 's/^/compat /')" ] || fail "cptlib's BUILD.txt compat lines"
+ok "a static library that calls a listed call builds; it holds no code and ships no notices; compat-left names the call"
+
+userecipe cptuse "strtoull" '-L$(FOO)/opt/amix/lib -lfoo $(LDLIBS)'
+must cptuse "a program that links the static library, with COMPAT=strtoull"
+grep -F "COMPAT from cptlib: its static libraries call strtoull" "$T/cptuse.out" >/dev/null || fail "the note on cptlib's calls"
+grep "COMPAT in  /opt/amix/bin/prog: strtoull" "$T/cptuse.out" >/dev/null || fail "the program does not hold strtoull"
+[ -s "$T/build/cptuse/dest/opt/amix/doc/cptuse/COMPAT-NOTICES" ] || fail "the program's package has no notices"
+ok "a program that links it lists the call, holds it and ships its notices"
+if command -v qemu-m68k > /dev/null; then
+	U=$T/build/cptuse
+	"$G14/prefix/bin/m68k-elf-ld" -e start -o "$T/qemu-cptuse" "$T/members-static/harness.o" "$U/work/cptuse-1.0/prog.o" \
+		"$T/build/cptlib/dest/opt/amix/lib/libfoo.a" "$U/amix-compat/libcompat.a" \
+		--start-group "$G14/prefix/m68k-elf/lib/libamixc99.a" "$G14/prefix/m68k-elf/sysroot/usr/ccs/lib/libc.a" \
+		"$("$G14/prefix/bin/m68k-elf-gcc" -print-libgcc-file-name)" --end-group || fail "the m68k link of cptuse"
+	for cpu in m68030 m68040 m68060; do
+		qemu-m68k -cpu $cpu "$T/qemu-cptuse" > "$T/qemu.out" 2>&1 && tail -1 "$T/qemu.out" | grep "^ok strtoull: " >/dev/null ||
+			{ cat "$T/qemu.out" >&2; fail "cptuse's program on $cpu under qemu"; }
+	done
+	ok "the program calls strtoull through libfoo.a as m68k code, on a 68030, 68040 and 68060 under qemu: $(tail -1 "$T/qemu.out")"
+fi
+userecipe cptmiss "" '-L$(FOO)/opt/amix/lib -lfoo'
+refused cptmiss "the link needs strtoull, which Amix's libc lacks: add strtoull to COMPAT" "a program that links the library without the call"
+grep -F "called from the static library of cptlib (/opt/amix/lib/libfoo.a)" "$T/cptmiss.out" >/dev/null || fail "the hint names cptlib"
+userecipe cptlate "strtoull" '$(LDLIBS) -L$(FOO)/opt/amix/lib -lfoo'
+refused cptlate "is not on" "a program that puts the archive before the library"
+grep -F 'put $AMIX_COMPAT_LIB last on the link line' "$T/cptlate.out" >/dev/null || fail "the remedy for the order"
+userecipe cptmisshk "" '-L$(FOO)/opt/amix/lib -lfoo'
+sed -i 's/^STYLE=make$/STYLE=hooks/' "$T/recipes/cptmisshk/package.sh"
+cat >> "$T/recipes/cptmisshk/build.sh" <<'EOP'
+build() { make CC="$CC" CFLAGS="$AMIX_CFLAGS" $(make_args) > "$BUILD/make.log" 2>&1 || exit 1; }
+EOP
+refused cptmisshk "add strtoull to COMPAT" "a hooks-style build hook whose link misses the call"
+
 # --- what is refused ------------------------------------------------------------------
 recipe cptdead "ftruncate pwgr"
 sed -i 's/ || ftruncate(0, 5) != 0//' "$T/recipes/cptdead/src/prog.c"
@@ -218,6 +306,11 @@ refused cptstrip "strips before the stage" "a program stripped before it can be 
 recipe cptstage "pwgr ftruncate"
 sed -i "s|^}|	mkdir -p \"\$DEST/opt/amix/doc/cptstage\"; echo x > \"\$DEST/opt/amix/doc/cptstage/COMPAT-NOTICES\"\n}|" "$T/recipes/cptstage/build.sh"
 refused cptstage "which the driver writes" "a stage hook that writes the notices"
+librecipe cptldead "strtoull" 'return (unsigned long long)atol(s);'
+refused cptldead "COMPAT lists strtoull, but no staged program" "a static library that does not call a listed call"
+librecipe cptlcode "strtoull" 'return strtoull(s, NULL, 0);'
+printf 'libfoo.a: foo.o\n\trm -rf x && mkdir x && cd x && $(AR) x $(AMIX_COMPAT_LIB)\n\t$(AR) rc libfoo.a foo.o x/*.o\n\t$(RANLIB) libfoo.a\n' > "$T/recipes/cptlcode/src/Makefile"
+refused cptlcode "is a static library and holds the code of strtoull" "a static library that holds a call's code"
 recipe cptbad "nosuchcall"
 refused cptbad "no call nosuchcall in build/pkg/common/compat" "a call that is no member"
 

@@ -19,6 +19,8 @@ Commands (each takes --dir DIR, default build/pkg/common/compat):
                             sha256 of each CALL and of each call it uses,
                             then the headers' digest
   notices CALL...           the notices file the package ships
+  defined-by SYMBOL...      for each SYMBOL a member defines, `SYMBOL CALL',
+                            one per line; the others give no line
   table [-o FILE | --check FILE]
                             the table of the calls for people, printed, or
                             written between FILE's two `compatmeta table'
@@ -367,7 +369,8 @@ def notices(d, calls, license_file=TOP_LICENSE):
 def main(argv):
     ap = argparse.ArgumentParser(prog="compatmeta", description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("check", "names", "closure", "programs-only", "field", "view", "records", "notices", "table"):
+    for name in ("check", "names", "closure", "programs-only", "field", "view", "records", "notices", "table",
+                 "defined-by"):
         p = sub.add_parser(name)
         p.add_argument("--dir", default=DIR)
         if name == "view":
@@ -377,9 +380,20 @@ def main(argv):
         if name == "table":
             p.add_argument("-o", dest="out", metavar="FILE")
             p.add_argument("--check", metavar="FILE")
-        if name not in ("check", "names", "table"):
+        if name == "defined-by":
+            p.add_argument("symbols", nargs="+")
+        elif name not in ("check", "names", "table"):
             p.add_argument("calls", nargs="+")
     a = ap.parse_args(argv)
+    if a.cmd == "defined-by":
+        by = {}
+        for c in members(a.dir):
+            for s in fields(a.dir, c).get("Defines", "").split():
+                by.setdefault(s, c)
+        for s in a.symbols:
+            if s in by:
+                print("%s %s" % (s, by[s]))
+        return
     if a.cmd == "check":
         bad = dir_problems(a.dir)
         if bad:

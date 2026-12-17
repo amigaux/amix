@@ -20,6 +20,7 @@ style_configure() {
 		$(configure_args) > "$BUILD/configure.log" 2>&1 || {
 		echo "[FAIL] configure failed; see $BUILD/configure.log" >&2
 		tail -20 "$BUILD/configure.log" >&2
+		amix_compat_link_hint "$BUILD/configure.log" config.log
 		exit 1
 	}
 	post_configure
