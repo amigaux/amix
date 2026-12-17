@@ -1,8 +1,14 @@
 # Changelog
 
+## 2026-12-17 — ncftp 3.2.7-3; openssl 3.5.10-2 pinned (557472c2..183dd1d9)
+
+- ncftp 3.2.7-3: the data connection keeps the system's receive buffer instead of raising it to 64 KB, so passive downloads are as fast as active ones (a 64 KB window lost segments and cost several seconds per transfer). -B and so-bufsize still set an explicit size; on 1.1 they are best left unset. 3.2.7-2 was not published; 3.2.7-3 replaces it.
+- Tested in emulation on the 68030 and 68060 kernels and on an A4000T with a 68060: passive and active downloads and uploads, upgrades from 3.2.7-1 and 3.2.7-2.
+- openssl 3.5.10-2: SOURCE_EPOCH pinned to the build of record's epoch.
+
 ## 2026-12-17 — ncftp 3.2.7-2, wget 1.25.0-2 (dafd4248..28f802d0)
 
-- ncftp 3.2.7-2: an upload reads the server's reply before it closes the data connection, so passive uploads arrive whole (on 1.1 they could lose their end while reporting success). Passive mode is the default again, as upstream; a setting saved by 3.2.7-1 is kept. Passive downloads are slower than active ones on Amix (about 50 ms of waiting per 8 KiB); -E selects active mode.
+- ncftp 3.2.7-2: an upload reads the server's reply before it closes the data connection, so passive uploads arrive whole (on 1.1 they could lose their end while reporting success). Passive mode is the default again, as upstream; a setting saved by 3.2.7-1 is kept. Passive downloads were slow in this revision; 3.2.7-3 fixes that.
 - wget 1.25.0-2: rebuilt against OpenSSL 3.5.10-2; HTTPS handshakes 9-13 % faster; ships OpenSSL's NOTICE.m68k.
 - Tested in emulation on the 68030 and 68060 kernels: upgrades from the -1 packages, passive and active uploads with libsockfix 1.0-1 and 1.0-2, downloads over TLS 1.2 and 1.3.
 - ncftp-3.2.7-1.pkg and wget-1.25.0-1.pkg move to release/carried-1.1.

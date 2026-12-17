@@ -1,0 +1,57 @@
+# Amix: the data socket keeps the system's receive buffer (SO_RCVBUF).
+# Upstream raises it to 64 KB before every transfer.  On Amix a
+# window that large lets the sender send bursts that TCP's input
+# queue cannot take; the stack drops the excess without counting it
+# and each loss costs a retransmission timeout, so a passive download
+# ran 2-10 times slower than PORT, whose accepted socket keeps the
+# default.  The send buffer is still raised; -B and so-bufsize still
+# set an explicit size.  The man pages say why to leave it unset.
+--- a/libncftp/ftp.c
++++ b/libncftp/ftp.c
+@@ -1027,10 +1027,18 @@
+ 		 * for file transfers.
+ 		 */
+ 		setsbufs = 0;
++#if defined(__amix__)
++		/* Amix: keep the system's receive buffer.  A larger one
++		 * advertises a window the stack cannot take in a burst, and
++		 * the segments it drops cost a retransmission timeout each.
++		 */
++		rbs = 0;
++#else
+ 		if (rbs < 65536) {
+ 			rbs = 65536;
+ 			setsbufs++;
+ 		}
++#endif
+ 		if (sbs < 65536) {
+ 			sbs = 65536;
+ 			setsbufs++;
+--- a/doc/man/ncftp.1
++++ b/doc/man/ncftp.1
+@@ -1105,6 +1105,13 @@
+ set the TCP/IP socket buffer to.  This option won't be of
+ much use unless the remote server also supports large window
+ sizes and is pre-configured with them enabled.
++.IP
++On Amix 1.1, leave this unset.
++A larger buffer than the system's (4096 bytes) invites bursts that the
++system's TCP input can partly drop, and every segment lost there costs a
++retransmission timeout:
++64 KB made a 700 KB download about twice as slow on a real A4000 and up
++to ten times as slow under emulation.
+ .\"-------
+ .IP "xfer\-timeout"
+ .\"-------
+--- a/doc/man/ncftpget.1
++++ b/doc/man/ncftpget.1
+@@ -159,6 +159,9 @@
+ Try setting the TCP/IP socket buffer size to
+ .I XX
+ bytes.
++On Amix 1.1 a size above the system's 4096 bytes can make the download
++slower; see so-bufsize in
++.BR ncftp (1).
+ .TP 8
+ .BI "-W " "XX"
+ Send raw FTP command

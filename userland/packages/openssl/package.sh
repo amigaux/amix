@@ -4,6 +4,7 @@ NAME=openssl
 PKG=openssl
 VERSION=3.5.10
 PKGREV=2
+SOURCE_EPOCH=1797469365   # the -2 build of record (39850431), kept when only docs or build scripts change
 
 SUMMARY="OpenSSL 3.5.10 TLS and cryptography toolkit"
 DESC="OpenSSL 3.5.10 (LTS): the openssl command, static libcrypto.a and libssl.a, headers and /opt/amix/ssl/openssl.cnf, with m68k assembly for AES, the 64-bit multiply, bignum arithmetic and Poly1305. Needs /dev/urandom (the random module)."

@@ -34,6 +34,10 @@ The patches are applied in numeric order:
    while retaining 64-bit `longest_int` transfer sizes and offsets.
 4. `04-amix-upload-reply-before-close.patch` makes an upload read the
    server's reply before it closes the data connection (below).
+5. `05-amix-data-socket-receive-buffer.patch` leaves the data socket's
+   receive buffer at the system's size instead of raising it to 64 KB,
+   and says in `ncftp(1)` and `ncftpget(1)` why `so-bufsize` and `-B`
+   are best left unset (below).
 
 ## Uploads: the reply before the close
 
@@ -63,10 +67,23 @@ mode in `ncftp` after the upgrade; `set passive optional` in `ncftp`
 restores the default. `ncftpget`, `ncftpput` and `ncftpls` do not read
 that file.
 
-A passive download is slower than a PORT one on Amix: 700 KB took
-4.1-5.9 s passive and 0.5-0.8 s with PORT on the 1.1 images under
-Amiberry, the same in 3.2.7-1 and 3.2.7-2. Where the server can connect
-back, `-E` (or `set passive off`) is the faster choice for downloads.
+## Downloads: the system's receive buffer
+
+Upstream NcFTP raises the data socket's receive and send buffers to
+64 KB before every transfer. On Amix the receive buffer sets the TCP
+window the system offers, and a 64 KB window lets the server send
+bursts that Amix's TCP input cannot take. It drops part of each burst
+without counting it, and every segment lost costs a retransmission
+timeout. In 3.2.7-1 and 3.2.7-2 a passive download of 700 KB therefore
+took 4-6 s against 0.5-0.8 s with PORT under Amiberry, and 5.7-6.5 s
+against 3.7-4.0 s on a real A4000T. A PORT download was not affected
+because the socket the server connects to keeps the system's size.
+
+From 3.2.7-3 the data socket keeps the system's receive buffer (4096
+bytes) and passive downloads are as fast as PORT ones. The send buffer
+is still raised; uploads did not lose segments with it. On 1.1 leave
+`so-bufsize` in `ncftp` and `-B` on `ncftpget` unset: a larger receive
+buffer brings the dropped bursts back.
 
 ## Configure and build notes
 
