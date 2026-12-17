@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-17 — openssl 3.5.10-2 (0fa87a9d..39850431)
+
+- 68k assembly for the bignum word loops and for Poly1305 (Apache-2.0, NOTICE.m68k), and the property and name tables' FNV-1a hash in two 32-bit halves: RSA-2048 1.5-1.7 times, P-256 1.3-1.5 times and ChaCha20-Poly1305 1.5-1.8 times as fast on the 68030 and 68060; a program's first TLS context about a fifth quicker. The new code has no branches or addresses that depend on key data.
+- The smoke test adds RSA signing, a P-256 signature check and the ChaCha20 and Poly1305 vectors of RFC 8439.
+- Tested in emulation on the 68030 and 68060 kernels and on an A4000T with a 68060: an upgrade from 3.5.10-1 keeping an edited openssl.cnf, the smoke test, OpenSSL's own bignum, Poly1305, ChaCha, RSA and EC tests, and curl over TLS 1.2 and 1.3.
+- openssl-3.5.10-1.pkg moves to release/carried-1.1.
+
+## 2026-12-17 — libsockfix 1.0-2 (433d1022..0a3076cc)
+
+- A connect() on a socket set non-blocking with O_NONBLOCK now works as under O_NDELAY: it returns EINPROGRESS, the socket becomes writable once connected, and a refused connection is reported. The stock library reported the socket writable at once and lost the first data written: 7 to 9 of 10 transfers lost their start.
+- Upgrades 1.0-1 in place; removal restores the stock files byte for byte. libsockfx-1.0-1.pkg moves to release/carried-1.1.
+
 ## 2026-12-16 — the five packages of the second update pin their build time (6bece1ef)
 
 - ncftp 3.2.7-1, dopewars 1.4.8-1, openssl 3.5.10-1, ca-cert 2026.11.20-1 and wget 1.25.0-1 pin SOURCE_EPOCH to the time stamps of their published packages (amix-1.1-2026-12-16-2-published.lock). A rebuild gives the published bytes: all five were rebuilt and compared.

@@ -26,6 +26,8 @@ d none /opt/amix/lib 0755 root sys
 d none /opt/amix/lib/libsockfix 0755 root sys
 f none /opt/amix/lib/libsockfix/host.stock 0444 root bin
 f none /opt/amix/lib/libsockfix/dns.stock 0444 root bin
+f none /opt/amix/lib/libsockfix/hostconn.stock 0444 root bin
+f none /opt/amix/lib/libsockfix/dnsconn.stock 0444 root bin
 d none /opt/amix/doc 0755 root sys
 d none /opt/amix/doc/libsockfix 0755 root sys
 f none /opt/amix/doc/libsockfix/README.md 0644 root bin

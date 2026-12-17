@@ -4,7 +4,7 @@
 # two steps its install scripts take.  libsockfix(1M).
 #
 #     libsockfix status     which library /usr/lib/libsocket.so is, and
-#                           whether each library has the stock or the fixed bytes
+#                           which of the two fixes each library holds
 #     libsockfix link       (the postinstall) link libsocket.so, by rename, to
 #                           the fixed file of the variant it is: libsockdns.so
 #                           when DNS is on, libsockhost.so otherwise
@@ -14,8 +14,9 @@
 #
 # The variant: libsocket.so is the DNS one when it is the same file as
 # libsockdns.so (amix-base's ifup links it so, ntpsync reads it so), or when
-# its bytes are libsockdns.so's (stock or fixed: pkgadd's rename has just
-# separated them); any other libsocket.so is the hosts-only one.
+# its bytes are libsockdns.so's (stock, fixed, or the heap-only file of
+# libsockfix 1.0-1: pkgadd's rename has just separated them); any other
+# libsocket.so is the hosts-only one.
 #
 # MIT licence (the recipe), see LICENSE.amix in /opt/amix/doc/libsockfix.
 # Written for the 1992 Bourne shell: backticks, expr, no printf, no test -e.
@@ -26,10 +27,14 @@ I=/usr/apkg/bin/installf
 R=/usr/apkg/bin/removef
 P=libsockfx
 
-# sum -r and size of each library, stock and fixed (README.md)
-HS="47564 54032" HF="64706 54032" DS="14470 67636" DF="49390 67636"
-# the rewritten range: offset / 2, and (offset + 60) / 2, for dd bs=2
-HA=22903 HB=22933 DA=29119 DB=29149
+# sum -r and size of each library: stock, fixed, and the heap fix alone
+# (libsockfix 1.0-1) (README.md)
+HS="47564 54032" HF="64730 54032" HO="64706 54032"
+DS="14470 67636" DF="24467 67636" DO="49390 67636"
+# the rewritten ranges, for dd bs=2: the connect fix from offset / 2 to
+# (offset + 122) / 2, the heap fix from offset / 2 to (offset + 60) / 2
+HC=17412 HD=17473 HA=22903 HB=22933
+DC=23628 DD=23689 DA=29119 DB=29149
 
 say() { echo "libsockfix: $*"; }
 
@@ -49,20 +54,31 @@ ino() {
 	if [ -f "$1" ]; then ls -i "$1" | awk '{print $1}'; else echo 0; fi
 }
 
-# state FILE STOCK FIXED: stock, fixed or other
+# state FILE STOCK FIXED HEAPONLY: stock, fixed, heap-only or other
 state() {
 	x=`sz "$1"`
 	if [ "$x" = "$2" ]; then echo stock
 	elif [ "$x" = "$3" ]; then echo fixed
+	elif [ "$x" = "$4" ]; then echo heap-only
 	else echo other
 	fi
+}
+
+# fixes STATE: which fixes a file in STATE holds
+fixes() {
+	case "$1" in
+	stock)	echo "stock: no fix" ;;
+	fixed)	echo "fixed: heap fix and connect fix" ;;
+	heap-only) echo "heap fix only (libsockfix 1.0-1), no connect fix" ;;
+	*)	echo "neither stock nor fixed" ;;
+	esac
 }
 
 # variant: dns or host, of /usr/lib/libsocket.so as it is now
 variant() {
 	if [ "`ino $L/libsocket.so`" = "`ino $L/libsockdns.so`" ]; then echo dns; return; fi
 	x=`sz $L/libsocket.so`
-	if [ "$x" = "$DS" ] || [ "$x" = "$DF" ]; then echo dns; else echo host; fi
+	if [ "$x" = "$DS" ] || [ "$x" = "$DF" ] || [ "$x" = "$DO" ]; then echo dns; else echo host; fi
 }
 
 # relink TARGET: make /usr/lib/libsocket.so TARGET's link, by rename, so the
@@ -80,21 +96,27 @@ record() {
 	$I $P "$1" f 0444 root bin || return 1
 }
 
-# restore NAME STOCKBYTES A B STOCK FIXED: FILE back to the stock bytes, by rename
+# restore NAME PREFIX C D A B STOCK FIXED HEAPONLY: FILE back to the stock
+# bytes, by rename: the part before the connect range, its stock bytes
+# ($D/PREFIXconn.stock), the part up to the heap range, its stock bytes
+# ($D/PREFIX.stock), the rest.  The heap-only file of 1.0-1 has the stock
+# connect range already, so the same rebuild serves it.
 restore() {
 	f=$L/$1
-	case `state $f "$5" "$6"` in
+	case `state $f "$7" "$8" "$9"` in
 	stock)	return 0 ;;
-	fixed)	;;
+	fixed|heap-only) ;;
 	*)	say "$f is neither the stock nor the fixed file (`sz $f`): left as it is"; return 1 ;;
 	esac
 	t=$L/.libsock.$$
 	rm -f $t
 	dd if=$f bs=2 count=$3 of=$t 2>/dev/null &&
-	cat "$2" >> $t &&
-	dd if=$f bs=2 skip=$4 2>/dev/null >> $t || { rm -f $t; say "cannot build $t"; return 1; }
+	cat $D/$2conn.stock >> $t &&
+	dd if=$f bs=2 skip=$4 count=`expr $5 - $4` 2>/dev/null >> $t &&
+	cat $D/$2.stock >> $t &&
+	dd if=$f bs=2 skip=$6 2>/dev/null >> $t || { rm -f $t; say "cannot build $t"; return 1; }
 	x=`sz $t`
-	if [ "$x" != "$5" ]; then rm -f $t; say "the rebuilt $1 is $x, not $5"; return 1; fi
+	if [ "$x" != "$7" ]; then rm -f $t; say "the rebuilt $1 is $x, not $7"; return 1; fi
 	chmod 0444 $t; chown root $t; chgrp bin $t
 	mv $t $f || { rm -f $t; say "cannot rename $t to $f"; return 1; }
 }
@@ -102,8 +124,10 @@ restore() {
 case "$1" in
 status)
 	echo "libsocket.so: the `variant` library (inode `ino $L/libsocket.so`)"
-	echo "libsockhost.so: `state $L/libsockhost.so "$HS" "$HF"` (`sz $L/libsockhost.so`)"
-	echo "libsockdns.so: `state $L/libsockdns.so "$DS" "$DF"` (`sz $L/libsockdns.so`)"
+	h=`state $L/libsockhost.so "$HS" "$HF" "$HO"`
+	d=`state $L/libsockdns.so "$DS" "$DF" "$DO"`
+	echo "libsockhost.so: `fixes $h` (`sz $L/libsockhost.so`)"
+	echo "libsockdns.so: `fixes $d` (`sz $L/libsockdns.so`)"
 	echo "libsocket.so: `sz $L/libsocket.so`"
 	;;
 link)
@@ -116,8 +140,8 @@ link)
 unfix)
 	v=`variant`
 	bad=0
-	restore libsockhost.so $D/host.stock $HA $HB "$HS" "$HF" || bad=1
-	restore libsockdns.so $D/dns.stock $DA $DB "$DS" "$DF" || bad=1
+	restore libsockhost.so host $HC $HD $HA $HB "$HS" "$HF" "$HO" || bad=1
+	restore libsockdns.so dns $DC $DD $DA $DB "$DS" "$DF" "$DO" || bad=1
 	if [ $v = dns ]; then w=libsockdns.so; else w=libsockhost.so; fi
 	relink $L/$w || bad=1
 	if [ -x $I ] && [ -x $R ]; then

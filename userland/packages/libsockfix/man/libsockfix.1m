@@ -1,6 +1,6 @@
-.TH LIBSOCKFIX 1M "28 November 2026" "libsockfix 1.0-1"
+.TH LIBSOCKFIX 1M "16 December 2026" "libsockfix 1.0-2"
 .SH NAME
-libsockfix \- the socket libraries without their per-socket heap leak
+libsockfix \- the socket libraries without their per-socket heap leak and with a non-blocking connect that waits
 .SH SYNOPSIS
 .B /opt/amix/sbin/libsockfix status
 .br
@@ -14,7 +14,7 @@ The libsockfix package replaces the system's two socket libraries,
 .BR /etc/hosts )
 and
 .B /usr/lib/libsockdns.so
-(names also from DNS), with the stock files changed in one place.
+(names also from DNS), with the stock files changed in two places.
 .B /usr/lib/libsocket.so ,
 the name programs load, is a link to one of the two.
 .PP
@@ -35,8 +35,48 @@ kept by
 .BR dtlogin (1X)
 by about 1 Mbyte for a day of desktop use, inetd and dropbear by about
 200 bytes a connection.
+.PP
 With the fixed library the old buffer is freed before the new one is
 allocated.
+.PP
+The stock library also treats a socket made non-blocking with
+.B O_NONBLOCK
+as a blocking one in
+.BR connect (3N):
+it returns
+.B EAGAIN
+while the connection is still being made,
+.BR poll (2)
+reports the socket writable at once, and the kernel throws away
+whatever the program writes before the connection is up.
+With the fixed library
+.B O_NONBLOCK
+works as
+.B O_NDELAY
+does:
+.BR connect (3N)
+returns
+.BR EINPROGRESS ,
+and the socket becomes writable once it is connected.
+A connection that is refused or times out is reported by
+.BR poll (2)
+as
+.BR POLLERR ;
+reading
+.B SO_ERROR
+then fails with
+.B EPIPE
+and raises
+.BR SIGPIPE ,
+as under
+.BR O_NDELAY .
+To a refused port on the same machine,
+.BR connect (3N)
+itself fails with
+.BR EIO ,
+as under
+.BR O_NDELAY .
+.PP
 Everything else is the stock library, byte for byte.
 .PP
 The
@@ -48,8 +88,9 @@ package's installation scripts; an administrator needs only
 .B status
 Shows whether
 .B libsocket.so
-is the DNS library or the hosts-only one, and whether each of the two
-files holds the stock or the fixed bytes.
+is the DNS library or the hosts-only one, and which fixes each of the
+two files holds: none (the stock file), both, or the heap fix alone
+(the file of libsockfix 1.0-1).
 .TP
 .B link
 Run by the package's postinstall.
@@ -67,7 +108,8 @@ The contents database records the result.
 .TP
 .B unfix
 Run by the package's preremove.
-Puts the stock bytes back into both files, each by rename, and links
+Puts the stock bytes back into both files, each by rename (a file
+with the heap fix alone is restored the same way), and links
 .B libsocket.so
 to the stock file of the variant it is at that moment, then records the
 three files.
@@ -89,9 +131,12 @@ that file is the fixed one.
 the fixed libraries
 .TP
 .B /opt/amix/lib/libsockfix/host.stock, dns.stock
-the 60 stock bytes of each library's changed range, which
+the 60 stock bytes of each library's heap-fix range
+.TP
+.B /opt/amix/lib/libsockfix/hostconn.stock, dnsconn.stock
+the 122 stock bytes of each library's connect-fix range;
 .B unfix
-writes back
+writes all four back
 .TP
 .B /opt/amix/doc/libsockfix/README.md
 the changed bytes, the reasons and the tests
@@ -118,8 +163,13 @@ until they exit.
 Programs linked with the archive
 .B /usr/lib/libsocket.a
 keep the stock code.
-On a standard system only the DHCP client and apkg are, and neither
-creates sockets in a loop.
+On a standard system these are the DHCP client, apkg and four RPC
+daemons.
+.PP
+The library sets each socket's close time to 0, so
+.BR close (2)
+discards data the peer has not yet acknowledged.
+This package does not change that.
 .PP
 .BR pkgchk (1M)
 compares
@@ -132,4 +182,5 @@ on the stock system with DNS on.
 .SH SEE ALSO
 .BR ifup (1M),
 .BR pkgrm (1M),
+.BR poll (2),
 .BR socket (3N)

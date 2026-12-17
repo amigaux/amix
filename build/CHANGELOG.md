@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-17 — privacy-allow covers the RFC 9500 test key (cf1ffb05)
+
+- The published testRSA2048 key of RFC 9500 section 2.1 in the openssl smoke test, pinned to that file and its marker line.
+
 ## 2026-12-16 — the checks' allowlists cover OpenSSL's published test data (664e6623, 32fc9e5d)
 
 - privacy-allow: the X25519 known-answer key of RFC 7748 section 6.1 in the openssl smoke test.

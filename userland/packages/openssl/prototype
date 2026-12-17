@@ -39,6 +39,7 @@ d none /opt/amix/doc/openssl 0755 root sys
 f none /opt/amix/doc/openssl/COMPAT-NOTICES 0644 root bin
 f none /opt/amix/doc/openssl/LICENSE 0644 root bin
 f none /opt/amix/doc/openssl/NOTICE.aes 0644 root bin
+f none /opt/amix/doc/openssl/NOTICE.m68k 0644 root bin
 f none /opt/amix/doc/openssl/NOTICE.muldi3 0644 root bin
 #
 # --- manual pages -------------------------------------------------------------

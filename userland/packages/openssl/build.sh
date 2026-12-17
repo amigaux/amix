@@ -1,6 +1,6 @@
 # build.sh -- OpenSSL 3.5.10 hooks for build/pkg/pkgbuild.sh.
 AMIX_LL_PRINTF_REVIEWED="OpenSSL %lld and %ju conversions use BIO_printf/BIO_vprintf and its internal _dopr formatter. The vsprintf import comes from native syslog: OpenSSL syslog call sites use ordinary %s, %.*s, %ld and %d formats or preformatted vsnprintf strings; the inspected libsocket format strings use %s, %d and %x."
-ASM_REVIEWED="OpenSSL is configured no-asm, so none of its own assembly is built. Two NetBSD m68k files are (patch 06, files/): aes-m68k.S and muldi3.S, 68020 code without the 64-bit mulu.l and divu.l the 68060 lacks; the 68060 gate scans the result."
+ASM_REVIEWED="OpenSSL is configured no-asm, so none of its own assembly is built. Two NetBSD m68k files are (patch 06, files/): aes-m68k.S and muldi3.S; and two of ours (patches 09, 10): bn-m68k.S and poly1305-m68k.S, written by files/gen-poly.py. All four are 68020 code without the 64-bit mulu.l and divu.l the 68060 lacks; the 68060 gate scans the result."
 
 # Preserve the same build settings for installation targets.
 OPENSSL_CFLAGS=
@@ -36,6 +36,10 @@ build() {
     mkdir -p crypto/amix/machine || return 1
     cp "$HERE/files/asm.h" crypto/amix/machine/asm.h || return 1
     cp "$HERE/files/99-amix.conf" Configurations/99-amix.conf || return 1
+
+    # Our bignum word routines and poly1305_blocks (patches 09 and 10).
+    cp "$HERE/files/bn-m68k.S" crypto/bn/bn-m68k.S || return 1
+    python3 "$HERE/files/gen-poly.py" crypto/poly1305/poly1305-m68k.S || return 1
 
     # OpenSSL uses its own Perl Configure script, not Autoconf.
     # no-dgram: the datagram BIO needs sockaddr_storage, which Amix lacks
@@ -87,8 +91,9 @@ build() {
         # here (the 68020-68060 caches are small) and smaller.
         echo 'crypto/bn/libcrypto-lib-%.o: override CFLAGS += -DOPENSSL_SMALL_FOOTPRINT'
         echo 'crypto/sha/libcrypto-lib-sha512.o: override CFLAGS += -DOPENSSL_SMALL_FOOTPRINT'
-        # The NetBSD assembly: the CPU flags alone, no C declarations.
+        # The assembly: the CPU flags alone, no C declarations.
         echo "crypto/aes/libcrypto-lib-aes-m68k.o crypto/libcrypto-lib-muldi3.o: override CFLAGS = $AMIX_ARCH_FLAGS"
+        echo "crypto/bn/libcrypto-lib-bn-m68k.o crypto/poly1305/libcrypto-lib-poly1305-m68k.o: override CFLAGS = $AMIX_ARCH_FLAGS"
     } >> Makefile
 
     # Capture the normal OpenSSL link libraries from Configure.
@@ -127,9 +132,11 @@ post_build() {
         return 1
     }
 
-    # NetBSD's AES in place of aes_core.c, and its __muldi3.
+    # NetBSD's AES in place of aes_core.c, and its __muldi3; our bignum
+    # word routines and poly1305_blocks.
     _openssl_members=$($AR t libcrypto.a)
-    for _openssl_m in libcrypto-lib-aes-m68k.o libcrypto-lib-muldi3.o; do
+    for _openssl_m in libcrypto-lib-aes-m68k.o libcrypto-lib-muldi3.o \
+        libcrypto-lib-bn-m68k.o libcrypto-lib-poly1305-m68k.o; do
         echo "$_openssl_members" | grep -qx "$_openssl_m" || {
             echo "[FAIL] libcrypto.a has no $_openssl_m" >&2
             return 1
@@ -140,7 +147,17 @@ post_build() {
         return 1
     fi
 
-    echo "  libcrypto.a (with NetBSD aes-m68k.o, muldi3.o), libssl.a and apps/openssl built"
+    # One definition of each: the assembly's, not bn_asm.c's or poly1305.c's.
+    for _openssl_s in bn_mul_add_words bn_mul_words bn_sqr_words \
+        bn_add_words bn_sub_words poly1305_blocks_m68k; do
+        _openssl_n=$($NM libcrypto.a | grep -c " T $_openssl_s\$")
+        [ "$_openssl_n" = 1 ] || {
+            echo "[FAIL] libcrypto.a defines $_openssl_s $_openssl_n times" >&2
+            return 1
+        }
+    done
+
+    echo "  libcrypto.a (with NetBSD aes-m68k.o, muldi3.o; bn-m68k.o, poly1305-m68k.o), libssl.a and apps/openssl built"
 }
 
 # openssl_page POD SECT NAME -- install one upstream page as NAME: its
@@ -292,8 +309,9 @@ stage() {
     chmod 0644 "$DEST$PREFIX/doc/openssl/LICENSE" || return 1
 
     # The BSD-2-Clause notices of the two NetBSD files, which their second
-    # condition asks a binary distribution to carry.
-    for _openssl_n in NOTICE.aes NOTICE.muldi3; do
+    # condition asks a binary distribution to carry; and ours for the
+    # bignum and Poly1305 assembly.
+    for _openssl_n in NOTICE.aes NOTICE.muldi3 NOTICE.m68k; do
         cp "$HERE/files/$_openssl_n" "$DEST$PREFIX/doc/openssl/$_openssl_n" || return 1
         chmod 0644 "$DEST$PREFIX/doc/openssl/$_openssl_n" || return 1
     done

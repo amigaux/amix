@@ -1,27 +1,33 @@
-# libsockfix — the stock socket libraries without their per-socket heap leak
+# libsockfix — the stock socket libraries without their per-socket heap leak and with a non-blocking connect that waits
 
 Amix 2.1's socket library comes in two variants:
 - `/usr/lib/libsockhost.so` takes host names from `/etc/hosts` only;
 - `/usr/lib/libsockdns.so` also asks DNS.
 
-`/usr/lib/libsocket.so`, the name programs load, is one of them. amix-base's `ifup` links it to `libsockdns.so` when a name server is set. This package ships both files, each with 55 bytes changed in one function, `_s_alloc_bufs`, so that the library no longer loses a buffer every time a descriptor number is reused for a socket. Everything else is the stock file, byte for byte.
+`/usr/lib/libsocket.so`, the name programs load, is one of them. amix-base's `ifup` links it to `libsockdns.so` when a name server is set. This package ships both files, each with two changes:
+- **the heap fix,** 55 bytes in `_s_alloc_bufs`: the library no longer loses a buffer every time a descriptor number is reused for a socket;
+- **the connect fix,** 8 bytes in `_connect2`: a `connect()` on a socket made non-blocking with `O_NONBLOCK` works as it does under `O_NDELAY`. It returns `EINPROGRESS`, and `poll()` or `select()` report the socket writable only once it is connected. The stock library returned `EAGAIN` and reported it writable at once, and the kernel threw away whatever the program wrote before the connection was up.
+
+Everything else is the stock file, byte for byte.
 
 | | sha256 | size | `sum -r` |
 |---|---|---|---|
 | stock `libsockhost.so` (core; `system/MANIFEST.sha256`) | `29975421b4e4cb0066c9877b13b44dcbce0eb9bc41599c3dc79691d92516a67d` | 54032 | 47564 |
-| fixed `libsockhost.so` | `f37c4fac4081ae3fda44e2ba02dcd3f7b1fc8945254c94d22e7085bf1453fba9` | 54032 | 64706 |
+| fixed `libsockhost.so` | `e33e965d1816aed269748635bb6c55881d228467392ca6d918608c533dcbf088` | 54032 | 64730 |
 | stock `libsockdns.so` (core) | `607477a5385db153450d717a02ba7c013ae2fb660768f6a3e5a7988be6bdc816` | 67636 | 14470 |
-| fixed `libsockdns.so` | `798b1ae661d9288a66e913d7873df6c0cc9c55eea72170c416c65e1e8bd74832` | 67636 | 49390 |
+| fixed `libsockdns.so` | `ee02bb9daeba570879c5d374ca838a4cac15c1cd3e6b8b3477e1838439442503` | 67636 | 24467 |
+| heap fix only (libsockfix 1.0-1), `libsockhost.so` | `f37c4fac4081ae3fda44e2ba02dcd3f7b1fc8945254c94d22e7085bf1453fba9` | 54032 | 64706 |
+| heap fix only (libsockfix 1.0-1), `libsockdns.so` | `798b1ae661d9288a66e913d7873df6c0cc9c55eea72170c416c65e1e8bd74832` | 67636 | 49390 |
 
 Package: `libsockfix` (instance `libsockfx`), category `library`, set `base`.
 - **Removable.** Removing it puts the stock files back.
-- **Nothing is compiled, and no binary is kept here.** `build.sh` takes the two stock files from amix-system at its pin and checks each against `system/MANIFEST.sha256`. It checks the 60 bytes it rewrites, rewrites them, reads them back, and checks the result's sha256.
+- **Nothing is compiled, and no binary is kept here.** `build.sh` takes the two stock files from amix-system at its pin and checks each against `system/MANIFEST.sha256`. For each of the two ranges it rewrites it checks the stock bytes, rewrites them and reads them back; then it checks the result's sha256.
 
 ## Licence
 
 The libraries are Commodore's, AT&T's and Amiga Corporation's, published like the rest of the Amix system files under the approval described in amix-system's README (section "Licensing"): `LicenseRef-Amix-System`. The changed bytes, the recipe, the `libsockfix` command and this README are ours, under MIT (`LICENSE.amix` in `/opt/amix/doc/libsockfix`).
 
-## The fault
+## The heap fault
 
 For every socket it creates, the library keeps a link (56 bytes, one per descriptor number, on a hash chain) and a buffer that `_s_alloc_bufs` allocates for it. The buffer is 48 bytes plus two of the transport's sizes plus 4.
 
@@ -44,7 +50,7 @@ Who notices:
 - **inetd and dropbear:** about 200 bytes for every connection they accept.
 - **Any program** that opens and closes sockets in a loop loses memory at that rate. Two such loops filled a 68030's 64 Mbyte swap reservation in about 15 minutes, after which logins failed.
 
-## The bytes
+## The heap fix's bytes
 
 Offsets are file offsets, which are the library's own addresses (its text is mapped at offset 0). The changed range is the 60 bytes from the function's GOT load to its `errno` store.
 
@@ -82,6 +88,33 @@ b32a 2881           move.l d1,(a4)            b32a 2881         move.l d1,(a4)  
   - `bsr.w` reaches `free`'s PLT slot (0x509c and 0x6488);
   - the 68060 scanner passes both files.
 
+## The connect fault
+
+`_connect2`, the library's `connect()`, reads the descriptor's flags with `fcntl(F_GETFL)` and tests only `O_NDELAY` (bit 2), twice:
+- **Under `O_NDELAY`** it sends the connect request with an option length of -1. The kernel's sockmod takes that as "hold the writer": it puts a full-size empty block on its own write queue until the connection is confirmed or refused. Until then the stream is flow-controlled: `poll()` gives no `POLLOUT`, a blocking write sleeps and a non-blocking one gets `EAGAIN`. The library returns `EINPROGRESS`.
+- **Under `O_NONBLOCK`** (0x80), which POSIX programs use, the test fails. The library sends the request without the hold and waits for the confirmation as if the socket were blocking; that wait fails with `EAGAIN`, which `connect()` returns. The socket is still connecting, but nothing holds the writer back: `poll()` says writable at once, and sockmod frees every data block written before the confirmation arrives. The start of the data is lost without an error.
+
+Measured with a test program that connects under `O_NONBLOCK`, waits for `POLLOUT` and sends 716,800 bytes to a host, 10 runs each:
+- stock library: 7 to 9 of 10 transfers lost their start, 4 to 516 Kbytes in whole 4-Kbyte blocks, on a 68030 and on a 68060;
+- the same program under `O_NDELAY`, or under `O_NONBLOCK` with the fixed library: every transfer whole.
+
+A connect that fails looked like success to the same program on the stock library: to a refused port or a host that never answers, `poll()` said writable at once, `SO_ERROR` was 0 and the first write succeeded.
+
+**The fix** turns each `btst #2,%d3` (`0803 0002`, "is `O_NDELAY` set") into `andi.b #0x84,%d3` (`0203 0084`, "is `O_NDELAY` or `O_NONBLOCK` set"). `%d3` holds the flags and is not used after these tests, so changing it is harmless. `O_NONBLOCK` then takes the library's own `O_NDELAY` path, hold included.
+
+| file | range | first test | second test |
+|---|---|---|---|
+| `libsockhost.so` | `0x8808`–`0x8881` | `0x8808` | `0x887e` |
+| `libsockdns.so` | `0xb898`–`0xb911` | `0xb898` | `0xb90e` |
+
+`build.sh` checks and keeps the whole 122-byte range between and including the two tests, and `/opt/amix/lib/libsockfix/hostconn.stock` and `dnsconn.stock` hold its stock bytes; 8 bytes in it change.
+
+**What programs see now** with `O_NONBLOCK`:
+- `connect()` returns `EINPROGRESS` instead of `EAGAIN`. Programs written for POSIX expect it.
+- To a refused port, `poll()` reports `POLLERR` at once. Asking `SO_ERROR` then fails with `EPIPE` and raises `SIGPIPE`, as it does under `O_NDELAY` with the stock library; a program that does not ignore `SIGPIPE` ends there. A write fails with `EPIPE`.
+- To a host that never answers, `poll()` waits until the program's own timeout or the kernel's (about 75 seconds), then reports `POLLERR`.
+- Blocking sockets and `O_NDELAY` sockets are not affected: their path through `_connect2` is unchanged.
+
 ## Install, removal, and `/usr/lib/libsocket.so`
 
 The two files go in under the stock names, the way libcfix lays `libc.so.1`. Nothing is written in place:
@@ -104,9 +137,11 @@ A fixed library under a third name would be undone at the next boot and would re
 - So a DNS box stays DNS without a reboot, and `ifup` and `ntpsync` agree at once.
 - It records `libsocket.so` in the contents database under the package.
 
+**Upgrading from 1.0-1** (`apkg upgrade libsockfix`): pkgadd lays the new files over the installed ones, without a removal. `libsocket.so` is then still the 1.0-1 file of its variant, which `link` recognises: a DNS box stays DNS.
+
 **The preremove** runs `libsockfix unfix`:
 - It reads the variant `libsocket.so` is at that moment, not at install time: `ifup` may have turned DNS on in between.
-- It rebuilds each stock file from the fixed one: the first part, the 60 stock bytes from `/opt/amix/lib/libsockfix/*.stock`, then the rest. It checks the result's `sum -r` and size against stock and renames it over the fixed file.
+- It rebuilds each stock file from the fixed one, putting back the stock bytes of both ranges from `/opt/amix/lib/libsockfix/*.stock`. It checks the result's `sum -r` and size against stock and renames it over the fixed file. A file with the heap fix alone (1.0-1) is rebuilt the same way.
 - It links `libsocket.so` to the stock file of that variant, and records all three files. Then `pkgrm` leaves the two files to core, which still claims them.
 - So the box has exactly what Commodore shipped.
 - One difference: where core had a separate copy as `libsocket.so` (DNS never turned on), it is now a link to `libsockhost.so`. The bytes and sum are the same, and it is the form `ifup(1M)` itself uses to turn DNS off.
@@ -130,17 +165,48 @@ Programs already running keep the library they started with until they exit; res
 - **A failed `calloc` of a new link.** The stock and the fixed code both fault at address 0x10:
   - the stock code writes through the NULL link, the fixed code reads through it first;
   - that is the "User BUS ERROR at 10" seen from `in.telnetd` on a box whose swap reservation was full.
+- **What `close()` does with unsent data.** The library sets every socket's close time to 0 (`I_SETCLTIME`), so `close()` returns at once and the kernel throws away whatever the peer has not acknowledged yet. A program that closes a socket straight after writing to it can lose the end of its data. This package does not change that.
 - **Copies that keep the stock code:**
-  - `/usr/lib/libsocket.a`, linked by the DHCP client and apkg, which neither loop on sockets;
+  - `/usr/lib/libsocket.a`, linked into the DHCP client, apkg and four RPC daemons (`rpc.rusersd`, `rpc.rwalld`, `rpc.sprayd`, `ypupdated`): they keep both faults;
   - `resolv.so`'s private copy (`_rs__s_alloc_bufs`), used by the TLI name-to-address resolver only under `/etc/netconfig.DNS`. The same change fits it (it has 14 free bytes) and could be a third file later.
   - the installer's RAM disks.
 
 ## Tests
 
-`tests/smoke.sh` runs on the box as root, with the soak program built from `tests/soak.c`. It checks that:
+`tests/smoke.sh` runs on the box as root, with the soak program built from `tests/soak.c` and the connect program built from `tests/nbconnect.c`. It checks that:
 - both files are the fixed ones, and `libsocket.so` is the variant `ifup` would pick;
 - `libsockfix status`, `ping` and `finger @localhost` work;
+- a connect under `O_NONBLOCK` returns `EINPROGRESS`, `poll()` reports it writable once connected, and a 716,800-byte transfer to a reader on 127.0.0.1 arrives whole and in order;
+- a connect under `O_NONBLOCK` to a port nothing listens on reports the error;
 - the break does not grow over N operations of each kind: UDP, TCP and UNIX-domain sockets, TCP and UNIX-domain accepts, DNS lookups.
+
+`nbconnect timeout HOST PORT SECS` needs an address that does not answer, so the smoke test leaves it out: it checks that `poll()` waits the program's SECS and that `close()` then returns at once.
+
+### 1.0-2
+
+The rows ran in emulation on the 1.1 base system, k30 (68030) and k46 (68060), each with DNS on and with DNS off. Each row installed 1.0-1 with `apkg install`, upgraded it to 1.0-2 with `apkg upgrade` from a test repository, ran the smoke test, power-cycled, and removed the package:
+
+| | k30 DNS on | k46 DNS on | k30 DNS off | k46 DNS off |
+|---|---|---|---|---|
+| after the upgrade and after the power cycle, both files are the 1.0-2 ones and `libsocket.so` is still the variant it was | yes | yes | yes | yes |
+| smoke test, with 300 operations of each kind: no growth | passed | passed | passed | passed |
+| after removal, the three files' sha256 equals amix-system's | yes | yes | yes | yes |
+| `pkgchk libsockfx` | clean | clean | clean | clean |
+
+**Non-blocking connects to a host**, the test program connecting under `O_NONBLOCK` and sending 716,800 bytes, 10 runs per way of ending on each row. Before the package, then with it:
+
+| how the sender ends | stock: transfers missing their start | 1.0-2: missing their start | 1.0-2: missing their end |
+|---|---|---|---|
+| `shutdown(fd, 1)`, read to the end, `close()` | 28 of 40 | 0 of 40 | 0 of 40 |
+| `close()` straight after the last write | 29 of 40 | 0 of 40 | 12 of 40 |
+
+The ends lost by a plain `close()` are the close-time behaviour under "What it does not cover", which this package does not change.
+
+**Errors**, the same on every row. To a refused port on another host, a non-blocking connect now reports `POLLERR` at once and a write fails with `EPIPE`; the stock library said `POLLOUT` and let the write succeed. To an address that does not answer, `poll()` now waits for the program's own timeout and `close()` then returns at once; the stock library said `POLLOUT` at once. A program that asks `getsockopt(SO_ERROR)` before the connection has failed waits for the kernel's 75-second connect timeout. To a refused port on the same machine, `connect()` fails at once with `EIO` instead of `ECONNREFUSED`, as it always did under `O_NDELAY`. Blocking connects are unchanged.
+
+**Programs**, before and with the package, on every row: wget over HTTP, ncftp's active-mode put and get, rsync to and from a daemon, a Python socket connect and transfer, three dropbear logins and scp in both directions, all with the files checked; ping, finger, ftp and rpcinfo to localhost; logins over telnet throughout. **The X server** with an `xclock` as its first client, then 20 `xdpyinfo` and an `xterm`, on the stock and on the 1.0-2 library: all answered.
+
+### 1.0-1
 
 The rows ran on the 1.1.3 CDE masters, k30 (68030) and k46 (68060), each with DNS on and with DNS off. The DNS-on row on k46 installed with `apkg install`, the others with the APKGENG `pkgadd`. Each row installed the package, rebooted, removed it and installed it again:
 

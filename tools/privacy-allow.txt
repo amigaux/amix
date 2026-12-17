@@ -21,3 +21,6 @@
 
 # OpenSSL smoke test: the X25519 known answer of RFC 7748 section 6.1 (the RFC's published test key).
 3 userland/packages/openssl/tests/smoke.sh ^-{5}BEGIN PRIVATE KEY-{5}$
+
+# OpenSSL smoke test: the RSA-2048 test key of RFC 9500 section 2.1 (testRSA2048, the RFC's published key).
+3 userland/packages/openssl/tests/smoke.sh ^-{5}BEGIN RSA PRIVATE KEY-{5}$

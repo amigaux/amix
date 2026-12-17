@@ -1,0 +1,64 @@
+# AMIX: The bignum word routines from bn-m68k.S: bn_mul_add_words,
+# AMIX: bn_mul_words, bn_sqr_words, bn_add_words and bn_sub_words for the
+# AMIX: 68020-68060, on 16x16->32 mulu.w products. build.sh copies the file
+# AMIX: from the recipe's files/; the C ones in bn_asm.c are left out.
+
+--- a/crypto/bn/build.info
++++ b/crypto/bn/build.info
+@@ -1,6 +1,6 @@
+ LIBS=../../libcrypto
+ 
+-$BNASM=bn_asm.c
++$BNASM=bn_asm.c bn-m68k.S
+ IF[{- !$disabled{asm} -}]
+   # Define source files and macros per asm architecture
+   # Known macros are:
+--- a/crypto/bn/bn_asm.c
++++ b/crypto/bn/bn_asm.c
+@@ -12,6 +12,12 @@
+ #include "internal/cryptlib.h"
+ #include "bn_local.h"
+ 
++/*
++ * AMIX: bn-m68k.S has bn_mul_add_words, bn_mul_words, bn_sqr_words,
++ * bn_add_words and bn_sub_words for the 68020-68060.
++ */
++#define BN_WORDS_M68K
++
+ #if defined(BN_LLONG) || defined(BN_UMULT_HIGH)
+ 
+ BN_ULONG bn_mul_add_words(BN_ULONG *rp, const BN_ULONG *ap, int num,
+@@ -97,7 +103,7 @@
+     }
+ }
+ 
+-#else /* !(defined(BN_LLONG) || \
++#elif !defined(BN_WORDS_M68K) /* !(defined(BN_LLONG) || \
+        * defined(BN_UMULT_HIGH)) */
+ 
+ BN_ULONG bn_mul_add_words(BN_ULONG *rp, const BN_ULONG *ap, int num,
+@@ -308,7 +314,7 @@
+     }
+     return (BN_ULONG)ll;
+ }
+-#else /* !BN_LLONG */
++#elif !defined(BN_WORDS_M68K) /* !BN_LLONG */
+ BN_ULONG bn_add_words(BN_ULONG *r, const BN_ULONG *a, const BN_ULONG *b,
+     int n)
+ {
+@@ -367,6 +373,7 @@
+ }
+ #endif /* !BN_LLONG */
+ 
++#ifndef BN_WORDS_M68K
+ BN_ULONG bn_sub_words(BN_ULONG *r, const BN_ULONG *a, const BN_ULONG *b,
+     int n)
+ {
+@@ -428,6 +435,7 @@
+     }
+     return c;
+ }
++#endif /* !BN_WORDS_M68K */
+ 
+ #if defined(BN_MUL_COMBA) && !defined(OPENSSL_SMALL_FOOTPRINT)
+ 

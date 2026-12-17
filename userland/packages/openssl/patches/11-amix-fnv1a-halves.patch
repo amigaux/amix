@@ -1,0 +1,32 @@
+# AMIX: ossl_fnv1a_hash with its 64-bit state in two 32-bit halves: the
+# AMIX: same values, without a __muldi3 call for every byte on the 68060.
+
+--- a/crypto/hashtable/hashfunc.c
++++ b/crypto/hashtable/hashfunc.c
+@@ -12,12 +12,22 @@
+ 
+ ossl_unused uint64_t ossl_fnv1a_hash(uint8_t *key, size_t len)
+ {
+-    uint64_t hash = 0xcbf29ce484222325ULL;
++    /*
++     * AMIX: the 64-bit state in two 32-bit halves, so that the 68060 does
++     * not call __muldi3 for every byte. The prime is 2^40 + 0x1b3, so
++     * hash * prime = hash * 0x1b3 + (hash << 40): the low half times 0x1b3
++     * in 16-bit pieces (each product below 2^25), the high half times
++     * 0x1b3 modulo 2^32, and the low half shifted into the high one by 8.
++     */
++    uint32_t lo = 0x84222325, hi = 0xcbf29ce4, t, u;
+     size_t i;
+ 
+     for (i = 0; i < len; i++) {
+-        hash ^= key[i];
+-        hash *= 0x00000100000001B3ULL;
++        lo ^= key[i];
++        t = (lo & 0xffff) * 0x1b3;
++        u = (lo >> 16) * 0x1b3 + (t >> 16);
++        hi = hi * 0x1b3 + (u >> 16) + (lo << 8);
++        lo = (u << 16) | (t & 0xffff);
+     }
+-    return hash;
++    return ((uint64_t)hi << 32) | lo;
+ }

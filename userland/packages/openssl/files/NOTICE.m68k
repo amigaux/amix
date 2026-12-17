@@ -1,0 +1,8 @@
+bn-m68k.S (the bignum word routines), poly1305-m68k.S (poly1305_blocks,
+written by gen-poly.py) and the two-halves FNV-1a hash in OpenSSL's
+crypto/hashtable/hashfunc.c, for the 68020-68060:
+
+Copyright (c) 2026 Jussi Alanärä
+
+Licensed under the Apache License, Version 2.0, as OpenSSL is; the licence
+text is in LICENSE beside this file.
