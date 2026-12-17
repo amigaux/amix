@@ -1,0 +1,23 @@
+#
+# prototype -- GMP 6.3.0 static library under /opt/amix.
+#
+i pkginfo
+
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+
+# Public C header.
+d none /opt/amix/include 0755 root sys
+f none /opt/amix/include/gmp.h 0644 root bin
+
+# Static library.
+d none /opt/amix/lib 0755 root sys
+f none /opt/amix/lib/libgmp.a 0644 root bin
+
+# Upstream documentation and licence texts.
+d none /opt/amix/doc 0755 root sys
+d none /opt/amix/doc/gmp 0755 root sys
+f none /opt/amix/doc/gmp/COPYING 0644 root bin
+f none /opt/amix/doc/gmp/COPYING2 0644 root bin
+f none /opt/amix/doc/gmp/NEWS 0644 root bin
+f none /opt/amix/doc/gmp/README 0644 root bin

@@ -1,0 +1,25 @@
+# package.sh -- GNU MP 6.3.0; assignments only.
+
+NAME=gmp
+PKG=gmp
+VERSION=6.3.0
+PKGREV=1
+
+SUMMARY="GNU MP arbitrary-precision arithmetic library"
+DESC="GNU MP static multiprecision arithmetic library and development header for AMIX."
+
+CATEGORY=library
+SET=extra
+
+LICENSE="LGPL-3.0-or-later OR GPL-2.0-or-later"
+LICENSE_TEXT=/opt/amix/doc/gmp/COPYING
+
+URL=https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz
+SHA256=a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898
+
+STYLE=configure
+TOOLCHAIN=gcc14
+PREFIX=/opt/amix
+
+DEPENDS=""
+BUILD_DEPENDS=""
