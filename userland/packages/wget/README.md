@@ -11,7 +11,8 @@ Amiga UNIX, with OpenSSL statically linked.
 - SHA256: `766e48423e79359ea31e41db9e5c289675947a7fcf2efdcedb726ac9d0da3784`
 - Licence: GPL-3.0-or-later; the OpenSSL linked in is Apache-2.0, with
   BSD-2-Clause code in libcrypto (`doc/wget/LICENSE.openssl`,
-  `NOTICE.aes`, `NOTICE.muldi3`)
+  `NOTICE.aes`, `NOTICE.muldi3`) and its m68k bignum and Poly1305
+  routines (`NOTICE.m68k`)
 
 ## Build configuration
 
@@ -89,6 +90,32 @@ OpenSSL is statically linked; the AMIX socket, network-service and C
 libraries remain runtime dependencies.
 
 ## Test result
+
+### 1.25.0-2
+
+1.25.0-2 is the same Wget built against OpenSSL 3.5.10-2, whose m68k
+bignum and Poly1305 routines make the handshake cheaper. It was tested
+under Amiberry on the 1.1 images (68030 kernel and 68060 kernel), against
+test servers that allow only TLS 1.2 or only TLS 1.3:
+
+- `apkg upgrade wget` from 1.25.0-1 kept a local line in
+  `/opt/amix/etc/wgetrc` and wrote no `.new` file; `pkgchk` was clean;
+  `tests/smoke.sh` passed 9, failed 0, skipped 0.
+- HTTPS downloads of 1 KiB and 1 MiB over TLS 1.2 and TLS 1.3 with the
+  test CA as `--ca-certificate` arrived byte for byte. With the default
+  trust store (`ca-cert`), the test server's certificate was refused
+  (exit status 5) and `ftp.gnu.org` was verified and downloaded.
+- HTTP downloads were unchanged: 1 KiB in 0.03-0.07 s, 4 MiB in
+  2.4-2.5 s (68060 kernel) and 3.8-4.1 s (68030 kernel).
+- A 1 KiB HTTPS download, mostly the handshake, mean of 5 (1.25.0-1 →
+  1.25.0-2):
+
+  | | TLS 1.2 | TLS 1.3 |
+  |---|---|---|
+  | 68030 kernel | 2.59 s → 2.36 s | 2.68 s → 2.35 s |
+  | 68060 kernel | 1.63 s → 1.44 s | 1.58 s → 1.38 s |
+
+### 1.25.0-1
 
 Built successfully with:
 

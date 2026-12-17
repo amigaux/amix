@@ -32,21 +32,41 @@ The patches are applied in numeric order:
    FTP SIZE responses, Unix directory listings, MLST size facts and both
    `ncftpbatch -O` argument paths. It rejects invalid and overflowing values
    while retaining 64-bit `longest_int` transfer sizes and offsets.
-4. `04-amix-port-mode-default.patch` makes regular (PORT) data connections
-   the default on Amix, and says so in the manual pages (below).
+4. `04-amix-upload-reply-before-close.patch` makes an upload read the
+   server's reply before it closes the data connection (below).
 
-## Data connections: PORT by default
+## Uploads: the reply before the close
 
-On Amix, a data connection that the client opens itself (passive mode,
-`PASV`) can lose part of an upload, while the transfer still reports
-success. A data connection the server opens (PORT mode) arrives whole.
-So on Amix all the NcFTP programs use PORT mode by default, where
-upstream tries passive first.
+On Amix the stock close does not linger: closing a socket drops
+whatever the other end has not yet acknowledged. NcFTP ends an upload
+by shutting down its sending side and waiting for the server to close
+the data connection, and only then closes it. On Amix that wait, a `select()` on the data socket, returns
+at once, so the close could come before the server had the whole file.
+Up to 3.2.7-1 a passive (`PASV`) upload could lose its tail while still
+reporting success, and 3.2.7-1 used PORT mode by default for that
+reason.
 
-Where only passive mode works, for example behind a firewall that refuses
-incoming connections, ask for it: `-F` on `ncftpget`, `ncftpput` and
-`ncftpls`, or `set passive on` in `ncftp`. Check the size of what you
-uploaded that way.
+From 3.2.7-2 an upload reads the server's reply before it closes the
+data connection. The server sends that reply only once it has read the
+whole file, so nothing is left to drop. Downloads and failed uploads
+keep upstream's order: a server that is still sending would not reply
+until the data connection closed.
+
+Passive mode is the default again, as upstream: passive first, and
+PORT if the passive connection fails. `-E` on `ncftpget`, `ncftpput`
+and `ncftpls`, or `set passive off` in `ncftp`, selects PORT mode.
+
+`ncftp` writes all its settings to `~/.ncftp/prefs_v3` the first time
+a user runs it. A user who ran `ncftp` 3.2.7-1 therefore has
+`passive=off` there, written as that version's default, and keeps PORT
+mode in `ncftp` after the upgrade; `set passive optional` in `ncftp`
+restores the default. `ncftpget`, `ncftpput` and `ncftpls` do not read
+that file.
+
+A passive download is slower than a PORT one on Amix: 700 KB took
+4.1-5.9 s passive and 0.5-0.8 s with PORT on the 1.1 images under
+Amiberry, the same in 3.2.7-1 and 3.2.7-2. Where the server can connect
+back, `-E` (or `set passive off`) is the faster choice for downloads.
 
 ## Configure and build notes
 
@@ -108,6 +128,26 @@ framework, compatibility handling, package normalisation and related
 build tooling.
 
 ## Test result
+
+### 3.2.7-2
+
+Tested under Amiberry on the 1.1 images (68030 kernel and 68060 kernel),
+each with `libsockfix` 1.0-1 and with 1.0-2, against a test FTP server
+that sends its reply to an upload only after the end of the file:
+
+- `ncftpput` with the default (now passive) and with `-F`: 13 of 13
+  uploads of a 716,800-byte file arrived whole in each of the four
+  setups; with `-E` (PORT), 3 of 3. On 3.2.7-1, 1 of 39 passive uploads
+  arrived whole; the short ones exited with status 0, except one that
+  hung for 135 s and failed.
+- `ncftpget` passive and PORT, `ncftpls -l` passive and PORT: the same
+  bytes, lines and times as 3.2.7-1.
+- `apkg upgrade ncftp` from 3.2.7-1: `pkgchk` clean, `tests/smoke.sh`
+  passed. A user's `passive=on` and the `passive=off` that 3.2.7-1
+  wrote were kept; interactive `ncftp` puts used PASV, PORT and, for a
+  user without preferences, PASV, all whole.
+
+### 3.2.7-1
 
 Built successfully with `make recipes/ncftp SYSTEM=../amix-system/`
 using GCC 14. All package build and packaging gates passed.

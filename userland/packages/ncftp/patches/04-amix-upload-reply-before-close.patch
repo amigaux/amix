@@ -1,0 +1,108 @@
+# Amix: an upload reads the server's reply before closing the data socket.
+# On Amix a close drops whatever the peer has not yet acknowledged, and
+# the wait for the server to close its end of the data connection
+# (WaitForRemoteInput, a select on the data socket) returns at once, so
+# a passive upload could lose its tail while reporting success.  The
+# server replies only once it has read the whole file.  Downloads and
+# failed uploads keep upstream's order.
+--- a/libncftp/ncftp.h
++++ b/libncftp/ncftp.h
+@@ -1076,6 +1076,9 @@
+ void FTPUpdateIOTimer(const FTPCIPtr);
+ int FTPSetTransferType(const FTPCIPtr, int);
+ int FTPEndDataCmd(const FTPCIPtr, int);
++#if defined(__amix__)
++int FTPEndUploadDataCmd(const FTPCIPtr);
++#endif
+ int FTPRemoteHelp(const FTPCIPtr, const char *const, const FTPLineListPtr);
+ int FTPCmdNoResponse(const FTPCIPtr, const char *const cmdspec,...)
+ #if (defined(__GNUC__)) && (__GNUC__ >= 2)
+--- a/libncftp/rcmd.c
++++ b/libncftp/rcmd.c
+@@ -885,6 +885,56 @@
+ 
+ 
+ 
++#if defined(__amix__)
++/* Amix: end an upload whose data has all been written and whose
++ * sending side is shut down.  The server's reply is read before the
++ * data socket is closed: the server replies only once it has read the
++ * whole file, so nothing is left in flight.  On Amix a close drops
++ * what the peer has not yet acknowledged, and the wait for the server
++ * to close its end (WaitForRemoteInput) returns at once there.
++ */
++int
++FTPEndUploadDataCmd(const FTPCIPtr cip)
++{
++	int result;
++	int respCode;
++	ResponsePtr rp;
++
++	if (cip == NULL)
++		return (kErrBadParameter);
++	if (strcmp(cip->magic, kLibraryMagic))
++		return (kErrBadMagic);
++
++	if (cip->canceled == 1) {
++		/* Already read the post-transfer response. */
++		return (kNoErr);
++	}
++
++	rp = InitResponse();
++	if (rp == NULL) {
++		CloseDataConnection(cip);
++		FTPLogError(cip, kDontPerror, "Malloc failed.\n");
++		cip->errNo = kErrMallocFailed;
++		return (cip->errNo);
++	}
++	result = GetResponse(cip, rp);
++	CloseDataConnection(cip);
++	if (result < 0) {
++		DoneWithResponse(cip, rp);
++		return (result);
++	}
++	respCode = rp->codeType;
++	DoneWithResponse(cip, rp);
++	if (respCode != 2) {
++		cip->errNo = kErrDataTransferFailed;
++		return (cip->errNo);
++	}
++	return (kNoErr);
++}	/* FTPEndUploadDataCmd */
++#endif
++
++
++
+ 
+ int
+ BufferGets(char *buf, size_t bufsize, int inStream, char *secondaryBuf, char **secBufPtr, char **secBufLimit, size_t secBufSize)
+--- a/libncftp/io_put.c
++++ b/libncftp/io_put.c
+@@ -784,6 +784,12 @@
+ 	(void) shutdown(cip->dataSocket, 1);
+ 	(void) WaitForRemoteInput(cip);
+ 
++#if defined(__amix__)
++	/* Amix: the reply before the close; see FTPEndUploadDataCmd. */
++	if (result == kNoErr)
++		tmpResult = FTPEndUploadDataCmd(cip);
++	else
++#endif
+ 	tmpResult = FTPEndDataCmd(cip, 1);
+ 	if ((tmpResult < 0) && (result == kNoErr)) {
+ 		cip->errNo = result = kErrSTORFailed;
+--- a/libncftp/io_putmem.c
++++ b/libncftp/io_putmem.c
+@@ -206,6 +206,12 @@
+ 	if (cip->xferTimeout > 0)
+ 		(void) alarm(0);
+ #endif	/* NO_SIGNALS */
++#if defined(__amix__)
++	/* Amix: the reply before the close; see FTPEndUploadDataCmd. */
++	if (result == kNoErr)
++		tmpResult = FTPEndUploadDataCmd(cip);
++	else
++#endif
+ 	tmpResult = FTPEndDataCmd(cip, 1);
+ 	if ((tmpResult < 0) && (result == kNoErr)) {
+ 		cip->errNo = result = kErrSTORFailed;

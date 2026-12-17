@@ -81,11 +81,12 @@ stage() {
     cp doc/sample.wgetrc "$e/wgetrc" || exit 1
     cp COPYING NEWS README "$d/" || exit 1
 
-    # OpenSSL is linked in: its licence, and the notices of the BSD code
-    # in libcrypto.a (NetBSD __muldi3, the m68k AES routines).
+    # OpenSSL is linked in: its licence, the notices of the BSD code in
+    # libcrypto.a (NetBSD __muldi3, the m68k AES routines) and of its m68k
+    # bignum and Poly1305 routines.
     o="$(dep_tree openssl)/dest$PREFIX/doc/openssl"
     cp "$o/LICENSE" "$d/LICENSE.openssl" || exit 1
-    cp "$o/NOTICE.aes" "$o/NOTICE.muldi3" "$d/" || exit 1
+    cp "$o/NOTICE.aes" "$o/NOTICE.m68k" "$o/NOTICE.muldi3" "$d/" || exit 1
 
     chmod 0755 "$b/wget" || exit 1
     chmod 0644 "$e/wgetrc" "$d"/* || exit 1

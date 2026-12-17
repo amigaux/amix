@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-17 — ncftp 3.2.7-2, wget 1.25.0-2 (dafd4248..28f802d0)
+
+- ncftp 3.2.7-2: an upload reads the server's reply before it closes the data connection, so passive uploads arrive whole (on 1.1 they could lose their end while reporting success). Passive mode is the default again, as upstream; a setting saved by 3.2.7-1 is kept. Passive downloads are slower than active ones on Amix (about 50 ms of waiting per 8 KiB); -E selects active mode.
+- wget 1.25.0-2: rebuilt against OpenSSL 3.5.10-2; HTTPS handshakes 9-13 % faster; ships OpenSSL's NOTICE.m68k.
+- Tested in emulation on the 68030 and 68060 kernels: upgrades from the -1 packages, passive and active uploads with libsockfix 1.0-1 and 1.0-2, downloads over TLS 1.2 and 1.3.
+- ncftp-3.2.7-1.pkg and wget-1.25.0-1.pkg move to release/carried-1.1.
+
 ## 2026-12-17 — openssl 3.5.10-2 (0fa87a9d..39850431)
 
 - 68k assembly for the bignum word loops and for Poly1305 (Apache-2.0, NOTICE.m68k), and the property and name tables' FNV-1a hash in two 32-bit halves: RSA-2048 1.5-1.7 times, P-256 1.3-1.5 times and ChaCha20-Poly1305 1.5-1.8 times as fast on the 68030 and 68060; a program's first TLS context about a fifth quicker. The new code has no branches or addresses that depend on key data.
