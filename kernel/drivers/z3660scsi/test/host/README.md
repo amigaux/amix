@@ -30,7 +30,7 @@ without the fix and passes with it; the host build passes either way.
 Current run: **234 gating assertions passed, 0 failed** in the default build
 (264 in the DIAG build; the same 234 under `check-m68k`), plus 6/6 stretch parity against the firmware's CD
 oracle; then `z3660_modtest`, the root-class module form
-(`-DZ3660SCSI_MODULE`, a mock `sd_register` and `sd_limits`): **59 passed, 0 failed**
+(`-DZ3660SCSI_MODULE`, a mock `sd_register` and `sd_limits`): **68 passed, 0 failed**
 (`module/README.md`), 31 of them the ZS-06 cache arm: `cputype` 30/40/60 ×
 `cache=` absent, -1, 0, 40, 60, 99 and not a number, the parser's shape, and
 on the 060 with no parameter `z3660_ci_ok` 1 and a READ that pushes. Mutation
@@ -117,6 +117,30 @@ Page-size neutrality is re-run by hand rather than gated: set `NBPP` in
 `stubs/sys/immu.h` and `F3_NBPP` in `z3660_test.c` to 4096 and the same 95
 assertions pass, so the derived window geometry *and* the datapath are
 page-size-agnostic (re-verified 2026-09-01).
+
+## The fixed-window gate (`src/z3660gate.c`)
+
+`z3660gate_test` (built and run by `check` and `check-m68k`) compiles the gate
+alone against `z3660gate_model.c`, a model machine: a Kickstart ROM image whose
+resident tags the cell names, the `VPOSR` id, bootinfo's ConfigDevs and
+MemHeaders, a window that is a card, all zero, all ones, a pattern or a mirror
+of listed memory (with blank runs), and counters of every read by place.
+Current run: **65 passed, 0 failed**: the `fixed=` parser; `fixed=-1`; check a
+over A4000, A4000T, A3000, A1200, A600, A500 and A2000 tag sets and chipsets and
+`fixed=1`; checks b and c (memory and boards over, beside and inside the
+window, the Z3660's own ConfigDev skipped); check d; check e (the issue-19
+TF1260 shape, `mh_Lower` not 64 KB aligned, a 64 MB part, a chip RAM mirror,
+blank and two-value memory, chance zero/ones data); no read at or above 1 GB;
+and in every cell no write anywhere. `z3660_modtest` adds the module's `_load`
+cells over the gate (an A1200 Kickstart refused, `fixed=1`, `fixed=1 limits=0`
+together, an A3000 on ECS,
+`fixed=-1`, a bad value, another board, AutoConfig on ECS, a mirror), each
+checking its console line in full.  z3660eth runs the same test (`test/gate.sh`).
+`build/z3660gate_test --rom VPOSR FILE...` runs check a over real Kickstart
+images and prints each verdict. The gate and its three test files are one
+text in `kernel/drivers/z3660scsi` and `kernel/drivers/z3660eth`;
+`z3660gate-pin.sh` checks each copy against `z3660gate.sha256`, the same file
+in both.
 
 ## Round-trip budget: why register accesses are the unit of cost
 

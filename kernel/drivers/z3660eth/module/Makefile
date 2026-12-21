@@ -9,8 +9,10 @@
 #                             the kit's headers, and its sha256 (the static
 #                             driver must not change: BUILD.md section 9)
 #   make -C module test       the host tests of the _load parameter parser,
-#                             of the probe's MAC_HI shape check, and of the
-#                             STREAMS/DLPI side against a model (module/host/)
+#                             of the probe's MAC_HI shape check, of the
+#                             STREAMS/DLPI side and the probe of the fixed
+#                             window against a model (module/host/), and of
+#                             the fixed-window gate itself (test/gate.sh)
 #   make -C module zs05       both lines and both forms, then the ZS-05 gate
 #                             (check-zs05.py: every board register access is
 #                             an armed IPL-7 block; NOTES.md "ZS-05")
@@ -44,6 +46,7 @@ test:
 	sh $(TOP)/module/test-params.sh
 	sh $(TOP)/module/test-mac.sh
 	sh $(TOP)/module/host/run.sh
+	sh $(TOP)/test/gate.sh
 
 zs05: all static
 	for l in $(LINES); do \

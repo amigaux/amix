@@ -122,13 +122,14 @@ line: `make -C module` builds `build/<line>/mod.d/z3660eth` through the kit's
 `module/Master` (no `$cpu`: the kit's DEFCPU gives 68030 on k30, 68040 on k46).
 `match=zorro:144b:01,mobo:z3660-window` (C3-6 section 2): kbootset refuses a
 boot module without `match=` (C3-5 section 2, gate 3); `mobo:z3660-window`
-covers the AGA fixed-base fallback, the board without an AutoConfig entry.
+covers the fixed-base fallback, the board without an AutoConfig entry.
 The module form includes the kit's `sys/amixddi.h` for `if_attach` and
 `intr_attach`/`intr_detach`; the static form does not see it. BUILD.md section 9.
 
 **What changes in the module.**
 - `z3660eth_load(params)` does what the first open did: `z3660eth_map(0)`
-  (autocon, then the AGA fixed base, the MAC probe), `ZZ_CONFIG_DISABLE`,
+  (autocon, then the fixed base past the gate of `src/z3660gate.c` with the
+  parameter `fixed`, the MAC probe), `ZZ_CONFIG_DISABLE`,
   and `if_attach(&board->ifstats)` with the name set, last. An error returns
   the map's errno (ENXIO absent, ENOMEM no VA) or if_attach's, with nothing
   armed or attached, after one `zen:` line naming the reason (the probe lines
@@ -213,7 +214,7 @@ against the kits' headers are the static objects of record: k30 `c2d6225e…`,
 k46 `142e2486…` (`make -C module static`); since ZS-05 (1.0.0-5) k30
 `c9370806…`, k46 `37185507…`; since the bprobe guard and the MAC_HI shape check
 (1.0.0-6) k30 `421d908c…`, k46 `6c6a9a07…`; since 1.0.0-7 (two kmem-only
-diagnostics gone) k30 `04ec0a58…`, k46 `4a17c662…`; since 1.0.0-8 (the DLPI
+diagnostics gone) k30 `04ec0a58…`, k46 `4a17c662…`; since 1.1.0-1 (the DLPI
 request checks, below) k30 `4e258b0d…`, k46 `85a5ba6d…`.
 
 **In the module, the kmem tunables move.** `z3660eth_reprobe` and the counters
@@ -227,7 +228,7 @@ kernel/dlm's side (`modadmin`); until then the documented `/dev/kmem` pokes
 8) is not in the module at all since 1.0.0-7: nothing could set it there, so
 the module form compiles it out and its calls are no-ops.
 
-## DLPI requests are checked, and every request is answered (2026-11-14, module 1.0.0-8)
+## DLPI requests are checked, and every request is answered (2026-11-14, module 1.1.0-1)
 
 A DLPI request comes from whoever opened the stream, so its fields are checked
 before they are used: DL_UNITDATA_REQ needs a request block of its full size and
@@ -246,7 +247,9 @@ untouched; wput queues it (behind anything already waiting, in order), and the
 write service procedure and the poll tick run the queue again, so the answer
 comes once memory is there. A state changes only once its answer exists, so a
 retried request acts once. `module/host/` tests all of this against the module
-form of this source built for the host (`make -C module test`).
+form of this source built for the host (`make -C module test`). These checks were
+first numbered module 1.0.0-8, never published; the 1.0.0-8 of the 1.1 release
+line has the fixed-window gate alone, and 1.1.0-1 has both.
 
 ## RX backpressure (2026-10-19, decided in the RX throughput investigation)
 

@@ -4,8 +4,9 @@
 # 68040 on k46); kabi and cc come from the kit.
 # $class root: loaded by the core's root pass (marc_root) before the root is
 # mounted; a root-class module is never unloaded ($unload never).
-# $match: the AutoConfig board, or the AGA fixed-base window 0x10000000
-# (autoconfig_rtg NO) = mobo:z3660-window; z3660scsi_load's own probe decides.
+# $match: the AutoConfig board, or the fixed-base window 0x10000000
+# (autoconfig_rtg NO) = mobo:z3660-window; z3660scsi_load's own probe decides:
+# the fixed window only past the gate of src/z3660gate.c.
 # $rank z3660: sd's class 1 (C4-1 section 4), the argument z3660scsi_load
 # passes to sd_register.  No $majors: sd owns the disk majors.
 # $modtype misc: MOD_HDRV_WRAPPER, no switch-table slot.
@@ -15,6 +16,13 @@
 # $param limits (C4-7): 1 = declare the controller's limits after
 # sd_register (64 KiB commands through dd's bounce on a kernel with the
 # segment minor), 0 = declare none (page commands, as before).
+# $param fixed (src/z3660gate.c): the fixed window with no AutoConfig entry.
+# 0 = auto: probed only on a machine identified as an A3000 or A4000, with
+# no boot memory and no other board over it, no bus error at its first
+# cell and no mirror of memory there; 1 = force: the machine check skipped,
+# the others kept; -1 = never probed.  kbootset sets it from
+# /etc/conf/modreg.local.d/z3660-window for z3660scsi and z3660eth at once
+# (kernel/dlm C3-5 section 2).
 $modtype misc
 $class root
 $match zorro:144b:01,mobo:z3660-window
@@ -22,5 +30,6 @@ $rank z3660
 $unload never
 $param cache:int:-1:-1:60
 $param limits:int:1:0:1
+$param fixed:int:0:-1:1
 $desc Z3660 SCSI (piscsi mailbox), root-class disk controller
 z3660scsi	z3660scsi

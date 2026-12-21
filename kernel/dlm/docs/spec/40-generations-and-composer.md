@@ -58,6 +58,7 @@ caps s1 and s4 at that limit until the limit is lifted (OQ-40.7). A disk laid wi
 | `/etc/conf/mod.d/<name>` | module objects | module packages |
 | `/etc/conf/modreg.d/<name>` | the package's registration defaults (class, parameters) | module packages |
 | `/etc/conf/modreg.local.d/<name>` | administrator overrides (parameters, disable) | administrator; owned by no package |
+| `/etc/conf/modreg.local.d/z3660-window` | `param fixed=<value>` for every module that lists `mobo:z3660-window` and declares `fixed`, under each one's own `modreg.local.d` file (C3-5 §2) | administrator; owned by no package |
 | `/stand/gen/<id>/` | per generation: `manifest`, `mod/` (boot- and demand-class objects, copied from `mod.d` at build) | `kbootset` |
 | `/etc/default/bootset` | boot disk identity, `bootset=auto|manual`, menu timeout, console settings | installer, administrator |
 | `/sbin/kbootset` | the composer, statically linked | kbootset package (part of the base set) |
@@ -146,13 +147,28 @@ program against an image file, so media and boxes cannot drift).
 10. **Line:** the kernel's line does not match the box's CPU.
 
 **Known limit: 32 modules a generation.** A manifest holds at most 32
-module records and 32 `param` records (`AXM_MAXMOD`, `AXM_MAXPARAM`,
-`loader/common/manifest.h`; boot2's parser and kbootset's share it), and
-kinfo's module list holds 32 (C2-1). kbootset refuses a 33rd module
-package in `/etc/conf/mod.d` (`more than 32 module packages`). Every
-module installed counts, matched or not: the full 1.1 set is 15 on k30
-(13 driver and service packages, ufs and s5) and 14 on k46. Raising it
-changes boot2 and the kinfo record, so it waits for a loader revision.
+module records (`AXM_MAXMOD`, `loader/common/manifest.h`; boot2's parser
+and kbootset's share it), and kinfo's module list holds 32 (C2-1).
+kbootset refuses a 33rd module package in `/etc/conf/mod.d` (`more than
+32 module packages`). Every module installed counts, matched or not: the
+full 1.1 set is 15 on k30 (13 driver and service packages, ufs and s5)
+and 14 on k46. Raising it changes boot2 and the kinfo record, so it waits
+for a loader revision.
+
+**Known limit: 32 `param` records a generation** (`AXM_MAXPARAM`, the
+same header). boot2 does not read `param` records (they take its
+unknown-record path) and the core reads them from the manifest copy with
+no count of its own. The limit is kbootset's: its composer refuses a
+composition over it (`the modules' parameters are over the manifest's
+limits`) and its parser refuses a manifest over it, and every kbootset
+since 1.1.0, the installed systems' and the rescue media's alike, reads
+the store's generations with that parser. kbootset writes a record only
+for a value other than the parameter's declared default (C3-5 §2), so a
+stock 1.1 composition has none and the limit counts only the values set
+in `modreg.d` and `modreg.local.d`. (The 1.1 module set declares 32
+parameters on k30 and 31 on k46, 2 more with the ramdisk module.)
+Raising it needs every kbootset that may read the store to be newer than
+the change.
 
 ### 3.2 Commit sequence
 

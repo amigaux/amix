@@ -1,4 +1,4 @@
-# C3-5 — the module package and the per-module manifest record, version 30
+# C3-5 — the module package and the per-module manifest record, version 31
 
 - **Status:** agreed 2026-10-26, version 1; version 2
   (2026-10-26): what `kbootset` accepts and writes for a parameter value
@@ -41,7 +41,11 @@
   version 7); version 27 (2026-11-28): zz9knet's short name and floor
   (§1.1, §1.2); version 30 (2026-12-08): `kbootset check` compares the
   major table row by row, and a table an older registry gave is a note
-  (§3; versions 28 and 29 belong to a later kernel line, not to 1.1).
+  (§3; versions 28 and 29 belong to a later kernel line, not to 1.1);
+  version 31 (2026-12-21): a `param` record only for a value other than
+  the declared default, the Z3660 window's shared setting
+  `modreg.local.d/z3660-window`, and which parser holds the 32-record
+  limit (§1, §2, §4; kbootset 1.1.0.261221-52).
   Every consumer
   is in kernel/dlm: `kbootset` writes the records, boot2 and the module core
   read them. A change from here is a contract change with a version bump.
@@ -67,6 +71,10 @@
 keys, owned by no package, read after `modreg.d`, and a later line wins.
 One key is the administrator's alone (version 15): `safe` on a boot-class
 module, so it loads in safe mode too (C4-4 version 7 §2).
+
+`/etc/conf/modreg.local.d/z3660-window` (version 31) is the
+administrator's too: one setting for the Z3660's fixed window, which
+several modules may probe (§2).
 
 The catalog entry and the install record are C2-2's (`role=module` with
 `line=`, `kabi=`, `pin=`, `size=`, `sha256=`, `file=`), and from C2-2
@@ -252,11 +260,30 @@ the gate, when:
 | 3 | a `depend=` naming a module not in the generation; a **boot-class module without `match=`** (one that needs no board says `match=always`); a **demand-class module without `majors=` or `fs=`, with both, or whose majors are not registered to it** (the registry, `abi/registry/majors`, as core patch 0006 checks at load); a **demand-class module with `fs=` on a kernel below kabi minor 4** (version 20); **two modules with one `fs=`** |
 | 3 | stage 4: a root-class set that does not cover the boot and root controllers and the root filesystem |
 | 4 | stage 4: the root-class set over the arena's capacity |
-| — | over the loader parser's limits: more than 32 module records, more than 32 `param` records, or a record longer than 255 bytes (`loader/common/manifest.h`) |
+| — | over the manifest parser's limits (`loader/common/manifest.h`): more than 32 module records, more than 32 `param` records, or a record longer than 255 bytes (§4 says which reader holds each) |
 
 **Parameters:** each parameter the module declares (`param`, C3-1) takes
 its default, then `modreg.d`'s value, then `modreg.local.d`'s.
-`kbootset` writes the value in C3-1 §3's form only. On input
+`kbootset` writes the value in C3-1 §3's form only, and writes a `param`
+record only for a parameter whose value differs from its declared default
+(version 31): a module applies its own default to a name its parameter
+string lacks (C3-6 §1.1), so the two say the same, and a stock compose
+writes no `param` record at all. A generation that also records values at
+their declared defaults (one a kbootset before 1.1.0.261221-52 composed)
+is the same generation for the unchanged-generation comparison (C2-4
+§10).
+
+**The Z3660 window's shared setting** (version 31). For a module whose
+`match=` lists `mobo:z3660-window` and which declares a parameter `fixed`,
+`kbootset` reads `/etc/conf/modreg.local.d/z3660-window` between the
+module's `modreg.d` file and its own `modreg.local.d` file. The file holds
+`param fixed=<value>` lines (and `#` comments) only; anything else is
+refused at gate 2, naming the file. So one line, `param fixed=1`, sets
+every such module, and a module's own `modreg.local.d` file still wins
+for that module. In 1.1 the modules it applies to are z3660scsi and
+z3660eth (`fixed`: 0 auto, 1 force, -1 never; C3-6 §2); zz9kbus lists the
+key but declares no parameter, and z3660rtg, whose `fixed` means its own
+RTG window, is demand class with no `match=`. On input
 (`modreg.d`, `modreg.local.d`) it accepts for a `bool` `0`/`1`,
 `yes`/`no`, `true`/`false` and `on`/`off` (lowercase), and writes `1` or
 `0`; for an `int` or `hex`, the number in either form, written in the
@@ -339,9 +366,17 @@ record. The format stays GMF1, and no `loader-min` follows:
 - **boot2 and kbootset's parser** (`loader/common/manifest.c`) keep the
   attributes they know (`at`, `stored`, `bss`, `z`, `crc32`, `sha256`,
   `match`, `path`, `file`) and skip any other on a member record. They
-  read `param` records. They ignore an unknown record unless its key
-  starts with `!`, which they refuse (10 §5.1). A loader of version 1
-  therefore reads a stage-3 manifest correctly.
+  ignore an unknown record unless its key starts with `!`, which they
+  refuse (10 §5.1). A loader of version 1 therefore reads a stage-3
+  manifest correctly.
+- **`param` records:** boot2 (the `AX_LOADER` build of that parser)
+  does not read them; they take its unknown-record path, and the manifest
+  reaches the core unchanged. kbootset's build of the parser keeps them
+  and refuses a manifest with more than 32 (`AXM_MAXPARAM`); every
+  kbootset since 1.1.0 reads the generations in the store with it, so a
+  generation stays within 32 for all of them to read it. `kbootset build`
+  refuses a composition over that number, counting only the records it
+  writes (§2).
 - **The core** reads only the records and keys it needs (`module` with
   `path=`, `sha256=`, `match=`, `majors=`; `param`) and skips the rest.
 

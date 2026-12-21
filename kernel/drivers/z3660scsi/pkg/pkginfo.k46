@@ -1,17 +1,23 @@
 PKG=zscsi46
-NAME=z3660scsi-k46 1.0.0-10 - Z3660 SCSI driver module (root class), k46 line
+NAME=z3660scsi-k46 1.1.0-1 - Z3660 SCSI driver module (root class), k46 line
 ARCH=Amiga
-VERSION=1.0.0-10
+VERSION=1.1.0-1
 CATEGORY=system
 CLASSES=none
 VENDOR=amix
-PSTAMP=amix-zscsi46-1.0.0-10
+PSTAMP=amix-zscsi46-1.1.0-1
 # Kernel space (amix-dlm C2-2, C3-5 v4 sec 1, C4-2): a role=module entry of
 # the #ext kpkg block (line=k46, kabi=k46.1.2), class root, never an ordinary
 # entry.  Catalog name z3660scsi-k46, pkginst zscsi46; VERSION is the module's
 # own release (kernel/drivers/z3660scsi/module/VERSION), the same on both
-# lines.  1.0.0-10 is a package revision for the module's 1.0.0-7 (the C4-7
-# limits: 64 KiB commands on a kernel with the segment minor), on the 33ebadc
-# kit.
+# lines.  1.1.0-1 is the module's 1.1.0-1: the C4-7 limits (64 KiB commands
+# on a kernel with the segment minor) and the fixed window's gate, which
+# writes nothing and leaves the window alone on a machine not identified as
+# an A3000 or A4000, with another board or a mirror of memory there; on the
+# 33ebadc kit.
+# The lowest kbootset that reads modreg.local.d/z3660-window and writes a
+# param record only off its default (amix-dlm C2-4 v46, C3-5 v31): the
+# catalog row's kbootset=.
+APKG_KBOOTSET=1.1.0.261221-52
 APKG_DESC=Z3660 SCSI (PiStorm piscsi mailbox) as a root-class kernel module for the 68040/68060 root-class module kernel kernel-k46-m (kabi k46.1.2): /etc/conf/mod.d/z3660scsi.
-DESC=The kernel/drivers/z3660scsi driver built as an amix-dlm kernel module for the 68040/68060 line (kabi k46.1.2): root class, loaded by the module core's root pass before the root filesystem is mounted when a Z3660 is present (match zorro:144b:01, mobo:z3660-window), registered with sd at rank z3660; on a kernel with the segment minor (k30.1.6, k46.1.7) it declares its limits, one segment of up to 64 KiB a command (param limits=0: none); never unloaded.  No major and no device nodes of its own: sd owns the disk majors and nodes.  The data-cache arm is set at load from the CPU type (68040 or 68060 maintenance); `param cache=` in /etc/conf/modreg.local.d/z3660scsi overrides it.  /etc/conf/modreg.d/z3660scsi holds the package's defaults (none).  The package writes no boot store; after the install apkg runs kbootset build and commit (or prints the command when bootset=manual).  MIT.
+DESC=The kernel/drivers/z3660scsi driver built as an amix-dlm kernel module for the 68040/68060 line (kabi k46.1.2): root class, loaded by the module core's root pass before the root filesystem is mounted when a Z3660 is present (match zorro:144b:01, mobo:z3660-window), registered with sd at rank z3660; on a kernel with the segment minor (k30.1.6, k46.1.7) it declares its limits, one segment of up to 64 KiB a command (param limits=0: none); never unloaded.  No major and no device nodes of its own: sd owns the disk majors and nodes.  The data-cache arm is set at load from the CPU type (68040 or 68060 maintenance); `param cache=` in /etc/conf/modreg.local.d/z3660scsi overrides it.  The Z3660's fixed window 0x10000000 (a Z3660 with no AutoConfig entry) is probed only past a gate that writes nothing: an A3000 or A4000 identified from its Kickstart and chipset, no boot memory and no other board there, no bus error, no mirror of memory, with one console line saying why when it leaves the window alone; `param fixed=1` skips the machine check, `param fixed=-1` never probes it, set for z3660scsi and z3660eth together in /etc/conf/modreg.local.d/z3660-window (or for this module alone in /etc/conf/modreg.local.d/z3660scsi).  /etc/conf/modreg.d/z3660scsi holds the package's defaults (none).  The package writes no boot store; after the install apkg runs kbootset build and commit (or prints the command when bootset=manual).  MIT.

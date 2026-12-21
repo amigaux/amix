@@ -59,7 +59,12 @@
  * AGA (VPOSR>=0x22, so the ECS build box never touches it), probe the fixed
  * combo base 0x10000000 -- one bprobe byte read first, so the empty Zorro III
  * space of a box without a Z3660 is a caught bus error and ENXIO -- and verify
- * the firmware MAC register answers.  On
+ * the firmware MAC register answers.  The module form replaces the AGA test
+ * and the bprobe with z3660gate.c, the gate it shares with z3660scsi: no
+ * write, and the window only on a machine identified as an A3000 or A4000
+ * (unless fixed=1), with no memory, no other board and no mirror of memory
+ * there (amix issue 19: on an A1200 with a TF1260 the window mirrors the
+ * kernel).  On
  * the WinUAE build box (which emulates an a2065, not the Z3660 GEM) detection
  * misses and open() returns ENXIO -- the compile/link/boot/register gate.
  *
@@ -230,6 +235,26 @@ unsigned long z3660eth_int6_n, z3660eth_int2_n;		/* claims, kmem-readable */
 #else
 #define Z3660ETH_FAILS	"opens fail errno"
 #define Z3660ETH_RETRY	"will retry"
+#endif
+
+#ifdef Z3660ETH_MODULE
+/*
+ * The module form: the fixed base passes z3660gate.c (the same text in
+ * z3660scsi) before any access of z3660eth_map's own.  It makes no write:
+ * the machine identified as an A3000 or A4000 (unless fixed=1), no boot
+ * memory region and no other AutoConfig board over the window, a read-only
+ * bprobe that does not fault, and the window not a mirror of memory.
+ * 0 = go on to the MAC reads; ENXIO = refused, one "zen:" console line, the
+ * window never written.  The parameter `fixed` (0 auto, 1 force, -1 never)
+ * as z3660scsi's; the counters are z3660eth_fixed_*.
+ */
+#ifdef __STDC__
+#define ZFW(n)	z3660eth_fixed_ ## n
+#else			/* the kernel build's -traditional cpp */
+#define ZFW(n)	z3660eth_fixed_/**/n
+#endif
+#define ZFW_TAG	"zen"
+#include "z3660gate.c"
 #endif
 
 static unsigned char z3660eth_bcast[ETH_ADDRESS_SIZE] = {
@@ -733,6 +758,18 @@ int board_index;
     if (!autocon(Z3660_PROD, board_index, &base, &size)) {
 	if (board_index != 0)
 	    return z3660eth_absent(board_index, ENXIO, "no board", 0);
+#ifdef Z3660ETH_MODULE
+	base = Z3660_FIXED;		/* the gate decides, writing nothing */
+	if ((e = z3660eth_fixed_gate((unsigned long)base,
+				     (unsigned long)ZZ_WINDOW_TOP)) != 0) {
+	    /* z3660eth_absent's verdict, with the gate's own line only */
+	    z3660eth_unmap(info);
+	    z3660eth_present = 0;
+	    z3660eth_map_fails++;
+	    info->map_verdict = e;
+	    return e;
+	}
+#else
 	if ((((*(volatile unsigned short *)VPOSR) >> 8) & 0x7F) < 0x22)
 	    /* ECS/OCS build box -- no Z3660 here */
 	    return z3660eth_absent(board_index, ENXIO, "not AGA", 0);
@@ -747,6 +784,7 @@ int board_index;
 	if (bprobe((caddr_t)phystokv((paddr_t)base + ZZ_ETH_MAC_HI), -1))
 	    return z3660eth_absent(board_index, ENXIO,
 				   "bus error at the fixed window", 0);
+#endif
     }
 
     info->board_base = base;
@@ -2408,6 +2446,7 @@ char *params;
 
     z3660eth_intr = z3660eth_param(params, "intr", 0L);
     z3660eth_intrl2 = z3660eth_param(params, "intrl2", 1L);
+    z3660eth_fixed_param(params);	/* fixed=: the gate's mode (z3660gate.c) */
     if (z3660eth_intr != 0 && z3660eth_intr != 6) {
 	cmn_err(CE_NOTE, "zen: intr=%d is not 0 or 6; polled", (int)z3660eth_intr);
 	z3660eth_intr = 0;

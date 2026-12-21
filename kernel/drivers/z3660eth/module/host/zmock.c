@@ -38,6 +38,19 @@ cmn_err(int level, char *fmt, ...)
     }
 }
 
+/* the gate's printf (run.sh builds z3660eth.c with -Dprintf=host_printf) */
+int
+host_printf(const char *fmt, ...)
+{
+    size_t n = strlen(host_console);
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(host_console + n, sizeof host_console - n, fmt, ap);
+    va_end(ap);
+    return 0;
+}
+
 mblk_t *
 allocb(int size, int pri)
 {

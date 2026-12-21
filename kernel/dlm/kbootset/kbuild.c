@@ -703,12 +703,46 @@ struct kb_mod {
 	char sha[65];
 	int np;
 	char pv[KM_MAXPARAM][64];	/* each declared parameter's value */
+	char dv[KM_MAXPARAM][64];	/* its declared default, in the same form */
 	int placed;
 	ax_u32 bss;			/* root class: its tail (km_tail, C3-5 §3) */
 	int safe;			/* root class: in the safe-mode set (C4-4 §2) */
 };
 static struct kb_mod mods[AXM_MAXMOD];
 static int nmods;
+
+/*
+ * Every parameter of the modules being composed or committed at its
+ * declared default, as the record "<module>.<name>=<value>" would say it
+ * (C3-5 section 2).  No record is written for one, and same_as_gen takes a
+ * record that says one, as an older kbootset wrote them, for no record: a
+ * module applies its own default to a name its parameter string lacks
+ * (C3-6 section 1.1).
+ */
+static char pdefs[AXM_MAXMOD * KM_MAXPARAM][16 + 32 + 64];
+static int npdefs;
+
+static void
+pdef_add(const struct km_info *mi)
+{
+	char v[64];
+	int j;
+
+	for (j = 0; j < mi->nparam && npdefs < AXM_MAXMOD * KM_MAXPARAM; j++)
+		if (!km_value(&mi->param[j], mi->param[j].def, v))
+			sprintf(pdefs[npdefs++], "%.15s.%.31s=%.63s", mi->name, mi->param[j].name, v);
+}
+
+static int
+pdef_is(const char *rec)
+{
+	int i;
+
+	for (i = 0; i < npdefs; i++)
+		if (!strcmp(pdefs[i], rec))
+			return 1;
+	return 0;
+}
 
 struct def {
 	const char *name;
@@ -868,20 +902,36 @@ mod_gate2(struct ks *k, const struct kb_kernel *kk, const struct km_info *mi)
 	return KS_OK;
 }
 
-/* modreg.d, then modreg.local.d (C3-5 section 1): disable, the parameter
+/*
+ * modreg.d, then modreg.local.d (C3-5 section 1): disable, the parameter
  * values, a later line winning, and in modreg.local.d only `safe` on a
  * boot-class module: the local mark that it loads in safe mode too
- * (C4-4 section 2), its boot-class dependencies with it */
+ * (C4-4 section 2), its boot-class dependencies with it.  Between the two,
+ * for a module whose match= lists mobo:z3660-window and which declares a
+ * parameter `fixed`, the one setting all such modules share:
+ * modreg.local.d/z3660-window, `param fixed=<value>` lines only, which
+ * the module's own modreg.local.d file overrides (C3-5 section 2).
+ */
+#define KB_ZWIN	"/etc/conf/modreg.local.d/z3660-window"
+
 static int
 modreg(struct ks *k, const char *root, struct kb_mod *md, int *disabled)
 {
-	static const char *const dir[] = { "/etc/conf/modreg.d/", "/etc/conf/modreg.local.d/" };
 	char p[96], line[300], m[400], v[64];
-	int d, j;
+	int d, j, zwin;
 	FILE *f;
 
-	for (d = 0; d < 2; d++) {
-		sprintf(p, "%s%.15s", dir[d], md->i.name);
+	for (j = 0; j < md->i.nparam && strcmp(md->i.param[j].name, "fixed"); j++)
+		;
+	zwin = j < md->i.nparam && listed(md->i.match, "mobo:z3660-window");
+	for (d = 0; d < 3; d++) {
+		if (d == 1 && !zwin)
+			continue;
+		if (d == 1)
+			strcpy(p, KB_ZWIN);
+		else
+			sprintf(p, "%s%.15s", d ? "/etc/conf/modreg.local.d/" : "/etc/conf/modreg.d/",
+				md->i.name);
 		if ((f = fopen(under(root, p), "r")) == 0)
 			continue;
 		while (fgets(line, sizeof(line), f)) {
@@ -892,11 +942,11 @@ modreg(struct ks *k, const char *root, struct kb_mod *md, int *disabled)
 				s++;
 			if (!*s)
 				continue;
-			if (!strncmp(s, "disable", 7) && !s[7 + strspn(s + 7, " \t")]) {
+			if (d != 1 && !strncmp(s, "disable", 7) && !s[7 + strspn(s + 7, " \t")]) {
 				*disabled = 1;
 				continue;
 			}
-			if (!strncmp(s, "safe", 4) && !s[4 + strspn(s + 4, " \t")]) {
+			if (d != 1 && !strncmp(s, "safe", 4) && !s[4 + strspn(s + 4, " \t")]) {
 				if (d == 0 || strcmp(md->i.cls, "boot")) {
 					fclose(f);
 					sprintf(m, "%s: safe is the administrator's mark for a boot-class module, "
@@ -908,7 +958,10 @@ modreg(struct ks *k, const char *root, struct kb_mod *md, int *disabled)
 			}
 			if (strncmp(s, "param ", 6) || !(eq = strchr(s + 6, '='))) {
 				fclose(f);
-				sprintf(m, "%s: %.60s: neither param <name>=<value>, disable nor safe", p, s);
+				if (d == 1)
+					sprintf(m, "%s: %.60s: only param fixed=<value> belongs here", p, s);
+				else
+					sprintf(m, "%s: %.60s: neither param <name>=<value>, disable nor safe", p, s);
 				return refuse(k, 2, m);
 			}
 			*eq = 0;
@@ -917,6 +970,11 @@ modreg(struct ks *k, const char *root, struct kb_mod *md, int *disabled)
 			eq[1 + strcspn(eq + 1, " \t\r")] = 0;
 			for (j = 0; j < md->i.nparam && strcmp(md->i.param[j].name, s); j++)
 				;
+			if (d == 1 && strcmp(s, "fixed")) {
+				fclose(f);
+				sprintf(m, "%s: param %.31s: only param fixed=<value> belongs here", p, s);
+				return refuse(k, 2, m);
+			}
 			if (j == md->i.nparam) {
 				fclose(f);
 				sprintf(m, "%s: module %s declares no parameter %.31s", p, md->i.name, s);
@@ -1090,6 +1148,7 @@ modules(struct ks *k, const char *root, const struct kb_kernel *kk, ax_u32 id, c
 	size_t tl = 0;
 
 	mods_free();
+	npdefs = 0;
 	tail[0] = 0;
 	if ((dd = opendir(under(root, "/etc/conf/mod.d"))) == 0)
 		return KS_OK;			/* no module package installed */
@@ -1149,13 +1208,15 @@ modules(struct ks *k, const char *root, const struct kb_kernel *kk, ax_u32 id, c
 					md->i.param[j].type);
 				rc = refuse(k, 2, m);
 				break;
-			}
+			} else
+				strcpy(md->dv[j], md->pv[j]);
 		if (rc == KS_OK)
 			rc = modreg(k, root, md, &disabled);
 		if (rc == KS_OK && disabled) {
 			free(md->data);
 			nmods--;
-		}
+		} else if (rc == KS_OK)
+			pdef_add(&md->i);
 	}
 	closedir(dd);
 	if (rc == KS_OK)
@@ -1366,10 +1427,12 @@ modules(struct ks *k, const char *root, const struct kb_kernel *kk, ax_u32 id, c
 		struct kb_mod *md = &mods[order[i]];
 
 		for (j = 0; j < md->i.nparam && rc == KS_OK; j++) {
+			if (!strcmp(md->pv[j], md->dv[j]))
+				continue;	/* at its declared default: no record */
 			sprintf(rec, "param %s.%s=%s", md->i.name, md->i.param[j].name, md->pv[j]);
 			if (++nparam > AXM_MAXPARAM || strlen(rec) > AXM_MAXLINE || tl + strlen(rec) + 2 > cap)
 				rc = refuse(k, 0, "the modules' parameters are over the manifest's limits "
-					    "(32 param records of 255 bytes)");
+					    "(32 param records other than declared defaults, of 255 bytes)");
 			else
 				tl += (size_t)sprintf(tail + tl, "%s\n", rec);
 		}
@@ -1827,12 +1890,35 @@ same(const char *a, const char *b)
 }
 
 /*
+ * The param records of a and b say the same, a record at its declared
+ * default (pdefs) taken for no record: the members are the same objects
+ * by then, so their declarations are too
+ */
+static int
+same_params(const struct ax_manifest *a, const struct ax_manifest *b)
+{
+	int i = 0, j = 0;
+
+	for (;;) {
+		while (i < a->nparam && pdef_is(a->param[i]))
+			i++;
+		while (j < b->nparam && pdef_is(b->param[j]))
+			j++;
+		if (i == a->nparam || j == b->nparam)
+			return i == a->nparam && j == b->nparam;
+		if (!same(a->param[i++], b->param[j++]))
+			return 0;
+	}
+}
+
+/*
  * Does generation id already hold what head and this kernel (hx its
  * SHA-256) describe?  Both sides go through the loader's parser, so the comparison
  * is of what the manifests say (line, kabi, CPUs, loader-min, root,
  * swap, filesystem, boards, arena, identity record, every member by size
- * and SHA-256, the parameters, the major table), not of their layout; the generation id
- * and created time are not compared.
+ * and SHA-256, the parameters other than those at their declared defaults,
+ * the major table), not of their layout; the generation id and created
+ * time are not compared.
  */
 static int
 same_as_gen(struct ks *k, ax_u32 id, const char *head, const char *hx, ax_u32 klen, ax_u32 bss,
@@ -1862,14 +1948,12 @@ same_as_gen(struct ks *k, ax_u32 id, const char *head, const char *hx, ax_u32 kl
 	     d.has_arena == n.has_arena && d.arena_off == n.arena_off && d.arena_cap == n.arena_cap &&
 	     d.has_ident == n.has_ident && d.ident_off == n.ident_off &&
 	     d.has_kernel && d.kernel.size == n.kernel.size && same(d.kernel.sha256, n.kernel.sha256) &&
-	     d.kernel.bss == n.kernel.bss && d.nmod == n.nmod && d.has_ramdisk == n.has_ramdisk &&
-	     d.nparam == n.nparam;
+	     d.kernel.bss == n.kernel.bss && d.nmod == n.nmod && d.has_ramdisk == n.has_ramdisk;
 	for (i = 0; eq && i < d.nmod; i++)
 		eq = same(d.mod[i].name, n.mod[i].name) && same(d.mod[i].sha256, n.mod[i].sha256) &&
 		     d.mod[i].cls == n.mod[i].cls && d.mod[i].safe == n.mod[i].safe &&
 		     d.mod[i].bss == n.mod[i].bss;
-	for (i = 0; eq && i < d.nparam; i++)
-		eq = same(d.param[i], n.param[i]);
+	eq = eq && same_params(&d, &n);
 	if (eq) {	/* and the major table: a default without one is not this */
 		static char dr[2048], nr[2048];
 		char *dt = ks_manifest_text(k, id);
@@ -1999,6 +2083,8 @@ mod_verify(struct ks *k, const char *root, const struct kb_kernel *kk, const cha
 		return refuse(k, 1, m);
 	}
 	rc = km_read(data, len, &mi, why) ? refuse(k, 2, why) : mod_gate2(k, kk, &mi);
+	if (rc == KS_OK)
+		pdef_add(&mi);		/* for same_as_gen */
 	free(data);
 	return rc;
 }
@@ -2118,6 +2204,7 @@ kb_commit(struct ks *k, const char *root, ax_u32 *idp, int again)
 
 	k->gate = 0;
 	k->msg[0] = 0;
+	npdefs = 0;
 	sprintf(p, "/stand/gen/%lu/facts", (unsigned long)id);
 	if ((t = slurp(under(root, p), &len)) == 0) {
 		sprintf(p, "nothing built for generation %lu: run kbootset build", (unsigned long)id);

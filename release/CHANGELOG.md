@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-21 — carried-1.1: kbootset -51, zeth30/46 -13, zscsi30/46 -9 (27691c94)
+
+The published kbootset-1.1.0.261209-51, zeth30/46-1.0.0-13 and zscsi30/46-1.0.0-9 are carried with their published sha256: the recipes now build kbootset -52, zeth -14 and zscsi -10.
+
 ## 2026-12-17 — the lock of the 2026-12-17 package update
 
 amix-1.1-2026-12-17-published.lock (98f8fd99), written by the build at d42b60a7, catalog 18486df2: libsockfix 1.0-2, openssl 3.5.10-2, ncftp 3.2.7-3 and wget 1.25.0-2 new; every other served file kept byte for byte.

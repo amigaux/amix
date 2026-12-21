@@ -42,7 +42,8 @@ hardware, or your own WinUAE/Amiberry config with an a2065 NIC on tap0), then
 The loadable module ([`module/`](module/Makefile)) builds inside amix against
 [`kernel/dlm`](../../dlm)'s ABI kit: build the kit there (`make kit`, see
 [`toolchain/README.md`](../../../toolchain/README.md)), then run `make -C module` here,
-`make -C module test` for the host test of its parameter parser, and
+`make -C module test` for the host tests of its parameter parser, its MAC check, its
+STREAMS/DLPI side (`module/host/`) and the fixed-window gate (`test/gate.sh`), and
 `bash tools/patch-selftest.sh` for the on-box patch scripts' host battery.
 `DLM=` or `KIT_k30=`/`KIT_k46=` point at a kit elsewhere.
 
@@ -116,6 +117,9 @@ from the module registry (`kbootset major z3660eth`). The file formats are in
   line) and `Master` (its `.moddata` keys, one for both lines); BUILD.md §9,
   NOTES.md
   "Module form".
+- `src/z3660gate.c` — the module form's fixed-window gate, one text with
+  `kernel/drivers/z3660scsi`; `test/` its host test, model machine and pins
+  (`test/gate.sh`).
 - `driver.conf` — the `net` stanza consumed by `amix-build`.
 - `link.d/z3660eth` — the driver's `/etc/inet/link.d` entry (link.d(4)), shipped
   by the package for `ifup`.
@@ -134,9 +138,16 @@ from the module registry (`kbootset major z3660eth`). The file formats are in
 - `CHANGELOG.md` — what changed, when, and against which commit.
 
 ## How it works (one paragraph)
-Discovery mirrors `z3660.c`: `autocon(0x144B0001)`, else (AGA only) the fixed combo
-base `0x10000000`, first touched by one `bprobe` byte read (a bus error there is
-absence, not a panic), then verified via the firmware MAC register: MAC_HI must hold
+Discovery mirrors `z3660.c`: `autocon(0x144B0001)`, else the fixed combo base
+`0x10000000` — in the static driver on AGA only, first touched by one `bprobe` byte
+read (a bus error there is absence, not a panic); in the module only past the gate of
+`src/z3660gate.c`, the same text as z3660scsi's, which writes nothing and leaves the
+window alone on a machine not identified as an A3000 or A4000, with boot memory or
+another board over it, a bus error, or a mirror of memory there, with one `zen:` console
+line saying which (amix issue 19; the gate and its limits:
+`kernel/drivers/z3660scsi/module/README.md`). The parameter `fixed` is z3660scsi's: 0
+auto, 1 skips the machine check, -1 never probes; `param fixed=` in
+`/etc/conf/modreg.local.d/z3660-window` sets it for both modules at once — then verified via the firmware MAC register: MAC_HI must hold
 bytes 0–1 in its low half, nothing above, unicast, so no open-bus pattern passes. When the whole window
 lies below `VSECT1` (`0x40000000`) the physical base is used as the kernel VA
 directly — AMIX's section‑0 early‑termination identity map, no `sptalloc`; only a

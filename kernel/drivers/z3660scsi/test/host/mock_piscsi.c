@@ -46,6 +46,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "mock_piscsi.h"
+#include "z3660gate_model.h"
 
 /* ---- piscsi register offsets (LOCKSTEP mirror of z3660_scsi_enums.h) ---- */
 #define R_WRITE        0x00
@@ -239,6 +240,21 @@ unsigned long z3660_mock_memhi( i)
 int	i;
 {
 	return mock_mem_hi[i];
+}
+
+/*
+ * The gate's bootinfo longs: the MemHeaders' mh_Lower / mh_Upper from
+ * mock_mem_lo/hi (the cells set those), everything else from the gate
+ * model's bootinfo (its ConfigDevs, all empty unless a cell fills one).
+ */
+unsigned long z3660_mock_bi32( off)
+unsigned long	off;
+{
+	unsigned long	m = off - 16 * 68;
+
+	if (off >= 16 * 68 && m < 16 * 32 && (m % 32 == 20 || m % 32 == 24))
+		return m % 32 == 20 ? mock_mem_lo[m / 32] : mock_mem_hi[m / 32];
+	return zm_bi32( off);
 }
 
 /*
@@ -547,6 +563,12 @@ void mock_reset()
 	mock_bprobe_v = 0;
 	memset( mock_mem_lo, 0, sizeof mock_mem_lo);
 	memset( mock_mem_hi, 0, sizeof mock_mem_hi);
+	{	/* the gate's machine: an A4000 Kickstart (check a passes on AGA) */
+		static char	*a4000[] = { "exec.library", "scsi.device", "A4000 bonus" };
+
+		zm_reset();
+		zm_kick( a4000, 3);
+	}
 	mock_sptalloc_calls = 0;
 	mock_sptalloc_fail = 0;
 	mock_capture_and = 0;

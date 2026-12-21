@@ -175,6 +175,30 @@ the root and swap records of the manifest, given once on the pristine
 build; later builds carry them from the default generation.
 .RE
 .IP
+Each parameter a module declares takes its declared default, then the
+value in
+.BI /etc/conf/modreg.d/ name\fR,\fP
+then the one in
+.BI /etc/conf/modreg.local.d/ name\fR.\fP
+For a module whose match keys list
+.B mobo:z3660\-window
+and which declares
+.BR fixed ,
+.B /etc/conf/modreg.local.d/z3660\-window
+comes between the two: its
+.BI "param fixed=" value
+line sets every such module at once (0 auto, 1 force, \-1 never), and a
+module's own
+.B modreg.local.d
+file still wins for that module.
+A
+.B param
+record goes into the generation only for a value other than the declared
+default, which the module applies by itself when no record names it.
+A generation holds at most 32
+.B param
+records.
+.IP
 When the built generation equals the default one,
 .B build
 says that
@@ -191,7 +215,9 @@ block, which is the commit point.
 It prints
 .B "generation N committed; power-cycle to boot it."
 When the generation equals the default one (the same line, kabi, root,
-swap, members by name, size and SHA-256, and parameters), it writes
+swap, members by name, size and SHA-256, and parameters, a
+.B param
+record at its declared default counting as none), it writes
 nothing and prints
 .BR "the default generation M already has these members; nothing to commit" ,
 and removes what the build put in
@@ -658,6 +684,20 @@ an installed module object.
 a module's parameters from its package;
 .B /etc/conf/modreg.local.d/\fIname\fP
 holds the administrator's, which win.
+.TP
+.B /etc/conf/modreg.local.d/z3660\-window
+the administrator's one setting for the Z3660's fixed window
+.BR 0x10000000 :
+.B "param fixed=1"
+lets every module that probes it (z3660scsi, z3660eth) look there on a
+machine not identified as an A3000 or A4000,
+.B "param fixed=\-1"
+keeps them all away, and
+.B "param fixed=0"
+is the automatic check.
+A module's own file in
+.B modreg.local.d
+overrides it.
 .TP
 .B /etc/init.d/kbnamelist
 run as

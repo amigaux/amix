@@ -540,6 +540,7 @@ end crc32=5e6f7a8b
 | `kernel` | size after decompression, extent (`at=`, store-relative) or, on a CD, `file=` (a file in the line directory), stored size, compression, CRC-32; for a `brel` kernel, `bss=`: the bytes past the image to the kernel's end (bss and COMMON), which the `brel` format does not record. boot2 adds them to the kernel's end before it checks that the kernel fits fast memory; without `bss=` it assumes 512 KiB and says so (the 1.0 families measure 270–345 KiB) |
 | `module … root` | a root-class module the loader places in the arena |
 | `module … boot` / `demand` | not read by the loader; loaded by the kernel from the root filesystem (`30-module-core.md` §3) |
+| `param` | not read by the loader (its build skips the record); the core passes a module its `param` records from the manifest copy at load. `kbootset` writes one only for a value other than the parameter's declared default, at most 32 a generation (its own parser's limit, `40-generations-and-composer.md` §3.1) |
 | `arena` | offset and capacity of the module arena inside the relocated kernel image |
 | `ident` | image offset of the kernel's identity record `AXK1` (loader version 2, C3-3); a manifest has both `arena` and `ident` or neither, else L9 |
 | `ramdisk` | a RAM-disk image to place (§5.4) |

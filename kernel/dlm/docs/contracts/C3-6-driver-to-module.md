@@ -1,4 +1,4 @@
-# C3-6 — what a driver changes to become a module, version 14
+# C3-6 — what a driver changes to become a module, version 19
 
 - **Status:** agreed 2026-10-26, version 1; version 2
   (2026-10-26, from the z3660rtg module build): the console
@@ -34,7 +34,12 @@
   condition and not the second (§1.3); version 13 (2026-11-15, for the
   VA2000 and z3660rtg modules): a framebuffer window's cache class on
   k46, `fb_register` (k46.1.6), settles the open item (§1.5, §3, §5,
-  §6); version 14 (2026-11-15): where the VA2000 module calls it (§5). The
+  §6); version 14 (2026-11-15): where the VA2000 module calls it (§5);
+  version 19 (2026-12-21, amix issue 19): z3660eth's fixed window is
+  probed only past the gate it shares with z3660scsi, with the same
+  parameter `fixed`, which `modreg.local.d/z3660-window` sets for both
+  (§2); versions 15 to 18 are changes of the next release, not in this
+  one. The
   driver-change brief for z3660eth, z3660rtg and monsw.
   Other repositories build against this text; a change from here is a
   contract change with a version bump.
@@ -404,9 +409,9 @@ The module:
 
 | Item | Content |
 |---|---|
-| `.moddata` | `name=z3660eth`, `class=boot`, `majors=c:51`, `unload=never`, `cpu=68030` (k30) / `68040` (k46), `param=intr:int:0:0:6`, `param=intrl2:int:1:0:1` (with `intr=6`: 1 drains in a level-2 handler raised through PORTS, 0 in the poll tick; M-INT1 chooses); `match=zorro:144b:01,mobo:z3660-window`: a boot-class module must carry `match=` (C3-5 §2, gate 3), and with the AGA fixed-base fallback the board can be present without an AutoConfig entry, which is the case the registry's `mobo:z3660-window` probe covers (20 §6) |
+| `.moddata` | `name=z3660eth`, `class=boot`, `majors=c:51`, `unload=never`, `cpu=68030` (k30) / `68040` (k46), `param=intr:int:0:0:6`, `param=intrl2:int:1:0:1` (with `intr=6`: 1 drains in a level-2 handler raised through PORTS, 0 in the poll tick; M-INT1 chooses), `param=fixed:int:0:-1:1` (the fixed window's gate, as z3660scsi's: 0 auto, 1 the machine check skipped, -1 never; `/etc/conf/modreg.local.d/z3660-window` sets it for both modules, C3-5 §2); `match=zorro:144b:01,mobo:z3660-window`: a boot-class module must carry `match=` (C3-5 §2, gate 3), and with the fixed-base fallback the board can be present without an AutoConfig entry, which is the case the registry's `mobo:z3660-window` probe covers (20 §6) |
 | Wrapper | `MOD_DRV_WRAPPER(z3660eth, …)`, the row zeros except `d_str = &z3660ethinfo`, `drv_cmajor` 51 |
-| `_load` | find the board as the first open does today (`autocon(0x144B0001)`, then the AGA fallback); `ENXIO` if none. Map the board here (as the module form does), or lazily at first open; `ENOMEM` when no kernel address space is left for it. Write `ZZ_CONFIG_DISABLE`. `if_attach(&ifstats of the board)` here or at first open (once), instead of linking into `ifstats` |
+| `_load` | find the board as the first open does today (`autocon(0x144B0001)`, then the fixed window `0x10000000`, in the module only past the gate of `src/z3660gate.c`, one text with z3660scsi: no write; the machine identified as an A3000 or A4000 from its Kickstart's resident tags and the chipset id (unless `fixed=1`), no boot memory and no other AutoConfig board over the window, no bus error, no mirror of memory there; one informational console line when it leaves the window alone, none when it passes); `ENXIO` if none. Map the board here (as the module form does), or lazily at first open; `ENOMEM` when no kernel address space is left for it. Write `ZZ_CONFIG_DISABLE`. `if_attach(&ifstats of the board)` here or at first open (once), instead of linking into `ifstats` |
 | Interrupts | polled stays the default (`intr=0`). `intr=6`, at the first open: `intr_attach(6, z3660eth_int6, board, "z3660eth")`, and with `intrl2=1` also `intr_attach(2, z3660eth_int2, board, "z3660eth")`; the self-test (§1.3); then the board's interrupt on; polled on any failure. `z3660eth_int6` only acknowledges, masks and flags: on this board one write, `ZZ_CONFIG_DISABLE`, both acknowledges and masks (an acknowledge alone does not mask; the firmware treats acknowledge and enable/disable as exclusive). The drain runs at level 4 or below, in `z3660eth_int2` or the poll tick, never at level 6; the static `z3660ethintr`, which drains at its own level, is not attached. M-INT1 on metal decides the default; the emulator raises no INT6 |
 | Memory | unchanged (board window, static buffers); §1.5 holds as is |
 | Symbols | `ifstats` → `if_attach`, `if_detach` in `_unload` (§1.1); add `intr_attach`/`intr_detach` |

@@ -335,9 +335,11 @@ grep -A9 '^kernel unix' $B5 > $T/mods
 sed -n 2p $T/mods | grep -q "^module z3660eth boot $(size $MD/z3660eth) path=/stand/gen/$id/mod/z3660eth sha256=$(sha $MD/z3660eth) match=zorro:144b:01,mobo:z3660-window$"
 sed -n 3p $T/mods | grep -q "^module monsw demand $(size $MD/monsw) path=/stand/gen/$id/mod/monsw sha256=[0-9a-f]* majors=c:52$"
 sed -n 4p $T/mods | grep -q "^module z3660rtg demand [0-9]* path=/stand/gen/$id/mod/z3660rtg sha256=[0-9a-f]* majors=c:49 depend=monsw$"
-for p in "z3660eth.intr=6" "z3660eth.intrl2=1" "monsw.config=-1" "z3660rtg.blit=0" "z3660rtg.maxarea=0"; do
+# a record only for a value other than the declared default (C3-5 §2)
+for p in "z3660eth.intr=6" "z3660rtg.blit=0"; do
 	grep -qx "param $p" $B5 || { echo "kbuild: no param $p" >&2; cat $B5 >&2; exit 1; }
 done
+[ "$(grep -c '^param ' $B5)" = 2 ] || { echo "kbuild: param records at a declared default" >&2; cat $B5 >&2; exit 1; }
 cmp -s $MD/z3660rtg $R/stand/gen/$id/mod/z3660rtg
 $KB commit 2>/dev/null | grep -q "committed"
 grep -a -q "^module z3660rtg demand .* depend=monsw$" $T/disk.img
@@ -365,9 +367,11 @@ grep -A9 '^kernel unix' $B5 > $T/mods
 sed -n 2p $T/mods | grep -q "^module z3660eth boot $(size $MD/z3660eth) path=/stand/gen/$id/mod/z3660eth sha256=$(sha $MD/z3660eth) match=zorro:144b:01,mobo:z3660-window$"
 sed -n 3p $T/mods | grep -q "^module monsw demand $(size $MD/monsw) path=/stand/gen/$id/mod/monsw sha256=[0-9a-f]* majors=c:52$"
 sed -n 4p $T/mods | grep -q "^module z3660rtg demand [0-9]* path=/stand/gen/$id/mod/z3660rtg sha256=[0-9a-f]* majors=c:49 depend=monsw$"
-for p in "z3660eth.intr=6" "z3660eth.intrl2=1" "monsw.config=-1" "z3660rtg.blit=0" "z3660rtg.maxarea=0"; do
+# a record only for a value other than the declared default (C3-5 §2)
+for p in "z3660eth.intr=6" "z3660rtg.blit=0"; do
 	grep -qx "param $p" $B5 || { echo "kbuild: no param $p" >&2; cat $B5 >&2; exit 1; }
 done
+[ "$(grep -c '^param ' $B5)" = 2 ] || { echo "kbuild: param records at a declared default" >&2; cat $B5 >&2; exit 1; }
 cmp -s $MD/z3660rtg $R/stand/gen/$id/mod/z3660rtg
 $KB commit 2>/dev/null | grep -q "committed"
 grep -a -q "^module z3660rtg demand .* depend=monsw$" $T/disk.img
@@ -419,7 +423,27 @@ $KB build $FACTS > $T/out && idn=$(sed -n 's/^kbootset: generation \([0-9]*\) bu
 $KB commit 2>/dev/null | grep -q "nothing to commit"
 [ ! -e $R/stand/gen/$idn ] || { echo "kbuild: the unchanged build's modules were left behind" >&2; ls -R $R/stand/gen/$idn >&2; exit 1; }
 [ -f $R/stand/gen/$id3/mod/monsw ] || { echo "kbuild: the default's modules went too" >&2; exit 1; }
+# a default generation that also records every parameter at its declared
+# default, as a kbootset before -52 composed it, is the same generation:
+# build says so and commit writes nothing; a value that differs still does
+echo "param intr=4" > $R/etc/conf/modreg.d/z3660eth	# so this one differs, and is committed
+$KB build $FACTS > $T/out && id4=$(sed -n 's/^kbootset: generation \([0-9]*\) built.*/\1/p' $T/out)
+grep -v '^param ' $R/stand/gen/$id4/build > $T/old
+printf 'param z3660eth.intr=4\nparam z3660eth.intrl2=1\nparam monsw.config=-1\nparam z3660rtg.blit=0\nparam z3660rtg.maxarea=0\n' >> $T/old
+cp $T/old $R/stand/gen/$id4/build
+$KB commit 2>/dev/null | grep -q "generation $id4 committed"
+grep -a -qx "param z3660rtg.maxarea=0" $T/disk.img
+$KB mark-good --booted $id4 > /dev/null
+$KB build $FACTS > $T/out && id5=$(sed -n 's/^kbootset: generation \([0-9]*\) built.*/\1/p' $T/out)
+grep -q "it equals the default generation $id4" $T/out ||
+	{ echo "kbuild: records at declared defaults made a difference" >&2; cat $T/out >&2; exit 1; }
+[ "$(grep -c '^param ' $R/stand/gen/$id5/build)" = 2 ]
+$KB commit 2>/dev/null | grep -q "the default generation $id4 already has these members; nothing to commit"
+echo "param intr=3" > $R/etc/conf/modreg.d/z3660eth
+$KB build $FACTS > $T/out && id5=$(sed -n 's/^kbootset: generation \([0-9]*\) built.*/\1/p' $T/out)
+! grep -q "equals the default" $T/out || { echo "kbuild: intr=3 taken as equal to intr=4" >&2; cat $T/out >&2; exit 1; }
 cp $T/keep.img $T/disk.img
+rm -rf "${R:?}/stand/gen/${id4:?}" "${R:?}/stand/gen/${id5:?}"
 echo "param intr=6" > $R/etc/conf/modreg.d/z3660eth
 $KB rollback > $T/out 2>&1		# the default back to what the sections below expect
 # what build refuses
@@ -477,6 +501,41 @@ id=$(ls $R/stand/gen | sort -n | tail -1)
 grep -qx "param monsw.base=0x20" $R/stand/gen/$id/build
 grep -qx "param monsw.tag=mon2" $R/stand/gen/$id/build
 rm -rf "${R:?}/stand/gen/${id:?}"
+# the Z3660 window's shared setting (C3-5 §2): modreg.local.d/z3660-window,
+# param fixed= only, sets every module that lists mobo:z3660-window and
+# declares fixed, over its package's modreg.d; its own modreg.local.d wins
+zwin() {	# the build's param records, sorted, on one line
+	$KB build $FACTS > $T/out || { cat $T/out >&2; exit 1; }
+	id=$(ls $R/stand/gen | sort -n | tail -1)
+	grep '^param ' $R/stand/gen/$id/build | sort | tr '\n' ' '
+	rm -rf "${R:?}/stand/gen/${id:?}"
+}
+three; modpkg z3660eth class=boot match=zorro:144b:01,mobo:z3660-window majors=c:51 \
+	param=intr:int:0:0:6 param=intrl2:int:1:0:1 param=fixed:int:0:-1:1
+modpkg zwa class=boot match=mobo:z3660-window param=fixed:int:0:-1:1
+modpkg zwb class=boot match=zorro:144b:01,mobo:z3660-window
+modpkg zwc class=boot match=zorro:6d6e:03 param=fixed:int:0:-1:1
+[ "$(zwin)" = "" ]				# a stock compose: no param record
+ZW=$R/etc/conf/modreg.local.d/z3660-window
+echo "param fixed=1   # force" > $ZW
+[ "$(zwin)" = "param z3660eth.fixed=1 param zwa.fixed=1 " ]
+echo "param fixed=-1" > $R/etc/conf/modreg.local.d/zwa
+[ "$(zwin)" = "param z3660eth.fixed=1 param zwa.fixed=-1 " ]
+echo "param fixed=0" > $R/etc/conf/modreg.local.d/zwa
+[ "$(zwin)" = "param z3660eth.fixed=1 " ]	# zwa's own 0, its default
+rm $R/etc/conf/modreg.local.d/zwa
+echo "param fixed=1" > $R/etc/conf/modreg.d/zwa
+echo "param fixed=-1" > $ZW
+[ "$(zwin)" = "param z3660eth.fixed=-1 param zwa.fixed=-1 " ]	# over the package's
+echo "param intr=6" > $ZW
+refused 2 $KB build $FACTS			# only fixed belongs there
+grep -q "z3660-window: param intr: only param fixed=<value> belongs here" $T/out
+echo "disable" > $ZW
+refused 2 $KB build $FACTS
+grep -q "z3660-window: disable: only param fixed=<value> belongs here" $T/out
+echo "param fixed=2" > $ZW
+refused 2 $KB build $FACTS
+grep -q "fixed=2 is not a valid int value for module" $T/out
 three; modpkg monsw class=demand majors=c:52 tier=core build=68060-260928-52
 $KB build $FACTS | grep -q "built"		# core tier for this kernel build
 id=$(ls $R/stand/gen | sort -n | tail -1)
@@ -870,7 +929,7 @@ $MB media --floppy $T/mm1.adf $T/mm2.adf --boot1 $B/rt/boot1.img --boot2 $B/rt/b
 	$FACTS > $T/out || { echo "kbuild: media with modules" >&2; cat $T/out >&2; exit 1; }
 grep -q "^module z3660eth boot $(size $MD/z3660eth) path=/stand/gen/1/mod/z3660eth sha256=$(sha $MD/z3660eth) match=" $T/mm1.adf.spec
 grep -q "^module z3660rtg demand .* depend=monsw$" $T/mm1.adf.spec
-grep -qx "param z3660eth.intr=0" $T/mm1.adf.spec
+! grep -q "^param " $T/mm1.adf.spec		# every parameter at its declared default
 cmp -s $MD/monsw $R/stand/gen/1/mod/monsw
 $B/lsstore $T/mm1.adf 0 $T/mm2.adf | grep -q "lsstore: ok"
 rm -f "${MD:?}"/* "${R:?}"/var/apkg/kpkg/mod-* "${R:?}"/etc/conf/modreg.d/* "${R:?}"/etc/conf/modreg.local.d/*

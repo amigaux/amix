@@ -172,6 +172,12 @@ int	autocon(), bprobe();
 caddr_t	sptalloc();
 void	sptfree();
 
+/*
+ * The fixed-window gate (src/z3660gate.c) in the module form: its reads go
+ * to the model machine of its own tests (test/z3660gate_model.c).
+ */
+#include "z3660gate_model.h"
+
 /* what z3660eth.c needs beyond the common model */
 typedef unsigned long	paddr_t;
 #define DL_UNATTACHED	0x04

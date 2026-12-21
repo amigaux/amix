@@ -37,6 +37,7 @@
 #include <sys/types.h>
 
 #include "mock_piscsi.h"
+#include "z3660gate_model.h"
 #include "stubs/rico.h"
 #include "stubs/sd.h"
 #include "stubs/sys/sdseg.h"
@@ -52,6 +53,9 @@ extern unsigned char	z3660_present;
 extern unsigned long	z3660_sig_deferred, z3660_nest_depth, z3660_nest_hits;
 extern unsigned long	z3660_halted, z3660_halt_busy;
 extern unsigned long	z3660_sig_ok, z3660_sig_fails, z3660_fixed_berr, z3660_fixed_ram;
+extern unsigned long	z3660_fixed_machine, z3660_fixed_board, z3660_fixed_mirror;
+extern unsigned long	z3660_fixed_never, z3660_fixed_ok, z3660_fixed_bad;
+extern long		z3660_fixed_mode, z3660_fixed_model;
 extern long		z3660_cache;
 extern unsigned long	z3660_ci_ok, z3660_push_n;
 /* weak until the arm exists, so the matrix runs red instead of not linking */
@@ -406,6 +410,86 @@ static void test_c47_limits()
 	sr_ret = 0;
 }
 
+/* ---- the gate through _load: the refusals this module adds, fixed= ---- */
+static char	*k_a1200[] = { "exec.library", "scsi.device", "card.resource" };
+static char	*k_a3000[] = { "exec.library", "scsi.device", "A3000 bonus" };
+
+static int load_cell3( vposr, params, kick, nk)
+unsigned short	vposr;
+char		*params, **kick;
+int		nk;
+{
+	int	r;
+
+	mock_reset();
+	mock_spl_reset();
+	mock_add_drive( 0, 0x00, 512UL, 0x10000UL, 256UL * 512);
+	z3660_test_unmap();
+	z3660_cache = 0;
+	mock_autocon_base = 0;
+	mock_vposr = vposr;
+	mock_bus_mode = MOCK_BUS_BOARD;
+	if (kick)
+		zm_kick( kick, nk);
+	sr_calls = 0; sr_fn = 0; sr_base = 0;
+	cap_begin();
+	r = z3660scsi_load( params);
+	cap_end();
+	return r;
+}
+
+static void test_gate_load()
+{
+	int	r;
+
+	printf("\n=== the fixed-window gate through _load ===\n");
+	r = load_cell3( (unsigned short)0x2300, (char *)0, k_a1200, 3);
+	CHECK( r == ENXIO_ && sr_calls == 0 && mock_trips == 0 && mock_bprobe_calls == 0
+	       && z3660_fixed_machine == 1 && z3660_fixed_model == 1200 && count_lines( cap, "\n") == 1
+	       && strstr( cap, "z3660: no Z3660 expected on an A600/A1200-class machine; 0x10000000 left alone (fixed=1 probes it)\n") != 0,
+	       "A1200 Kickstart (card.resource), AGA: ENXIO, one line, no probe, no mailbox access");
+	r = load_cell3( (unsigned short)0x2300, "fixed=1", k_a1200, 3);
+	CHECK( r == 0 && sr_calls == 1 && sr_base == (char *)0x10000000UL && z3660_fixed_mode == 1
+	       && z3660_fixed_machine == 0 && z3660_fixed_ok == 1,
+	       "fixed=1 on the A1200 Kickstart with a board at the window: registered (check a skipped)");
+	sl_calls = 0; sl_ret = 0;
+	r = load_cell3( (unsigned short)0x2300, "fixed=1 limits=0", k_a1200, 3);
+	CHECK( r == 0 && sr_calls == 1 && z3660_fixed_mode == 1 && z3660_limits == 0 && sl_calls == 0,
+	       "fixed=1 limits=0 together: both taken, registered past check a, no limits declared");
+	r = load_cell3( (unsigned short)0x2000, (char *)0, k_a3000, 3);
+	CHECK( r == 0 && sr_calls == 1 && z3660_fixed_model == 3000,
+	       "A3000 Kickstart, ECS, a board at the fixed window: registered (the ECS machine now passes)");
+	r = load_cell3( (unsigned short)0x2300, "fixed=-1", (char **)0, 0);
+	CHECK( r == ENXIO_ && sr_calls == 0 && mock_trips == 0 && mock_bprobe_calls == 0 && mock_vposr_reads == 0
+	       && z3660_fixed_never == 1 && count_lines( cap, "\n") == 1,
+	       "fixed=-1: ENXIO, one line, nothing read");
+	r = load_cell3( (unsigned short)0x2300, "cache=0 fixed=7", (char **)0, 0);
+	CHECK( r == 0 && sr_calls == 1 && z3660_fixed_bad == 1 && z3660_fixed_mode == 0
+	       && strstr( cap, "fixed=7 is not -1, 0 or 1; 0 (auto) taken") != 0,
+	       "fixed=7: auto taken, one line; the A4000 board registers");
+	mock_reset(); mock_spl_reset(); z3660_test_unmap();
+	mock_add_drive( 0, 0x00, 512UL, 0x10000UL, 256UL * 512);
+	mock_autocon_base = 0; mock_bus_mode = MOCK_BUS_BOARD;
+	zm_board( 0, 0x0202, 0x54, 0x10000000UL, 0x01000000UL);
+	sr_calls = 0;
+	cap_begin(); r = z3660scsi_load( (char *)0); cap_end();
+	CHECK( r == ENXIO_ && sr_calls == 0 && mock_trips == 0 && mock_bprobe_calls == 0 && z3660_fixed_board == 1
+	       && strstr( cap, "z3660: 0x10000000 left alone: board 202:54 at 0x10000000 lies there") != 0,
+	       "another Zorro III board listed at 0x10000000: ENXIO, one line (z3660_fixed_board), no access");
+	r = load_cell( 0x40000000UL, (unsigned short)0x2000, MOCK_BUS_BOARD);
+	CHECK( r == 0 && sr_calls == 1 && z3660_fixed_ok == 0 && z3660_fixed_machine == 0 && mock_bprobe_calls == 0,
+	       "an AutoConfig board (even on ECS): registered at its base, the gate never runs");
+	mock_reset(); mock_spl_reset(); z3660_test_unmap();
+	mock_autocon_base = 0; mock_bus_mode = MOCK_BUS_BOARD;
+	mock_mem_lo[1] = 0x08000000UL; mock_mem_hi[1] = 0x10000000UL;
+	zm_win_mode = ZM_WIN_MIRROR; zm_mirror_to = 0x08000000UL;
+	sr_calls = 0;
+	cap_begin(); r = z3660scsi_load( "fixed=1"); cap_end();
+	CHECK( r == ENXIO_ && sr_calls == 0 && mock_trips == 0 && z3660_fixed_mirror == 1
+	       && strstr( cap, "z3660: 0x10000000 left alone: it mirrors memory at 0x8000000") != 0,
+	       "issue 19 with fixed=1 (the window mirrors 0x08000000): ENXIO, one line (z3660_fixed_mirror), no mailbox access");
+}
+
 int main()
 {
 	struct sdcom	sc;
@@ -416,12 +500,14 @@ int main()
 
 	sr_ret = 0;
 	r = load_cell( 0UL, (unsigned short)0x2000, MOCK_BUS_BOARD);	/* ECS */
-	CHECK( r == ENXIO_ && sr_calls == 0 && cap[0] == 0 && mock_trips == 0,
-	       "ECS, no ConfigDev: ENXIO, silent, nothing registered, no mailbox access");
+	CHECK( r == ENXIO_ && sr_calls == 0 && mock_trips == 0 && z3660_fixed_machine == 1
+	       && count_lines( cap, "\n") == 1
+	       && strstr( cap, "z3660: no Z3660 expected: an A4000 Kickstart without the AGA chipset; 0x10000000 left alone (fixed=1 probes it)") != 0,
+	       "A4000 Kickstart on ECS, no ConfigDev: ENXIO, one line (machine), nothing registered, no mailbox access");
 
 	r = load_cell( 0UL, (unsigned short)0x2300, MOCK_BUS_ZERO);	/* AGA, open bus */
-	CHECK( r == ENXIO_ && sr_calls == 0 && cap[0] == 0 && z3660_present == 0,
-	       "AGA, fixed window with no mailbox: ENXIO, silent (no console line), nothing registered");
+	CHECK( r == ENXIO_ && sr_calls == 0 && cap[0] == 0 && z3660_present == 0 && z3660_fixed_ok == 1,
+	       "AGA, fixed window with no mailbox: the gate passes, the signature refuses: ENXIO, silent, nothing registered");
 
 	/* AGA, an empty window that reads 0xFF with no fault (the emulated 030):
 	 * the probe read passes the gate, the signature refuses */
@@ -432,15 +518,19 @@ int main()
 	       "AGA, fixed window reading all ones, no fault: gate passes, signature refuses, ENXIO, silent");
 
 	r = load_cell2( 0UL, (unsigned short)0x2300, MOCK_BUS_BOARD, 1, 0UL, 0UL);
-	CHECK( r == ENXIO_ && sr_calls == 0 && cap[0] == 0 && z3660_present == 0
-	       && mock_trips == 0 && mock_bprobe_calls == 1,
-	       "AGA, the fixed window's probe read faults: ENXIO, silent, no mailbox access");
+	CHECK( r == ENXIO_ && sr_calls == 0 && z3660_present == 0 && z3660_fixed_berr == 1
+	       && mock_trips == 0 && mock_bprobe_calls == 1 && mock_bprobe_addr == 0x10002024UL
+	       && count_lines( cap, "\n") == 1 && strstr( cap, "z3660: no Z3660 at 0x10000000 (a read at 0x10002024 took a bus error)") != 0,
+	       "AGA, the fixed window's probe read faults: ENXIO, one line (z3660_fixed_berr), no mailbox access");
 
 	r = load_cell2( 0UL, (unsigned short)0x2300, MOCK_BUS_BOARD, 0,
 	    0x08000000UL, 0x18000000UL);
-	CHECK( r == ENXIO_ && sr_calls == 0 && cap[0] == 0 && z3660_present == 0
-	       && mock_trips == 0 && mock_bprobe_calls == 0,
-	       "AGA, boot memory over the fixed window: ENXIO, silent, zero accesses");
+	CHECK( r == ENXIO_ && sr_calls == 0 && z3660_present == 0 && z3660_fixed_ram == 1
+	       && mock_trips == 0 && mock_bprobe_calls == 0 && count_lines( cap, "\n") == 1
+	       && strstr( cap, "z3660: 0x10000000 left alone: memory 0x8000000-0x18000000 lies there") != 0,
+	       "AGA, boot memory over the fixed window: ENXIO, one line (z3660_fixed_ram), zero accesses");
+
+	test_gate_load();
 
 	r = load_cell( 0UL, (unsigned short)0x2300, MOCK_BUS_BOARD);	/* AGA, the board */
 	CHECK( r == 0 && sr_calls == 1, "fixed-base board: _load 0, one sd_register");

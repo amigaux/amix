@@ -22,7 +22,12 @@
  * open bus cannot fake (ZS-02, see z3660_sig()) before a single unit is trusted;
  * on the fixed base no signature means no board, and before the signature's
  * first write the fixed window must lie outside the boot's memory regions and
- * answer a read-only bprobe (z3660_fixed_gate()).
+ * answer a read-only bprobe (z3660_fixed_gate()).  The module form replaces the
+ * AGA test and that gate with z3660gate.c (the same text in z3660eth): no
+ * write, and the window only on a machine identified as an A3000 or A4000
+ * (unless fixed=1), with no memory, no other board and no mirror of memory
+ * there (amix issue 19: on an A1200 with a TF1260 the window mirrors the
+ * kernel).
  *
  * BOTH windows this driver maps are BOARD apertures, not kernel RAM -- including
  * the "bounce buffer", which is the FIRMWARE's own staging area seen through the
@@ -1047,6 +1052,25 @@ int	leave;
 	return 0;
 }
 
+#ifdef	Z3660SCSI_MODULE
+/*
+ * The module form: the fixed base passes z3660gate.c (the same text in
+ * z3660eth) before its first access.  It makes no write: the
+ * machine identified as an A3000 or A4000 (unless fixed=1), no boot memory
+ * region and no other AutoConfig board over the window, a read-only bprobe
+ * that does not fault, and the window not a mirror of memory.  0 = go on to
+ * the signature; ENXIO = refused, one console line, the window never
+ * written.  z3660_fixed_ram and z3660_fixed_berr keep their names; the
+ * other counters are z3660_fixed_* too (z3660gate.c).
+ */
+#ifdef	__STDC__
+#define	ZFW(n)	z3660_fixed_ ## n
+#else			/* the kernel build's -traditional cpp */
+#define	ZFW(n)	z3660_fixed_/**/n
+#endif
+#define	ZFW_TAG	"z3660"
+#include	"z3660gate.c"
+#else	/* the static driver, unchanged */
 /*
  * The fixed base before its first access.  Nothing has proved a board there:
  * on an AGA box without a Z3660 the address is empty Zorro III space (where
@@ -1082,6 +1106,8 @@ z3660_fixed_gate()
 	}
 	return 0;
 }
+
+#endif	/* Z3660SCSI_MODULE */
 
 /*
  * Map the register window and the bounce buffer into kernel VA and verify the
@@ -1195,6 +1221,13 @@ z3660map()
 		return 0;
 	found = autocon( Z3660_PROD, 0, &base, &size);
 	unless (found) {
+#ifdef	Z3660SCSI_MODULE
+		base = Z3660_FIXED;	/* the gate decides, writing nothing */
+		if (z3660_fixed_gate( (ulong)base, (ulong)Z3660_WINDOW_TOP)) {
+			z3660_present = 0;
+			return ENXIO;	/* refused: one console line said why */
+		}
+#else
 		/*
 		 * Agnus/Alice id = VPOSR bits 8..14: 0x00/0x10 OCS NTSC/PAL,
 		 * 0x20/0x30 ECS PAL/NTSC, 0x22/0x23/0x32/0x33 AGA Alice.
@@ -1210,6 +1243,7 @@ z3660map()
 			z3660_present = 0;
 			return ENXIO;	/* memory there, or nothing answers */
 		}
+#endif
 	}
 	board_phys = base;
 	bp = (ulong)base;
@@ -1606,8 +1640,12 @@ z3660_test_unmap()
 	z3660_nodrv_new = 0;
 	z3660_skip_recovered = 0;
 	z3660_map_fails = 0;
+#ifdef	Z3660SCSI_MODULE
+	z3660_fixed_reset();
+#else
 	z3660_fixed_ram = 0;
 	z3660_fixed_berr = 0;
+#endif
 	for (i = 0; i < Z3660_NUNITS; ++i) {
 		z3660_geom[i].bs = 512;
 		z3660_geom[i].nblocks = 0;
@@ -2327,8 +2365,9 @@ z3660intr()
  * _load runs in marc_root: process 0, inside rth1_mountroot, before the root
  * is mounted, at LEVEL 7 WITH THE CLOCK STOPPED (C4-2 section 2).  What it
  * does there is z3660present()'s work and nothing more: z3660map() -- autocon()
- * first, the fixed base 0x10000000 only on AGA and only past its gate (no boot
- * memory region over it, a read-only bprobe that does not fault), the ZS-02
+ * first, the fixed base 0x10000000 only past z3660gate.c's gate (the `fixed`
+ * parameter; an A3000 or A4000, no memory, no other board, no bus error and no
+ * mirror there; it writes nothing), the ZS-02
  * signature, the attach-time unit sweep -- all of it polled register reads
  * and writes, every write armed (ZS-05), then one sd_register().  It
  * allocates no memory (the driver's state is its own .data/.bss), sleeps on
@@ -2341,8 +2380,9 @@ z3660intr()
  *
  * One board at most: the Z3660 is the CPU card, and the driver's state (regs,
  * bounce, the geometry cache) is single-instance, so c is always 0.
- * Returns 0 linked; ENXIO with no board, silently (no console line: an ECS or
- * OCS machine, or an AGA one whose fixed window has no piscsi mailbox);
+ * Returns 0 linked; ENXIO with no board: one console line when the gate
+ * refused the fixed window, silently when the gate passed and the window has
+ * no piscsi mailbox;
  * ENOMEM when the high window cannot be mapped (z3660map names it), ENXIO from
  * the cache-inhibit assertion (z3660_cache 40/60 with z3660_ci_enforce set
  * only), or sd_register()'s
@@ -2510,6 +2550,7 @@ char	*params;
 	long	v;
 
 	z3660_arm( params);		/* ZS-06: before z3660map()'s ci_check */
+	z3660_fixed_param( params);	/* fixed=: the gate's mode (z3660gate.c) */
 	z3660_nest_hits += (z3660_nest_depth != 0);
 	z3660_nest_depth++;		/* the accounting of z3660_enter(), no spl */
 	e = z3660map();

@@ -29,4 +29,19 @@ extern unsigned long z3660_mock_memlo(int i);
 extern unsigned long z3660_mock_memhi(int i);
 #define BI_MEMLO(i)	z3660_mock_memlo(i)
 #define BI_MEMHI(i)	z3660_mock_memhi(i)
+/*
+ * The module form's fixed-window gate (src/z3660gate.c) reads through these:
+ * the Kickstart ROM, the window and memory from the gate's model machine
+ * (z3660gate_model.c, a ROM with the A4000 tag after mock_reset()), VPOSR,
+ * bprobe and the memory regions from the mocks above, the ConfigDevs from
+ * the model's bootinfo.
+ */
+#include "z3660gate_model.h"
+#undef	ZFW_VPOSR
+#undef	ZFW_PROBE
+#undef	ZFW_BI32
+extern unsigned long z3660_mock_bi32(unsigned long off);
+#define	ZFW_VPOSR()	z3660_mock_vposr()
+#define	ZFW_PROBE(a)	bprobe( (char *)(a), -1)
+#define	ZFW_BI32(o)	z3660_mock_bi32( (unsigned long)(o))
 #endif

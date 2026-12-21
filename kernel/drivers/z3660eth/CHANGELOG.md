@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-21 — module 1.1.0-1, packages 1.1.0-1: the DLPI request checks and the fixed-window gate in one module
+
+This line now has both changes that were numbered module 1.0.0-8 / packages 1.0.0-14: the DLPI request checks (entry of 2026-11-14) and, from the 1.1 release line, the fixed window behind the gate shared with z3660scsi with `param fixed` (entry of 2026-12-21; amix issue 19). The 1.0.0-14 packages of 2026-11-14 were never published; 1.0.0-14 names the release line's packages, 1.0.0-N stays that line's count, and this line goes on from 1.1.0-1. New host test t_fixed: `_load` with no AutoConfig entry writes no board register and attaches nothing when the gate refuses. The packages need kbootset 1.1.0.261221-52.
+
+## 2026-12-21 — module 1.0.0-8, packages 1.0.0-14: the fixed window behind the same gate as z3660scsi (bc23599e, 9c3482c2, f4c5c964)
+
+The fixed window 0x10000000 is touched only past the gate shared with z3660scsi (the machine is an A3000 or A4000; no boot memory, other board, bus error or mirror of memory there), which replaces the AGA test and bprobe; before, the probe wrote to the window on any AGA machine (amix issue 19). The module declares `param fixed:int:0:-1:1` with z3660scsi's meaning, set for both in /etc/conf/modreg.local.d/z3660-window. On a machine without the card the line reads `zen: no Z3660 expected ...; 0x10000000 left alone`. The packages need kbootset 1.1.0.261221-52.
+
 ## 2026-11-14 — module 1.0.0-8, package 1.0.0-14: DLPI requests are checked (1a879ce0, f906cf9b, 44c2d3b2)
 
 DLPI requests are checked (DL_ERROR_ACK BADPRIM/BADSAP; the unitdata request's length, destination offset and bound state), and an answer that finds no memory waits and is retried instead of lost; two status counters (tx_bad_req, tx_unbound) appended; host tests of the STREAMS/DLPI side against a model firmware. Emulator regression on both lines with zen0 as the only network interface.

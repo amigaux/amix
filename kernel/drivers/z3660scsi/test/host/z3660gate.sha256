@@ -1,0 +1,7 @@
+# sha256 of the fixed-window gate and its tests; the same file in z3660scsi
+# and z3660eth (z3660gate-pin.sh)
+6ba7c0b6e2016ab3dec70a9134ae8da68eeab7a64176e2ed31cf249f721ae430  z3660gate.c
+6c852c5c0684b14133f39a4d3278abf8d5e009aa2a941e7ad87736ff9a19494b  z3660gate_model.h
+47e2ac9655d5de67634bf0a13ff8ee557a93af59920195f3f3518ecfacb6edf3  z3660gate_model.c
+767ae6b27e355b18fa3e61f8ae2672df065466f075538b706348a4662a889c82  z3660gate_test.c
+f70baf0a89177994de9d78b3106bf07ca80dc0aaf2f916ee131e03a7d7595050  z3660gate-pin.sh

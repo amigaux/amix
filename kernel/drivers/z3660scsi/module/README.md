@@ -38,13 +38,13 @@ compile is not that object; its pin (`b43e36e7…`) is checked by that relink.
 
 | Item | Content |
 |---|---|
-| `.moddata` | `name=z3660scsi`, `class=root`, `match=zorro:144b:01,mobo:z3660-window`, `rank=z3660`, `unload=never`, `param=cache:int:-1:-1:60`, `param=limits:int:1:0:1`, `cpu=68030` / `68040`, `kabi` the kit's; no `majors` (sd owns the disk majors) |
+| `.moddata` | `name=z3660scsi`, `class=root`, `match=zorro:144b:01,mobo:z3660-window`, `rank=z3660`, `unload=never`, `param=cache:int:-1:-1:60`, `param=limits:int:1:0:1`, `param=fixed:int:0:-1:1`, `cpu=68030` / `68040`, `kabi` the kit's; no `majors` (sd owns the disk majors) |
 | Wrapper | `MOD_HDRV_WRAPPER(z3660scsi, z3660scsi_load, 0, z3660scsi_halt, …)`: no switch-table slot, no `_unload` |
-| `_load` | the cache arm (below), then `z3660map()` polled (autocon first, the fixed base `0x10000000` only on AGA, the ZS-02 signature, the unit sweep), then `sd_register(z3660queue, 0, base, "Z3660 SCSI", 1)`, then the C4-7 limits (below) |
+| `_load` | the cache arm (below), the `fixed=` mode, then `z3660map()` polled (autocon first, the fixed base `0x10000000` only past the fixed-window gate below, the ZS-02 signature, the unit sweep), then `sd_register(z3660queue, 0, base, "Z3660 SCSI", 1)`, then the C4-7 limits (below) |
 | `_halt` | touches no register: the mailbox is idle between transactions; records `z3660_halted` |
 | Interrupts | none: the piscsi mailbox is synchronous; `root_defer` is not called |
 | DMA | none through the module's memory: the firmware moves data to the caller's buffer as the static driver's requests do |
-| Version | `VERSION` (`1.0.0-7`: the C4-7 limits, 64 KiB commands through `z3660queuex`; `1.0.0-6`: a READ/WRITE whose 32-bit LBA plus count wraps past zero is refused like any other past the end; `1.0.0-5`: the DI-1 diagnostics only with `-DZ3660_DIAG`, the empty units on one console line; `1.0.0-4`: an unmapped unit answers INQUIRY as no device; `1.0.0-3`: the fixed window's gate; `1.0.0-2`: the cache arm), the package version |
+| Version | `VERSION` (`1.1.0-1`: the C4-7 limits, 64 KiB commands through `z3660queuex`; the fixed window's gate, which makes no write and leaves the window alone on a machine not identified as an A3000 or A4000, with another board or a mirror of memory there, one informational console line saying which, and the `fixed` parameter, which `modreg.local.d/z3660-window` sets for z3660scsi and z3660eth together (amix issue 19); the two were each a `1.0.0-7` of their own line before; `1.0.0-6`: a READ/WRITE whose 32-bit LBA plus count wraps past zero is refused like any other past the end; `1.0.0-5`: the DI-1 diagnostics only with `-DZ3660_DIAG`, the empty units on one console line; `1.0.0-4`: an unmapped unit answers INQUIRY as no device; `1.0.0-3`: the fixed window's gate; `1.0.0-2`: the cache arm), the package version |
 
 ## What `_load` does in the root pass
 
@@ -56,21 +56,19 @@ clock stopped** (C4-2 §2). There it:
 - reads and writes the Z3660 window's mailbox registers, polled, every
   write armed against the address-capture race (ZS-05) exactly as the
   static driver does;
-- reads `VPOSR` for the AGA gate and asks `autocon()` for the ConfigDev;
-- with no ConfigDev, gates the fixed window `0x10000000` before its first
-  write: `ENXIO` with no access when the window overlaps a memory region
-  the boot handed the kernel (`bootinfo.memory[]`), and `ENXIO` when a
-  read-only `bprobe` of the first signature cell (`0x10002024`) takes a bus
-  error (`z3660_fixed_ram`, `z3660_fixed_berr` count the refusals);
+- asks `autocon()` for the ConfigDev;
+- with no ConfigDev, passes the fixed window `0x10000000` through the gate
+  of `src/z3660gate.c` before any access of its own (below);
 - maps the window: the identity map below `0x40000000` (the shipped
   config), `sptalloc()` for a board above it (autoconfig_rtg YES);
 - prints the unit sweep's console lines: the units with no drive mapped on
   one line (`z3660: units 1-7: no drive mapped`), a bad geometry on its own;
 - calls `sd_register()` once: the Z3660 is the CPU card, one board at most,
   and the driver's state is single-instance (`c` = 0);
-- returns 0; `ENXIO` with no board, **silently** (ECS/OCS, or an AGA window
-  with no piscsi mailbox: the static driver's "no piscsi mailbox" line is
-  not printed in the module form); `ENOMEM` when the high window cannot be
+- returns 0; `ENXIO` with no board: one console line when the gate refused
+  the fixed window (it says which check), **silently** when the gate passed
+  and the signature found no piscsi mailbox (the static driver's "no piscsi
+  mailbox" line is not printed in the module form); `ENOMEM` when the high window cannot be
   mapped; `ENXIO` from the cache-inhibit assertion (only with `z3660_cache`
   40/60 and `z3660_ci_enforce` set); or `sd_register`'s errno.
 
@@ -167,31 +165,80 @@ After `_load`, sd's first open (`rth1_apply`, still in the root pass) calls
 `z3660queue()`, whose `spl6` bracket moves the level to 4 and back for each
 transaction, as the static driver does at the same point today.
 
-## Known limits of the fixed-window gate
+## The fixed-window gate (`src/z3660gate.c`)
 
-The `mobo:` match key always matches, so `_load` runs on every AGA box, and
-on one without a Z3660 the fixed window is probed. With no ConfigDev, the
-memory-region refusal and the `bprobe` read stand before the signature's
-first write; then the signature (ZS-02) refuses anything that is not the
-piscsi mailbox, before a unit is trusted. Which of them refuses an empty
-window depends on how the CPU card ends a Zorro III cycle that no board
-answers. Measured on the Z3660, reading empty Zorro III space:
+The `mobo:` match key always matches, so `_load` runs on every machine. With
+the Z3660 set to `autoconfig_rtg NO` the board's window sits at the fixed
+address `0x10000000` with no AutoConfig entry; on another machine the same
+address can be empty Zorro III space, another board or memory. On an A1200
+with a TF1260 it mirrors the card's RAM at `0x08000000`, and the module
+1.0.0-6's signature writes landed in the kernel's own code there (amix issue
+19: an Illegal Instruction panic at the first `sh`). The gate is one text
+in two modules (z3660scsi, z3660eth); it makes **no write** and runs these
+checks in order, each refusal with its own counter (kmem, by name) and one
+console line, information rather than an error, since a machine without a
+Z3660 is the usual case:
 
-| CPU | Empty Zorro III read | Refused by | Cost in the root pass |
-|---|---|---|---|
-| the Z3660's 68060 | bus error, caught by `bprobe`, after 283–295 ms; no hang at level 0, 4 or 7 | the gate (`z3660_fixed_berr`) | one bus timeout, about 290 ms |
-| the Z3660's emulated 68030 | no fault, reads `0xFF`, in about 64 µs | the signature (`z3660_sig_fails`): all ones matches neither key | one probe read, then the signature's writes and reads |
+| Check | Console line (z3660eth's start `zen:`) |
+|---|---|
+| `fixed=-1` | `z3660: 0x10000000 left alone (fixed=-1)` |
+| a | `z3660: no Z3660 expected on an A600/A1200-class machine; 0x10000000 left alone (fixed=1 probes it)`; for the others `…expected on a machine not identified as an A3000 or A4000; …`, `…expected: an A4000 Kickstart without the AGA chipset; …`, `…expected: an A3000 Kickstart without the ECS chipset; …` |
+| b | `z3660: 0x10000000 left alone: memory 0x8000000-0x18000000 lies there` |
+| c | `z3660: 0x10000000 left alone: board 202:54 at 0x10000000 lies there` |
+| d | `z3660: no Z3660 at 0x10000000 (a read at 0x10002024 took a bus error)` |
+| e | `z3660: 0x10000000 left alone: it mirrors memory at 0x8000000` |
 
-Two cases the gate cannot see:
+No line is printed when the gate passes. The checks:
 
+| Check | Refuses when | Counter |
+|---|---|---|
+| — | `fixed=-1` | `z3660_fixed_never` |
+| a, the machine | it is not identified as an A3000, A3000T, A4000 or A4000T: the Kickstart's resident tags (`card.resource` = the A600/A1200 class; `A3000 bonus` with the ECS Agnus; `A4000 bonus`, or the 3.0 A4000's `A1000 Bonus`, with the AGA Alice) read from the ROM and the chipset id from `VPOSR`, both decoded on every Amiga; skipped with `fixed=1` | `z3660_fixed_machine` (`z3660_fixed_model` 3000, 4000, 1200 or 0) |
+| b, memory | a region the boot handed the kernel (bootinfo's MemHeaders) overlaps `0x10000000`–`0x10090000` | `z3660_fixed_ram` |
+| c, boards | another board of the boot's AutoConfig list (not `zorro:144b:01`) overlaps it | `z3660_fixed_board` |
+| d, the probe | a one-byte `bprobe` of `0x10002024` takes a bus error | `z3660_fixed_berr` |
+| e, a mirror | the window's staging aperture (`+0x80000`, 64 KB) holds the same bytes as the same offsets at a place a mirror could map it to in listed memory | `z3660_fixed_mirror` |
+
+`z3660_fixed_ok` counts passes, `z3660_fixed_undecided` the passes where the
+mirror check found nothing informative to compare, `z3660_fixed_at` the
+address the last refusal named, `z3660_fixed_mode` the mode in force and
+`z3660_fixed_bad` a `fixed=` value refused.
+
+**The parameter**, `param=fixed:int:0:-1:1` in z3660scsi and z3660eth, like
+the Gayle IDE module's `board`: `0` auto (every check); `1` force (check a
+skipped, b to e still apply: for a machine whose Kickstart carries no tag,
+such as an A3000 on a 2.0 Kickstart, or a Z3660 on another machine); `-1`
+never. One line sets both modules, so the disk and the network go
+together: `param fixed=1` in `/etc/conf/modreg.local.d/z3660-window` (kbootset
+1.1.0.261221-52 or later), then `kbootset build && kbootset commit`. A
+module's own file, `/etc/conf/modreg.local.d/z3660scsi` or `…/z3660eth`,
+overrides it for that module. kbootset writes a `param` record only for a
+value other than 0, the default; a generation holds at most 32 such records
+(kbootset's limit, kernel/dlm spec 40 §3.1).
+
+**Limits.**
+
+- Check a identifies the Kickstart, not the board: an A4000 Kickstart
+  remapped onto another machine passes it; checks b to e still apply.
+  Ramsey and Gary are not read (local I/O; a speculative read there can
+  hang the bus).
+- The mirror check reads only where memory holds three or more different
+  longs in a 64-byte run, so blank or two-value data on either side never
+  makes a board look like a mirror; a mirror of memory that is blank over the
+  whole 64 KB at every place passes (`z3660_fixed_undecided`). Memory above
+  1 GB is not read.
 - `bprobe` catches a bus error, not a cycle that nothing terminates. On a
   CPU card with no bus timeout for `0x10000000` the probe read hangs the
-  box. Other accelerators (A1200 030 cards, A4000 040/060 cards) are not
-  measured.
-- A device other than memory the boot listed, answering at `0x10000000`,
-  still receives the signature's writes: two longs at `0x10002024` and
-  `0x10002244`, and two at `0x10002090`. On a card whose empty reads do not
-  fault, the same writes go to the empty window.
+  box. Measured on the Z3660, reading empty Zorro III space: its 68060 takes
+  a bus error after 283–295 ms (refused by check d); its emulated 68030 reads
+  `0xFF` with no fault in about 64 µs, and the signature refuses all ones.
+- A device other than listed memory or a listed board, answering at
+  `0x10000000` with data that is not a mirror, still receives the
+  signature's writes: two longs at `0x10002024` and `0x10002244`, and two at
+  `0x10002090`.
+
+The static driver is unchanged: it keeps the AGA test and the 1.0.0-3 gate
+(memory, `bprobe`).
 
 ## Package (C3-5)
 

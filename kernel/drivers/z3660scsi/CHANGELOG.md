@@ -1,8 +1,16 @@
 # Changelog
 
+## 2026-12-21 — module 1.1.0-1, packages 1.1.0-1: the C4-7 limits and the fixed-window gate in one module
+
+This line now has both changes that were numbered module 1.0.0-7 / packages 1.0.0-10: the C4-7 limits with `param limits` (entry of 2026-11-23) and, from the 1.1 release line, the fixed window probed only past the gate shared with z3660eth with `param fixed` (entry of 2026-12-21; amix issue 19). 1.0.0-10 names the release line's packages, 1.0.0-N stays that line's count, and this line goes on from 1.1.0-1. Host tests 234/0, DIAG 264/0, module 68/0, gate 65/0; check-m68k (no DIAG build) 234/0, 68/0, 65/0. The packages need kbootset 1.1.0.261221-52. Objects k30 db2bec16, k46 88fcaf09; zscsi30 3bdd4fa2, zscsi46 5fa97ff4; the static object is unchanged.
+
+## 2026-12-21 — module 1.0.0-7, packages 1.0.0-10: the fixed window is probed only on an A3000 or A4000 (487b82a4, 19a20f7b, 9c3482c2, f4c5c964)
+
+The probe of the fixed window 0x10000000 wrote a signature there before knowing a Z3660 answers; on an A1200 with a TF1260 the address mirrors the card's memory and the writes landed in kernel code (Illegal Instruction panic at boot, amix issue 19). A gate that writes nothing now runs first: the machine must be an A3000, A3000T, A4000 or A4000T by its Kickstart and chipset, and boot memory, another AutoConfig board, a bus error or a mirror of memory at the window each leave it alone. One informational line says why, e.g. `z3660: no Z3660 expected on an A600/A1200-class machine; 0x10000000 left alone (fixed=1 probes it)`; nothing is printed when the gate passes. `param fixed` (0 auto, 1 probe without the machine check, -1 never) is set for both Z3660 modules in /etc/conf/modreg.local.d/z3660-window. The AutoConfig path is unchanged. The packages need kbootset 1.1.0.261221-52. Tested in emulation on both lines and, as a beta, on a real TF1260 and an A4000T.
+
 ## 2026-11-23 — z3660scsi module 1.0.0-7, packages 1.0.0-10: the C4-7 limits (6a5cd175, 00a3db29)
 
-After sd_register the module declares one segment of up to 64 KiB a command (16-aligned, a multiple of 512, SDL_ALLRAM, reach 0x0FFFFFFF). z3660queuex takes dd's sdcomx commands and sets sx_resid. The reference is weak: before the segment minor sd_limits answers ENOSYS and nothing changes; param limits=0 declares none. With k30 -79 and dd's bounce region in emulation, raw 64 KiB reads go from 19661 to 28087 kB/s and writes from 9187 to 12767 kB/s. A PROBE=1 build (never shipped) times each request's driver, doorbell and completion parts; module/README.md has the A4000T split. Objects k30 9052892a, k46 0ec78cc2; the static object is unchanged.
+After sd_register the module declares one segment of up to 64 KiB a command (16-aligned, a multiple of 512, SDL_ALLRAM, reach 0x0FFFFFFF). z3660queuex takes dd's sdcomx commands and sets sx_resid. The reference is weak: before the segment minor sd_limits answers ENOSYS and nothing changes; param limits=0 declares none. With k30 -79 and dd's bounce region in emulation, raw 64 KiB reads go from 19661 to 28087 kB/s and writes from 9187 to 12767 kB/s. A PROBE=1 build (never shipped) times each request's driver, doorbell and completion parts; module/README.md has the A4000T split. Objects k30 9052892a, k46 0ec78cc2; the static object is unchanged. Never published; the public 1.0.0-10 is the fixed-window gate.
 
 ## 2026-11-22 — src/kernel-patches/ removed (4596555e)
 

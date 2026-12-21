@@ -25,24 +25,36 @@
 # the module form (it could never arm there) and two kmem-only diagnostics
 # gone; no change in what the driver does.  Built in amix-toolchain:dist at
 # amix b566cb4 (gcc-cross-amix 33ebadc).
-# 1.0.0-14 (2026-11-14): module 1.0.0-8, the DLPI requests checked (a
-# destination inside the request, a bound stream, a 16-bit SAP) and an answer
-# that finds no memory retried instead of lost; two counters appended to the
-# status record.  Built in amix-toolchain:dist against the kit of amix
-# 1a3e7797 (gcc-cross-amix 33ebadc).
+# 1.0.0-14 of 2026-11-14, never published: module 1.0.0-8 of that day, the
+# DLPI requests checked (a destination inside the request, a bound stream, a
+# 16-bit SAP) and an answer that finds no memory retried instead of lost;
+# two counters appended to the status record.  Built in amix-toolchain:dist
+# against the kit of amix 1a3e7797 (gcc-cross-amix 33ebadc).
+# 1.0.0-14 (2026-12-21), of the 1.1 release line: module 1.0.0-8, the fixed
+# window probed only past the gate it shares with z3660scsi (no write; an
+# A3000 or A4000, no memory, no other board and no mirror there; one
+# informational console line when it leaves the window alone) in place of
+# the AGA test and the bprobe; param fixed as z3660scsi's, which
+# modreg.local.d/z3660-window sets for both; needs kbootset 1.1.0.261221-52
+# (amix issue 19).
+# 1.1.0-1 (2026-12-21): module 1.1.0-1, the two above in one: the DLPI request
+# checks and the fixed-window gate with param fixed.  1.0.0-N is the 1.1
+# release line's count from here on, so no version names two modules.  Built
+# in amix-toolchain:dist against the kit of amix 8ec3a8d6 (gcc-cross-amix
+# 33ebadc).
 
 KM_NAME=z3660eth
 KM_SHORT=zeth
 KM_REPO=kernel/drivers/z3660eth
-KM_VERSION=1.0.0-8
-KM_PKG_VERSION=1.0.0-14
+KM_VERSION=1.1.0-1
+KM_PKG_VERSION=1.1.0-1
 
-KM_K30_SHA=477878d7fe232b5c8e0e03110f26159058517ba88f447c36d8abc2544c082ead
-KM_K46_SHA=f71f9b4807e9d741014a83a3cf72be23f68f91679693e7399bbbdc64473b91c1
+KM_K30_SHA=01f53a280f4112ce19d30b2ea5c3ebd27b305d474ab16c8f9638b793fc41cd6a
+KM_K46_SHA=940b7fb13da436a0ba9a2807b86f63c25d453d107448892348b9c21f3231edef
 KM_K30_DEPS=
 KM_K46_DEPS=
 
-KM_KIT_COMMIT=1a3e77979df2f22d613d715742e975e98fb2d5de
+KM_KIT_COMMIT=8ec3a8d65c1e3d6d6891f28f6e3379a961b35e24
 
 KM_LICENCES="\
 kernel/drivers/z3660eth/LICENSE 20e6022dcc8109f79734098db83e2e3d22b72b342a628da822d4fbec44af74b4
@@ -52,4 +64,4 @@ kernel/drivers/z3660eth/NOTICE f7c22823715ccb1c30e4d8ae35e18051275cd79ef545bbc7c
 KM_FILES_COMMON="\
 /etc/inet/link.d/z3660eth kernel/drivers/z3660eth/link.d/z3660eth 0d2586e039aecf82860436186bef761a057e05887477706df1674bfb21c143c7 0444"
 
-KM_SOURCE_EPOCH=1794614400	# 2026-11-14 00:00 UTC
+KM_SOURCE_EPOCH=1797811200	# 2026-12-21 00:00 UTC

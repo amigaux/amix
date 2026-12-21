@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-21 — kbootset 1.1.0.261221-52: param records only off the default; the Z3660 window's shared setting (0dbef4b1, 1cd221bc, ccb1fb9f)
+
+`kbootset build` writes a `param` record only for a value other than the parameter's declared default; a module applies its own default when the name is missing (checked for every 1.1 module: 33 parameters). A stock generation now holds no param record where it held about 30. When kbootset compares a new generation with the default one it treats a record at its declared default as no record, so after upgrading kbootset alone the first build says it equals the default generation and commit writes nothing. /etc/conf/modreg.local.d/z3660-window, one line `param fixed=<-1|0|1>`, sets `fixed` for every module that lists mobo:z3660-window and declares `fixed`; a module's own modreg.local.d file wins. The limit of 32 param records belongs to kbootset's composer and the tools' manifest parser; boot2 skips param records (spec 10 §5.1, spec 40 §3.1). The 1.1.4 kbootset reads and checks the new generations. Contracts C2-4 v46, C3-5 v31, C3-6 v19 (amix issue 19).
+
 ## 2026-12-09 — kbootset 1.1.0.261209-51: check compares the major table row by row (eb2057ef, 12c2f0b1)
 
 `kbootset check` compares each module-kernel generation's major table with the registry row by row. A table an older kbootset composed, lacking only majors registered since (a 1.1 generation's c 56, c 57, c 68), is a note naming them, no longer a problem; a row the registry lacks or holds with another number or name stays a problem. C3-5 version 30, kbootset(1M), a kbox.sh case with status checks. Package 28b374db, box binary 8c70875a, kbootset(1M) 1d92a4f0.
