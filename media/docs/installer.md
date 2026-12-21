@@ -3091,6 +3091,9 @@ disk), everything typed being letters and digits:
 Which keyboard are you using? [12] 12
 Do you want to install or repair? [install] repair
 
+If there is a disc in the CD-ROM drive, take it out now.
+Repair does not need it. Press RETURN to go on.
+
 Scanning SCSI bus for hard disks...
 Hard disks attached to this system:
 6

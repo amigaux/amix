@@ -4360,6 +4360,17 @@ def audit_w4_miniroot_profile():
         ok("src/miniroot/profile is Latin-1/8-bit clean (%d bytes; non-ASCII: %s)"
            % (len(raw), " ".join("0x%02x" % b for b in hi) or "none"))
 
+    # --- Y10: repair asks for the disc before it reads a unit ---------------
+    m = re.search(r"^repair\(\)\n\{\n(.*?)^\}", code, re.M | re.S)
+    body = m.group(1) if m else ""
+    ask = body.find("Press RETURN to go on. ")
+    scan = re.search(r"^\s*scan_ids$", body, re.M)
+    if 0 <= ask and scan and ask < scan.start() and code.count("Press RETURN to go on. ") == 1:
+        ok("repair asks for the disc to be taken out before its disk scan, and only repair asks")
+    else:
+        fail("src/miniroot/profile: repair() must ask for the disc to be taken out before "
+             "scan_ids: the 68030 line's A3000 SCSI driver stops on a 512-byte read of a CD")
+
     # --- Y1: the order the screens happen in --------------------------------
     marks = [
         ("banner",      r'echo "Amiga UNIX install script"'),

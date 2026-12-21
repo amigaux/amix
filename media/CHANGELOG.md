@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-21 — installer RAM disks remade; no raw source probe; repair asks for the disc out (7ca3de71, 143a6a41)
+
+The four installer RAM disks are remade (media-ramdisk-1.1.4: rdm-k30-1.1.4, rdm-k46-1.1.4, ni-k30-1.1.4-2, ni-k46-1.1.4-2). The installer no longer reads SCSI units 0 and 5 as disks in search of a source: on a 68030 A3000's own SCSI, a CD there stopped it before the keymap menu. Repair asks for the disc to be taken out before it looks for disks. The netinstall images carry z3660eth 1.0.0-14 and kbootset 1.1.0.261221-52.
+
 ## 2026-11-30 — 1.1.4 notes marked released (dabb4cb2)
 
 The 1.1.4 release notes say released 2026-11-30 and link the amix-media release.

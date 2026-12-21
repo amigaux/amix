@@ -540,6 +540,10 @@ scan_ids()
 
 repair()
 {
+	# the scan reads every unit as a disk, and the 68030 line's A3000 SCSI driver does not survive a
+	# 512-byte read of a CD; an empty drive is harmless
+	echo "\nIf there is a disc in the CD-ROM drive, take it out now."
+	readask "Repair does not need it. Press RETURN to go on. "
 	echo "\nScanning SCSI bus for hard disks..."
 	scan_ids
 	if [ -s $HITS ]
