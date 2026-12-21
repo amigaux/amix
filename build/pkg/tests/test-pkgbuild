@@ -214,6 +214,35 @@ printf 'all:\\n\\techo "$(CFLAGS)" > out.txt\\n' > Makefile
                 "URL=file://%s\nSHA256=%s\n" % (tarball, sha),
                 'configure_args() { echo --with-test; }\n')
         package(pkgs, "mk", "make", "URL=file://%s\nSHA256=%s\n" % (mk_tar, mk_sha))
+        # argument hooks that fail: by exit, by return, by a command set -e stops at
+        conf_src = "SRCDIR=conf-1.0\nURL=file://%s\nSHA256=%s\n" % (tarball, sha)
+        mk_src = "SRCDIR=mk-1.0\nURL=file://%s\nSHA256=%s\n" % (mk_tar, mk_sha)
+        package(pkgs, "cfgexit", "configure", conf_src, build="""\
+configure_args() {
+	echo --first
+	./no-such-guess || { echo "no guess" >&2; exit 4; }
+	echo --second
+}
+""")
+        package(pkgs, "cfgerr", "configure", conf_src, build="""\
+configure_args() {
+	guess=$(./no-such-guess)
+	echo "--build=$guess" --second
+}
+""")
+        package(pkgs, "cmkret", "configure", conf_src, build="make_args() { echo FIRST=1; return 3; }\n")
+        package(pkgs, "mkexit", "make", mk_src, build="make_args() { echo FIRST=1; exit 5; }\n")
+        package(pkgs, "mkerr", "make", mk_src,
+                build="make_args() {\n\tv=$(false)\n\techo SECOND=$v\n}\n")
+        # and ones that do not: several words, one of them make's own reference
+        package(pkgs, "argsok", "configure", conf_src, build="""\
+configure_args() {
+	echo --one \\
+	     --two
+	[ -z "$NOSUCH" ] || echo --three
+}
+make_args() { echo 'CFLAGS=$(WORDS)' WORDS=from-make_args; }
+""")
         package(pkgs, "inside", "hooks", build=HOOKS_BUILD,
                 src={"greet.txt": "hello from src/\n", "sub dir/a b": "x\n"})
         package(pkgs, "inside2", "hooks", "SRCPKG=inside\n", build=HOOKS_BUILD)
@@ -781,6 +810,26 @@ stage() {
         rc, out = build("conf")
         os.rename(os.path.join(bindir, "pkgmk.x"), os.path.join(bindir, "pkgmk"))
         check("refused: no host pkgmk", rc == 1 and "build-host.sh" in out, out)
+
+        # --- an argument hook that fails stops the build, before what takes its words -----
+        for name, hook, status in (("cfgexit", "configure_args", 4), ("cfgerr", "configure_args", 127),
+                                   ("cmkret", "make_args", 3), ("mkexit", "make_args", 5),
+                                   ("mkerr", "make_args", 1)):
+            rc, out = build(name)
+            tree = os.path.join(out_pkg, name, "work", "conf-1.0" if name[0] == "c" else "mk-1.0")
+            ran = os.path.join(tree, "configure.args" if hook == "configure_args" else "out.txt")
+            check("%s: a %s hook that fails is refused, naming the hook and its status" % (name, hook),
+                  rc != 0 and "[FAIL] build.sh's %s hook failed (exit status %d)" % (hook, status) in out,
+                  out[-600:])
+            check("%s: nothing ran with the words it had printed" % name,
+                  os.path.isdir(tree) and not os.path.exists(ran), out[-600:])
+            if name == "cfgexit":
+                check("cfgexit: what the hook said is in the log", "no guess\n" in out, out[-600:])
+        rc, out = build("argsok")
+        tree = os.path.join(out_pkg, "argsok", "work", "conf-1.0")
+        check("argument hooks that succeed: their words reach configure and make as before",
+              rc == 0 and read(os.path.join(tree, "configure.args")).endswith(" --one --two\n")
+              and read(os.path.join(tree, "out.txt")) == "from-make_args\n", out[-600:])
 
         rc, out = build("mk")
         check("make style builds",

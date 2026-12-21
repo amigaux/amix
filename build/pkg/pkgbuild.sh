@@ -37,6 +37,9 @@
 #   post_build         assert the build (cwd: tree)
 #   stage              copy the payload into $DEST (cwd: tree); binaries
 #                      unstripped, the driver gates and strips them
+# A hook that fails stops the build. The two that echo arguments run under
+# set -e in a shell of their own, before the command that takes their words,
+# and must end with status 0 (hook_args).
 # Variables a build.sh may set (default empty; pkgmeta check refuses them in
 # package.sh, since they are cleared before build.sh is sourced):
 #   EXTRA_CFLAGS       added to the CFLAGS of configure and make
@@ -195,6 +198,20 @@ pre_configure() { :; }
 post_configure() { :; }
 post_build() { :; }
 stage() { echo "[FAIL] build.sh defines no stage hook" >&2; exit 1; }
+# hook_args <hook>: run configure_args or make_args, the words it prints into
+# HOOK_ARGS. A failure inside $(...) on a command line is lost with the words
+# not yet printed, so the styles take $HOOK_ARGS and never call the hook there.
+# Call it plainly: after || or in a condition the shell would ignore set -e.
+hook_args() {
+	set +e
+	HOOK_ARGS=$(set -e; "$1")
+	_ha_rc=$?
+	set -e
+	[ $_ha_rc -eq 0 ] || {
+		echo "[FAIL] build.sh's $1 hook failed (exit status $_ha_rc); nothing is run with the arguments it printed${HOOK_ARGS:+: $HOOK_ARGS}" >&2
+		exit 1
+	}
+}
 [ -f "$HERE/build.sh" ] && . "$HERE/build.sh"
 if [ "$LAYOUT" = amix ]; then
 	# one gcc14 pin: the harness's must be toolchain/'s
@@ -376,6 +393,7 @@ if [ "${STYLE_LOG:-}" = own ]; then
 	style_make
 	trap - EXIT
 else
+	hook_args make_args
 	style_make > "$BUILD/make.log" 2>&1 || {
 		echo "[FAIL] make failed; see $BUILD/make.log" >&2
 		tail -25 "$BUILD/make.log" >&2

@@ -14,10 +14,12 @@ style_configure() {
 		export LIBS="${LIBS:+$LIBS }$AMIX_COMPAT_LIB"
 		export CPPFLAGS="$AMIX_COMPAT_CPPFLAGS${CPPFLAGS:+ $CPPFLAGS}"
 	fi
+	hook_args configure_args
+	# shellcheck disable=SC2086 # the hook's words
 	CC="$CC" CPP="$AMIX_CPP" \
 	CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $AMIX_CONFIGURE_LENIENT" \
 	./configure --host="$AMIX_HOST_TRIPLET" --prefix="$AMIX_PREFIX" --disable-nls \
-		$(configure_args) > "$BUILD/configure.log" 2>&1 || {
+		$HOOK_ARGS > "$BUILD/configure.log" 2>&1 || {
 		echo "[FAIL] configure failed; see $BUILD/configure.log" >&2
 		tail -20 "$BUILD/configure.log" >&2
 		amix_compat_link_hint "$BUILD/configure.log" config.log
@@ -27,8 +29,10 @@ style_configure() {
 	echo
 }
 
-# style_make: make with the recipe's make_args; configure chose the tools.
+# style_make: make with the recipe's make_args, which pkgbuild.sh has put in
+# HOOK_ARGS; configure chose the tools.
 style_make() {
 	# a Makefile need not use CPPFLAGS: the overlay is in CFLAGS as well
-	make CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $MAKE_CFLAGS${AMIX_COMPAT_CPPFLAGS:+ $AMIX_COMPAT_CPPFLAGS}" $(make_args)
+	# shellcheck disable=SC2086 # the hook's words
+	make CFLAGS="$AMIX_CFLAGS $EXTRA_CFLAGS $MAKE_CFLAGS${AMIX_COMPAT_CPPFLAGS:+ $AMIX_COMPAT_CPPFLAGS}" $HOOK_ARGS
 }

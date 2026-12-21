@@ -132,6 +132,12 @@ Then, for every style: `post_build`, then `stage`.
 | `post_build` | nothing | check the build (a symbol, a size) |
 | `stage` | fails: `build.sh defines no stage hook` | copy the payload into `$DEST`, unstripped: the driver strips the ELFs |
 
+A hook that fails stops the build. `configure_args` and `make_args` run under `set -e`, in a
+shell of their own, before `configure` or `make` starts, and must end with status 0: a last line
+`[ … ] && echo …` whose test is false is a failure (write `if`, or `[ ! … ] || echo …`). The shell
+does not report a command that fails inside an argument, as in `echo --build=$(./config.guess)`:
+assign it first, `b=$(./config.guess)`, then `echo --build=$b`.
+
 Variables `build.sh` may set, reset to empty before it is sourced. They belong in `build.sh`
 only: `package.sh` setting one is refused (`pkgmeta check`, before anything is fetched or
 compiled), since the reset would clear it before any hook saw it.
@@ -446,6 +452,7 @@ recipe's build log.
 | `[FAIL] unknown archive type: …`; `[FAIL] … not produced by the tarball` | not `.tar.gz`, `.tgz`, `.tar.bz2` or `.tar.xz`; or the tarball unpacks to another directory | `SRCDIR` |
 | `[FAIL] patch … did not apply cleanly` | a patch needs fuzz or does not match (`--fuzz=0`) | regenerate it against the pinned source; `PATCH_STRIP` |
 | `ASM WARN assembly sources present under …`, then `[FAIL] assembly in the tree and no ASM_REVIEWED in build.sh (why each file is safe)` | a `.s` or `.S` file anywhere in the source tree | disable its use and say so in `ASM_REVIEWED`, in `build.sh` |
+| `[FAIL] build.sh's configure_args hook failed (exit status …); …` (or `make_args`) | a command in the hook failed, or its last one did; `configure` or `make` was not started | the hook: its own messages are above the line; a script the tarball holds without its execute bit is run with `sh` |
 | `[FAIL] configure failed; see …/configure.log` | configure stopped | read `configure.log`, then `config.log` in the work tree; seeds in `pre_configure` |
 | `[FAIL] make failed; see …/make.log` | the build stopped | read `make.log` |
 | `[FAIL] implicit declarations or pointer/integer conversions in the build:` | `make.log` holds such a warning or error | `MAKE_CFLAGS="-include $AMIX_GCC14_DECLS"`, a declaration patch, or the missing library |

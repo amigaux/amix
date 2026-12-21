@@ -50,7 +50,8 @@ Run them with
 packages against a stub harness that records the environment it is given.
 That covers both harness layouts, the three styles, sources from a tarball,
 from `src/` and from `SRCPKG`, `INSTALL_SCRIPTS` (the scripts beside pkginfo
-in the roll directory), and one refusal per check.
+in the roll directory), argument hooks that fail (`configure_args`,
+`make_args`), and one refusal per check.
 
 The fixtures are the reference the framework has to match:
 
