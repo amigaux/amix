@@ -20,6 +20,7 @@ Plans, with no dates; they may change.
 - The A600 (with a 68030 accelerator).
 - Fast RAM at or above 1 GiB on the 68030 and 68040/68060, which opens the Blizzard 1230-IV/1240/1260, TF536, TF330 and ACA cards.
 - `crash` and `adb` on the 68040/68060 kernel, as a boot option.
+- `apkg remove` no longer breaks other packages: it keeps a package that an installed one needs, names the packages that need it, and removes it together with them, or with `--force-depends` (apkg 0.3.34).
 
 ## 1.1.5
 

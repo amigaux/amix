@@ -1,3 +1,9 @@
+## 2026-12-22 — apkg 0.3.34: remove keeps a package installed ones depend on (3324e756)
+
+- `apkg remove` and `apkg purge` refuse a userland package that an installed package depends on: each package that needs it is named with what it asks for, nothing is removed, exit 5. Removing them all in one call goes through; `--force-depends` removes it anyway and names what is left without it. Upgrades are not affected.
+- What an installed package needs is read on the system, offline: a record `/var/apkg/deps/<pkginst>` that apkg writes after each pkgadd and deletes with the package, else the local catalog's entry, else the package's own `APKG_DEPS`. Packages installed by an older apkg are covered by the catalog.
+- Rows E22340 (k30), E22346 (k46) on 1.1 images: refuse, offline refuse, force, remove-both, upgrade. Package APKG-0.3.34 md5 aa1e6949.
+
 ## 2026-12-22 — gen-catalog: a kernel whose CPU list goes beyond its line needs loader 6 (6118e45f)
 
 - A kernel row's !loader-min= is at least 6 when the sidecar's cpu= names a CPU outside the line's own (k30: 68030; k46: 68040 68060), so apkg lays loader 6 before such a kernel; a loader 5 boots no k30 generation on a 68040 or 68060. A cpu= list kbootset would refuse SKIPs the package. Published catalogs are unchanged.
