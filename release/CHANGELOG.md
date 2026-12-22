@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-22 — the 1.1.5 lock and its README section (cec1f38a)
+
+amix-1.1.5-published.lock, written by the build at d16e5ee5 on the tree of 2026-12-17, catalog 79db8cd9: 7 new files (amxbase-1.0-55, gmp-6.3.0-1, kbootset-1.1.0.261221-52, zeth30/46-1.0.0-14, zscsi30/46-1.0.0-10), the other 226 kept byte for byte. media-epoch 1797949185.
+
 ## 2026-12-21 — carried-1.1: kbootset -51, zeth30/46 -13, zscsi30/46 -9 (27691c94)
 
 The published kbootset-1.1.0.261209-51, zeth30/46-1.0.0-13 and zscsi30/46-1.0.0-9 are carried with their published sha256: the recipes now build kbootset -52, zeth -14 and zscsi -10.

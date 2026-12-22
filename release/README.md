@@ -400,6 +400,28 @@ names the replaced version. Its lock:
   the second 2026-12-11 update. Its `previous` line is the digest of that
   tree's catalog, and it has no lines for the media.
 
+## A point release: 1.1.5
+
+1.1.5 is built the same way, at amix d16e5ee5, on the published tree as served
+after the 2026-12-17 update (catalog md5 `18486df226ee10bf84d14ac1401ed5b2`).
+Against it, it adds amix-base 1.0-55, gmp 6.3.0-1, new (contributed by
+SonnyJim), kbootset 1.1.0.261221-52, z3660eth-k30 and z3660eth-k46 1.0.0-14,
+and z3660scsi-k30 and z3660scsi-k46 1.0.0-10: 7 new files. The versions they
+replace move to the older block, and the other 226 published packages are kept
+byte for byte. Its lock:
+
+- `amix-1.1.5-published.lock` (sha256 `1bd6e3906387a8b852b6fe104b83ed5a59934b4364f4b5bb48dac19beb1dbec2`):
+  the record of what `http://pkg.amigaux.org/1.1` holds with 1.1.5 (catalog md5
+  `79db8cd9c5e2904514f314081cdcfd63`), the build on the published 2026-12-17
+  tree. Its `previous` line is the digest of the 2026-12-17 catalog.
+
+1.1.5 also has new install media, published as the release `1.1.5` of
+`amigaux/amix-media`. The build ran the media step, so the lock has their
+lines (`media-tools`, `media-epoch` and a `media` line per file). The media
+start from the RAM-disk images of the `media-ramdisk-1.1.5` distfiles. The
+ready installed disk images are made from these media in emulation and have
+no lines.
+
 ## The format
 
 Text, one item per line, fields separated by single spaces. The first line

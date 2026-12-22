@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-22 — docs/WHATS-NEW.md: GNU MP in 1.1.5 (7a0ebcb9)
+
+GNU MP 6.3.0-1, new, contributed by SonnyJim.
+
 ## 2026-12-22 — docs: WHATS-NEW has 1.1.4 and the package updates after it (b0ab0ea1)
 
 docs/WHATS-NEW.md has the 1.1.4 release and each package update after it, 2026-12-01 to 2026-12-17.

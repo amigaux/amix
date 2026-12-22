@@ -29,6 +29,7 @@ In preparation, not released. A point release with new install media and ready i
 - An A1200 with a TF1260 starts again: the Z3660 drivers no longer write to the Z3660's fixed memory window before they know a Z3660 is there (`z3660scsi-k30`, `z3660scsi-k46` 1.0.0-10, `z3660eth-k30`, `z3660eth-k46` 1.0.0-14, with `kbootset` 1.1.0.261221-52). One line in `/etc/conf/modreg.local.d/z3660-window` sets the window's probe for both drivers.
 - The 68030 installer starts with the CD drive at any SCSI id of an A3000's own controller, and repair asks for the disc to be taken out before it looks for disks.
 - The media install the packages published since 1.1.4, among them `apkg` 0.3.18.4, `dropbear` 2026.94-12 with `sftp-server` 10.6p2-1, `libsockfix` 1.0-2 and `x11r6.3` 6.3-17.s.
+- GNU MP, the arbitrary-precision arithmetic library, for programs built with the GCC 14 cross-toolchain, with `gmp-test` to check it (`gmp` 6.3.0-1, new, contributed by SonnyJim); it needs an FPU.
 
 ## Package updates, 2026-12-17
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-22 — 1.1.5 release notes: gmp and the Tested section; writable ready-image zips (7a0ebcb9, e62bcd0b)
+
+- Release notes: GNU MP 6.3.0-1, and the Tested section from the release-media rows (full installs, the six ready images, the update with apkg from 1.1.4).
+- release-files.sh: a ready-image zip unzips to a writable image (zip -X under TZ=UTC, entry 0644, a writable-unzip check).
+
 ## 2026-12-22 — the four installer RAM disks made again for 1.1.5 (4634b29b, a8857358)
 
 The four installer RAM disks are made again for 1.1.5 (media-ramdisk-1.1.5: rdm-k30-1.1.5, rdm-k46-1.1.5, ni-k30-1.1.5, ni-k46-1.1.5) from the release line with amix-base 1.0-55 and sftp-server; ni-k30 grows to 6400 KiB (23.0 % free), ni-k46 stays at 6656 KiB (21.6 %). The 1.1.5 notes name the Z3660 firmware file z3660-firmware-1.1.5-E459ECAE.bin and amix-base 1.0-55. Tested in emulation: network installs on the 68030 line at 16 and 32 MB and on the 68040/060 line; on a 68030 A3000 the CD install with the drive at id 0 and 5 and repair with the disc removed.

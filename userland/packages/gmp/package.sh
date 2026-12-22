@@ -4,6 +4,7 @@ NAME=gmp
 PKG=gmp
 VERSION=6.3.0
 PKGREV=1
+SOURCE_EPOCH=1797871662   # the -1 build of record (42414d04), kept when only docs or build scripts change
 
 SUMMARY="GNU MP arbitrary-precision arithmetic library"
 DESC="GNU MP static multiprecision arithmetic library and development header for AMIX, with /opt/amix/bin/gmp-test, a check of the installed library."
