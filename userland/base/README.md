@@ -78,6 +78,7 @@ sh userland/base/display/test-display.sh    # xstart, display(4), the xdm step
 sh userland/base/syslog/test-syslogd.sh     # the syslogd boot step
 sh userland/base/net/test-ifparse.sh sh nawk    # the parser, under each awk
 sh userland/base/net/test-ifup.sh sh nawk       # ifup, ifdown and the hook
+sh userland/base/net/test-inetinit.sh           # the boot's ifup -a, retried
 sh userland/base/net/test-ntp.sh               # ntpsync and the ntp boot step
 sh userland/base/dhcpc/test-lease.sh           # dhcpc's lease: options, lines, hook
 sh userland/base/etc/test-profile.sh           # /etc/profile = stock + profile.add

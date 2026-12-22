@@ -7,6 +7,13 @@
 # (default 120), its output in /var/adm/rclog/ifup; then the two hooks kept
 # for instructions written for the stock system, /etc/inet/network-config
 # (sourced) and /etc/inet/rc.inet (run). Nothing else is written here.
+# A dhcpc pid file left by a reset is removed first: dhcpc takes any live
+# process named in it for a dhcpc that holds the interface. When a run ends
+# with no interface up and no dhcpc trying (on a slow machine the bound can
+# stop ifup before its dhcpc starts), "ifup -a" runs again after ifup_retry
+# seconds (default 30; always longer than rc_bg's grace), up to ifup_tries
+# runs in all (default 3). Running ifup again changes nothing already in
+# place.
 # stop: slink -u.
 #
 # The package declares its S/K links with it, so an update that installs the
@@ -15,21 +22,72 @@
 # MIT licence: /opt/amix/doc/amix-base/LICENSE (LICENSE at the top of the
 # repository).
 
+RC_SUBR=${RC_SUBR:-/usr/lib/amix/rc.subr}
+IFUP=${IFUP:-/usr/sbin/ifup}
+IFCONFIG=${IFCONFIG:-/usr/sbin/ifconfig}
+SLINK=${SLINK:-/usr/sbin/slink}
+IF_STATE=${IF_STATE:-/var/inet}
+IF_LEASES=${IF_LEASES:-/var/inet/dhcpc}
+INET_HOOKS=${INET_HOOKS:-/etc/inet}
+
 [ -d /usr/bin ] || exit 1		# /usr must be mounted
+
+# _in_num <key> <default> <min>: rc.conf's ifup_<key>, a number, else the
+# default; never below the minimum
+_in_num() {
+	_in_n=`rc_conf ifup $1 $2`
+	case "$_in_n" in
+	''|*[!0-9]*)
+		rc_log ifup "rc.conf: ifup_$1=$_in_n is not a number; using $2"
+		_in_n=$2
+		;;
+	esac
+	[ "$_in_n" -ge "$3" ] || _in_n=$3
+	echo $_in_n
+}
+
+# _in_dhcpc: does a dhcpc run for some interface?
+_in_dhcpc() {
+	for _in_p in "$IF_LEASES"/*.pid
+	do
+		[ -s "$_in_p" ] && kill -0 `cat "$_in_p"` 2>/dev/null && return 0
+	done
+	return 1
+}
 
 case "$1" in
 start)
 	# already started
-	/usr/sbin/ifconfig lo0 > /dev/null 2>&1 && exit 0
-	. /usr/lib/amix/rc.subr
-	rm -f /var/inet/ifup.primary
-	/usr/sbin/slink && /usr/sbin/ifconfig lo0 127.0.0.1 up
-	rc_bg `rc_conf ifup bound 120` ifup /usr/sbin/ifup -a
-	[ -f /etc/inet/network-config ] && . /etc/inet/network-config
-	exec /bin/sh /etc/inet/rc.inet
+	"$IFCONFIG" lo0 > /dev/null 2>&1 && exit 0
+	. "$RC_SUBR"
+	rm -f "$IF_STATE/ifup.primary" "$IF_LEASES"/*.pid
+	"$SLINK" && "$IFCONFIG" lo0 127.0.0.1 up
+	_in_bound=`_in_num bound 120 1`
+	_in_tries=`_in_num tries 3 1`
+	# the retry's wait outlasts rc_bg's grace, so a stopped run's timer has
+	# ended before the next run reuses its pid file
+	_in_g=`expr $RC_GRACE + 2`
+	_in_retry=`_in_num retry 30 $_in_g`
+	(
+		trap '' 1
+		_in_run=1
+		while :
+		do
+			rc_bg $_in_bound ifup "$IFUP" -a
+			wait
+			[ -s "$IF_STATE/ifup.primary" ] && break
+			_in_dhcpc && break
+			[ $_in_run -lt $_in_tries ] || break
+			_in_run=`expr $_in_run + 1`
+			rc_log ifup "no interface is up and no dhcpc is trying; ifup -a again in $_in_retry s (run $_in_run of $_in_tries)"
+			sleep $_in_retry
+		done
+	) < /dev/null > /dev/null 2>&1 &
+	[ -f "$INET_HOOKS/network-config" ] && . "$INET_HOOKS/network-config"
+	exec /bin/sh "$INET_HOOKS/rc.inet"
 	;;
 stop)
-	/usr/sbin/slink -u
+	"$SLINK" -u
 	;;
 *)
 	echo "usage: $0 start | stop" >&2
