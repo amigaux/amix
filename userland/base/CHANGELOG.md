@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — the boot's ifup -a runs again when the bound stopped it
+
+/etc/init.d/inetinit (S69inet) runs `ifup -a` again when a run ends with no interface up (no /var/inet/ifup.primary) and no dhcpc trying: after rc.conf's `ifup_retry` seconds (default 30), up to `ifup_tries` runs in all (default 3). Before, on a slow machine `ifup_bound` could stop the only run before the interface's dhcpc started, and the interface stayed without an address until `ifup` was run by hand. Running ifup again changes nothing already in place. dhcpc pid files left by a reset are removed before the first run: dhcpc takes any live process named in one for a dhcpc holding the interface. A late address is synced by the hourly ntpsync when the boot's `ntpsync -b` has stopped waiting. ifup(1M) updated. Tests: new test-inetinit.sh.
+
 ## 2026-12-22 — amix-base 1.0-55: the 1.1.5 release (5c7e8de0)
 
 amix-base 1.0-55: /etc/amigaux-release says amigaux 1.1.5; amigaux-release(4) and the README name 1.1.5. Nothing else changes. Tested in emulation on both kernel lines: the upgrade from 1.0-54 and fresh installs.

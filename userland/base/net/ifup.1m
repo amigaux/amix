@@ -30,7 +30,16 @@ every interface the installed network drivers find.
 The boot runs
 .B "ifup \-a"
 from
-.BR /etc/init.d/inetinit .
+.BR /etc/init.d/inetinit ,
+stopped after
+.B ifup_bound
+seconds (default 120).
+When a run ends with no interface up and no DHCP client trying, it runs
+again after
+.B ifup_retry
+seconds (default 30), up to
+.B ifup_tries
+runs in all (default 3).
 .PP
 For each interface,
 .B ifup
