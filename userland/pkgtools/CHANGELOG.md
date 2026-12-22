@@ -1,3 +1,7 @@
+## 2026-12-21 — test: the kbootset consumer test's hand change always changes the byte (pkgtools-rel 6eea9674)
+
+- The test's hand change to the kernel complements the byte instead of writing a constant; over the random fixture the constant changed nothing one run in 256 (seen on CI). No change to apkg.
+
 ## 2026-12-17 — test: T42 writes the kernel-space record before the installs (pkgtools-rel ce8903ec)
 
 - Written after them, the record could take the inode of a directory removed under fakeroot and look like one to pkgrm, so the guard test failed on filesystems that reuse inode numbers (red on CI only). pkgrm and the packages are unchanged.

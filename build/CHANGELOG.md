@@ -4,6 +4,10 @@
 
 - pkgbuild.sh stops, naming the hook and its exit status, when a recipe's configure_args or make_args hook fails; before, the package was built with only the options printed so far. The hook must end with status 0, and a command substitution inside an argument is assigned to a variable first (build/pkg/README.md). 12 new checks in test-pkgbuild (161/161).
 
+## 2026-12-21 — pkgbuild stops when an options hook fails (a1266ca5)
+
+- pkgbuild stops when a recipe's configure_args or make_args hook fails, naming the hook and its exit status. Before, such a build went on with only the options printed so far. No package changes.
+
 ## 2026-12-17 — COMPAT for packages that ship a static library (4ab6f096, bf1f53ec)
 
 - A staged .a now uses a listed COMPAT call when a member leaves it undefined; the archive holds no call's code (an archive with $AMIX_COMPAT_LIB's members is refused), the build records its calls in $BUILD/compat-left, and the program that links it lists them in its own COMPAT, which holds the one copy and ships the notices.

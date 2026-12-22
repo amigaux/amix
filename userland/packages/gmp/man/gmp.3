@@ -1,0 +1,87 @@
+.\" gmp.3 -- userland/packages/gmp.  MIT, see LICENSE in userland/packages.
+.TH GMP 3 "2026-12-21" "GMP 6.3.0" "Amix add-on libraries"
+.SH NAME
+gmp \- GNU MP, arbitrary-precision arithmetic
+.SH SYNOPSIS
+.nf
+.B #include <gmp.h>
+.PP
+.B m68k\-elf\-gcc \-I/opt/amix/include ... /opt/amix/lib/libgmp.a
+.fi
+.SH DESCRIPTION
+GMP computes with integers, fractions and floating-point numbers of any size;
+the only limit is memory.
+The package has the static C library and its header.
+The names of the functions tell what they work on:
+.TP
+.BR mpz_ ...
+integers
+.RB ( mpz_t )
+.TP
+.BR mpq_ ...
+fractions
+.RB ( mpq_t )
+.TP
+.BR mpf_ ...
+floating-point numbers of a chosen precision
+.RB ( mpf_t )
+.TP
+.BR mpn_ ...
+the low-level functions the others are built on
+.TP
+.BR gmp_printf ", " gmp_scanf " ..."
+formatted output and input, with the conversions
+.BR %Zd ,
+.B %Qd
+and
+.B %Ff
+for the three types
+.PP
+A variable is initialised before its first use and cleared after its last:
+.PP
+.nf
+	mpz_t n;
+
+	mpz_init(n);
+	mpz_ui_pow_ui(n, 2, 256);
+	gmp_printf("%Zd\en", n);
+	mpz_clear(n);
+.fi
+.PP
+The full manual is at https://gmplib.org/manual/.
+.SH NOTES
+A program that uses GMP needs a floating-point unit: a 68881 or 68882, or the
+one in a 68040 or 68060.
+This includes programs that work only with integers, because the division
+functions use a floating-point register.
+.PP
+The library is built with the GCC 14 cross compiler.
+The system's own
+.B cc
+can link programs that calculate and convert with
+.BR mpz_get_str .
+It cannot link the
+.B gmp_printf
+family, which needs
+.B snprintf
+and
+.BR vsnprintf ;
+the Amix C library has neither.
+.PP
+The licence is the LGPL version 3 or later, or the GPL version 2 or later, at
+your choice.
+A program that links this static library contains GMP: under the LGPL it says
+so, comes with both licence texts, and lets its user link it again with a
+changed GMP, which its source code or its object files make possible.
+.SH FILES
+.TP
+.B /opt/amix/include/gmp.h
+the header
+.TP
+.B /opt/amix/lib/libgmp.a
+the library
+.TP
+.B /opt/amix/doc/gmp
+the licence texts, README and NEWS
+.SH SEE ALSO
+.BR gmp\-test (1)

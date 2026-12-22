@@ -1,0 +1,38 @@
+#
+# prototype -- GMP 6.3.0 static library under /opt/amix.
+#
+i pkginfo
+
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+
+# Public C header.
+d none /opt/amix/include 0755 root sys
+f none /opt/amix/include/gmp.h 0644 root bin
+
+# Static library.
+d none /opt/amix/lib 0755 root sys
+f none /opt/amix/lib/libgmp.a 0644 root bin
+
+# The on-box check, linked against this libgmp.a.
+d none /opt/amix/bin 0755 root sys
+f none /opt/amix/bin/gmp-test 0755 root bin
+
+# Manual pages.
+d none /opt/amix/man 0755 root sys
+d none /opt/amix/man/1 0755 root sys
+f none /opt/amix/man/1/gmp-test 0644 root bin
+d none /opt/amix/man/3 0755 root sys
+f none /opt/amix/man/3/gmp 0644 root bin
+d none /opt/amix/man/whatis.d 0755 root sys
+f none /opt/amix/man/whatis.d/gmp 0644 root bin
+
+# Upstream documentation and licence texts; LICENSE.amix covers our own files.
+d none /opt/amix/doc 0755 root sys
+d none /opt/amix/doc/gmp 0755 root sys
+f none /opt/amix/doc/gmp/COPYING.LGPLv3 0644 root bin
+f none /opt/amix/doc/gmp/COPYINGv2 0644 root bin
+f none /opt/amix/doc/gmp/COPYINGv3 0644 root bin
+f none /opt/amix/doc/gmp/LICENSE.amix 0644 root bin
+f none /opt/amix/doc/gmp/NEWS 0644 root bin
+f none /opt/amix/doc/gmp/README 0644 root bin

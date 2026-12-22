@@ -1,0 +1,24 @@
+.\" gmp-test.1 -- userland/packages/gmp.  MIT, see LICENSE in userland/packages.
+.TH GMP-TEST 1 "2026-12-21" "GMP 6.3.0" "Amix add-on commands"
+.SH NAME
+gmp\-test \- check the installed GMP library on this machine
+.SH SYNOPSIS
+.B /opt/amix/bin/gmp\-test
+.SH DESCRIPTION
+.B gmp\-test
+is linked with the package's
+.B libgmp.a
+and compares its results with known values: a power of two in decimal,
+division with remainder, modular powers with an odd and an even modulus, a
+greatest common divisor, a modular inverse, a conversion to
+.B double
+and back, and the formatted output of a square root.
+.PP
+It prints one line for each check, beginning
+.B ok
+or
+.BR FAIL .
+.SH EXIT STATUS
+0 when every check passed, 1 otherwise.
+.SH SEE ALSO
+.BR gmp (3)

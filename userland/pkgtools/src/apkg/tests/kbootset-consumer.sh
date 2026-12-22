@@ -253,7 +253,13 @@ cmp -s "$WORK/st1" "$WORK/st2" && ok "the refused build left the store as it was
 mkcat 1.1.2; A update >/dev/null 2>&1
 OUT=$(A upgrade kernel-kd060a 2>&1); rc=$?
 [ $rc -eq 0 ] && ok "the next good upgrade commits again (rc 0)" || bad "upgrade (rc=$rc)" "$OUT"
-printf 'X' | dd of="$T/stand/k46/unix" bs=1 seek=1000 conv=notrunc 2>/dev/null
+# (complement the byte: the kernel is random, so a constant written over it
+# is the same byte one time in 256)
+v=$(od -An -tu1 -j 1000 -N 1 "$T/stand/k46/unix" | tr -d ' ')
+printf "\\$(printf %03o $((255 - v)))" \
+    | dd of="$T/stand/k46/unix" bs=1 seek=1000 conv=notrunc 2>/dev/null
+[ "$(cmp -l "$WORK/k3/unix" "$T/stand/k46/unix" | wc -l)" -eq 1 ] \
+    || bad "the hand change did not change exactly one byte"
 OUT=$("$WORK/bin/kbootset" -R "$T" --journal "$T/var/kbootset/journal" build 2>&1); rc=$?
 [ $rc -eq 4 ] && echo "$OUT" | grep -q "gate 1" \
     && ok "kbootset gate 1 refuses a member that no longer matches apkg's record" \

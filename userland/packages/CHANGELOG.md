@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-21 — gmp 6.3.0-1, new package (27fc2be2..d0285a2a)
+
+- gmp 6.3.0-1, new package contributed by SonnyJim: the GNU MP static library and header, with gmp-test, gmp(3) and gmp-test(1); 68060-safe plain C build.
+- Tested in emulation on the 68030 and 68060 kernels: install, the smoke tests, pkgchk and removal; GMP's own suite passes 176 of 178 programs (one skips itself, mpf/t-get_d stops in the test).
+
 ## 2026-12-17 — ncftp 3.2.7-3; openssl 3.5.10-2 pinned (557472c2..183dd1d9)
 
 - ncftp 3.2.7-3: the data connection keeps the system's receive buffer instead of raising it to 64 KB, so passive downloads are as fast as active ones (a 64 KB window lost segments and cost several seconds per transfer). -B and so-bufsize still set an explicit size; on 1.1 they are best left unset. 3.2.7-2 was not published; 3.2.7-3 replaces it.

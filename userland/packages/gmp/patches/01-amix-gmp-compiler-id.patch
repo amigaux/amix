@@ -1,0 +1,13 @@
+# Reason: Keep GMP's public compiler-identification macro free of
+# absolute toolchain and build-tree paths in AMIX package headers.
+--- a/gmp-h.in
++++ b/gmp-h.in
+@@ -2331,7 +2331,7 @@
+ };
+
+ /* Define CC and CFLAGS which were used to build this version of GMP */
+-#define __GMP_CC "@CC@"
++#define __GMP_CC "m68k-elf-gcc"
+ #define __GMP_CFLAGS "@CFLAGS@"
+
+ /* Major version number is the value of __GNU_MP__ too, above. */
