@@ -1,0 +1,15 @@
+PKG=bmhd46
+NAME=bigmighd-k46 0.1.2-1 - BigMig bigmigHD disk driver module (root class), k46 line
+ARCH=Amiga
+VERSION=0.1.2-1
+CATEGORY=system
+CLASSES=none
+VENDOR=amix
+PSTAMP=amix-bmhd46-0.1.2-1
+# Kernel space (amix-dlm C2-2, C3-5 sec 1, C4-2): a role=module entry of the
+# #ext kpkg block (line=k46), class root, never an ordinary entry.  Catalog
+# name bigmighd-k46, pkginst bmhd46; VERSION is the module's own release
+# (kernel/drivers/bigmighd/module/VERSION).  No k30 package: BigMig has no
+# 68030.
+APKG_DESC=The BigMig bigmigHD board (the MiSTer BigMig core's disk board: the .hdf disks and CD images the MiSTer serves) as a root-class kernel module for the 68040/68060 line module kernel kernel-k46-m: /etc/conf/mod.d/bigmighd.
+DESC=The kernel/drivers/bigmighd driver built as an amix-dlm kernel module for the 68040/68060 line: root class, loaded by the core's root pass when the bigmigHD board is present (match zorro:626d:01, rank zorro), so the root can be a bigmigHD disk.  It registers the board with sd as one card; sd unit = bigmigHD unit: 0-3 the four disk slots (512-byte sectors), 4-7 the four CD drives (2048-byte blocks).  One command at a time through the board's doorbell, polled, no interrupt.  A root on bigmigHD unit U is the root record "sd id=626d0100 base=00000000 unit=U slice=1".  No major and no device nodes of its own.  /etc/conf/modreg.d/bigmighd holds the package's defaults (none; comments only).  The package writes no boot store; after the install apkg runs kbootset build and commit (or prints the command when bootset=manual).  Tested on the BigMig core (MiSTer DE10-Nano) with the Emu68 firmware, not in an emulator.  MPL-2.0 OR MIT.

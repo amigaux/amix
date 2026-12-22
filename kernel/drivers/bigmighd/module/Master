@@ -1,0 +1,14 @@
+# bigmighd: the .moddata keys (amigaux kernel/dlm C3-1 section 3, C4-2 section 1)
+# and the definition line, as the ABI kit's mkmod reads a Master.
+# $class root: loaded by the core's root pass before the root is mounted, never
+# unloaded.  $match: the bigmigHD board, Zorro III AutoConfig 0x626D/0x01.
+# $rank zorro: sd's class 2 (C4-1 section 4), the argument _load passes to
+# sd_register.  No $majors: sd owns the disk majors.  k46 only: the driver maps
+# its doorbell with dev_kvmap, a k46 DDI name (and no 68030 runs on BigMig).
+$modtype misc
+$class root
+$match zorro:626d:01
+$rank zorro
+$unload never
+$desc bigmighd 0.1.2, bigmigHD (BigMig doorbell disk), root-class disk controller
+bigmighd	bigmighd
