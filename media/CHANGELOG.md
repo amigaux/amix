@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-22 — the four installer RAM disks made again for 1.1.5 (4634b29b, a8857358)
+
+The four installer RAM disks are made again for 1.1.5 (media-ramdisk-1.1.5: rdm-k30-1.1.5, rdm-k46-1.1.5, ni-k30-1.1.5, ni-k46-1.1.5) from the release line with amix-base 1.0-55 and sftp-server; ni-k30 grows to 6400 KiB (23.0 % free), ni-k46 stays at 6656 KiB (21.6 %). The 1.1.5 notes name the Z3660 firmware file z3660-firmware-1.1.5-E459ECAE.bin and amix-base 1.0-55. Tested in emulation: network installs on the 68030 line at 16 and 32 MB and on the 68040/060 line; on a 68030 A3000 the CD install with the drive at id 0 and 5 and repair with the disc removed.
+
+## 2026-12-22 — 1.1.5 in preparation: VERSION, sftp-server among the base packages, release notes draft (400fc34e, c686b18a, d6a0eea0)
+
+media/VERSION is 1.1.5 and the Buddha images README names 1.1.5. sftp-server is among the base packages, before dropbear, which depends on it from 2026.94-12. Trial netinstall RAM disks with it: ni-k46 at 6656 KiB 21.6 % free; ni-k30 needs 6400 KiB (23.0 %; 6144 KiB gives 19.7 % and is refused). media/docs/releases/1.1.5.md is the draft of the notes, with [OPEN] lines.
+
 ## 2026-12-21 — installer RAM disks remade; no raw source probe; repair asks for the disc out (7ca3de71, 143a6a41)
 
 The four installer RAM disks are remade (media-ramdisk-1.1.4: rdm-k30-1.1.4, rdm-k46-1.1.4, ni-k30-1.1.4-2, ni-k46-1.1.4-2). The installer no longer reads SCSI units 0 and 5 as disks in search of a source: on a 68030 A3000's own SCSI, a CD there stopped it before the keymap menu. Repair asks for the disc to be taken out before it looks for disks. The netinstall images carry z3660eth 1.0.0-14 and kbootset 1.1.0.261221-52.

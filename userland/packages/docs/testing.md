@@ -5,9 +5,10 @@ ready-installed 68030 disk image from the release, and a ready machine file from
 page takes a package from `make recipes/<name>` to the test lines you paste into your pull request.
 
 Every command on this page was run as written, in December 2026, on a Linux x86-64 host. The run
-used Amiberry 8.5.0, the 1.1.4 image and the `bzip2` package. `tests/smoke.sh` is required in
-every new package, also in a first pull request; only running it on an Amix system (this page) is
-optional there, as the maintainers run every package on Amix when they merge
+used Amiberry 8.5.0, the 1.1.4 image and the `bzip2` package; the commands below name the 1.1.5
+image, the current release. `tests/smoke.sh` is required in every new package, also in a first
+pull request; only running it on an Amix system (this page) is optional there, as the maintainers
+run every package on Amix when they merge
 ([`first-package.md`](first-package.md#9-man-pages-the-smoke-test-and-the-readme) §9).
 
 ## What you need
@@ -56,17 +57,16 @@ For a later release, take its AppImage from the releases page instead.
 
 The ready-installed 68030 image is in the
 [latest release of amigaux/amix-media](https://github.com/amigaux/amix-media/releases/latest), as
-`amix-<version>-k30-4g.zip`, with a `SHA256SUMS` file. With 1.1.4, the latest release when this
-page was written:
+`amix-<version>-k30-4g.zip`, with a `SHA256SUMS` file. For 1.1.5:
 
 ```sh
-curl -LO https://github.com/amigaux/amix-media/releases/download/1.1.4/amix-1.1.4-k30-4g.zip
-curl -LO https://github.com/amigaux/amix-media/releases/download/1.1.4/SHA256SUMS
+curl -LO https://github.com/amigaux/amix-media/releases/download/1.1.5/amix-1.1.5-k30-4g.zip
+curl -LO https://github.com/amigaux/amix-media/releases/download/1.1.5/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
-unzip amix-1.1.4-k30-4g.zip
+unzip amix-1.1.5-k30-4g.zip
 ```
 
-`sha256sum` must print `OK` for the zip. The zip holds the disk image `amix-1.1.4-k30-4g.img`.
+`sha256sum` must print `OK` for the zip. The zip holds the disk image `amix-1.1.5-k30-4g.img`.
 
 ## 3. Get the machine file and check your Kickstart
 
@@ -81,7 +81,7 @@ sha1sum kickstart-a3000-2.04.rom          # your ROM image's name
 
 The SHA-1 must be the one in the first lines of the `.uae` file. Then edit the file: replace the
 two `/path/to/` paths, on the `kickstart_rom_file=` and `hardfile2=` lines, with the full paths of
-your ROM image and of `amix-1.1.4-k30-4g.img`. Change no other line.
+your ROM image and of `amix-1.1.5-k30-4g.img`. Change no other line.
 
 The file's two `slirp_redir=` lines forward the host's port 2222 to the machine's SSH server and
 port 2323 to its telnet. How this network works:
@@ -241,7 +241,7 @@ Paste into the pull request:
 
 - the emulator's name and version, for example Amiberry 8.5.0;
 - the machine's `uname -a`: the first line of `run.log`, `== guest: …`;
-- the disk image's name, for example `amix-1.1.4-k30-4g`, and whether you ran `apkg upgrade`;
+- the disk image's name, for example `amix-1.1.5-k30-4g`, and whether you ran `apkg upgrade`;
 - the `RES` lines of `run.log`.
 
 Also write the result in your package's README, under **Test result**
@@ -260,7 +260,7 @@ Also write the result in your package's README, under **Test result**
 - **Amiberry shows "First-run setup: Only the bundled AROS fallback was detected".** Ignore it and
   press Start; the `.uae` file names your ROM.
 - **The first start stops.** amigaux.org's emulator page says a read-only image cannot be started,
-  and gives `chmod u+w amix-1.1.4-k30-4g.img` for it. The 1.1.4 zip unpacked writable in the run
+  and gives `chmod u+w amix-1.1.5-k30-4g.img` for it. The 1.1.4 zip unpacked writable in the run
   behind this page, so this was not needed and is untested here.
 - **Amiberry closed after a large `ping` from the machine.** Amiberry 8.5.0 does that with a 4000
   byte packet; keep `ping` to its usual size.

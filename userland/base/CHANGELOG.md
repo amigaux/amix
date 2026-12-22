@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-22 — amix-base 1.0-55: the 1.1.5 release (5c7e8de0)
+
+amix-base 1.0-55: /etc/amigaux-release says amigaux 1.1.5; amigaux-release(4) and the README name 1.1.5. Nothing else changes. Tested in emulation on both kernel lines: the upgrade from 1.0-54 and fresh installs.
+
 ## 2026-12-15 — amix-base 1.0-54: what the boot starts gets a login's file size limit (433ec9a1, 9cb32eef, 81b1f3e6)
 
 What the boot starts (rc, cron, inetd's rsh and rexec, dropbear's ssh sessions, the display manager's sessions) gets the file size limit of a login, ULIMIT in /etc/default/login (4194303 blocks, 2 GiB, soft and hard), in place of the kernel's 256 MiB. /etc/inittab runs ten entries through the new /sbin/initlimit (initlimit(1M)); the console getty runs as shipped and the console login is as before. With no file, no ULIMIT line or a bad value nothing is changed and the command still runs. An edited /etc/inittab is kept: the new one is /etc/inittab.new and the update says so. In effect from the next boot. A client that the CDE session starts gets the soft limit; its hard limit stays unlimited. default(4) and inittab(4) updated. SOURCE_EPOCH is pinned (md5 65ff7a58908848d4aab8ba82d013ebc3). Rows on k30 and k46: the update from 1.0-49, ssh, cron, rsh, dtlogin and xdm sessions, an edited inittab, a missing or bad /etc/default/login, a fresh 1.1.4 netinstall then upgrade.

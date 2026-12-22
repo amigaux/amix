@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-22 — testing page names the 1.1.5 image; NOTICE lists openssl and wget (d4d806f9)
+
+- docs/testing.md names the 1.1.5 ready image.
+- NOTICE gains the licence lines of openssl and wget.
+
 ## 2026-12-21 — gmp 6.3.0-1, new package (27fc2be2..d0285a2a)
 
 - gmp 6.3.0-1, new package contributed by SonnyJim: the GNU MP static library and header, with gmp-test, gmp(3) and gmp-test(1); 68060-safe plain C build.

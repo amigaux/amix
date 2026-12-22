@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-22 — docs: WHATS-NEW has 1.1.4 and the package updates after it (b0ab0ea1)
+
+docs/WHATS-NEW.md has the 1.1.4 release and each package update after it, 2026-12-01 to 2026-12-17.
+
+## 2026-12-22 — docs/WHATS-NEW.md: 1.1.5, in preparation (3aa22637)
+
 ## 2026-12-21 — pkgbuild stops when a recipe's argument hook fails (164d1f2c)
 
 - pkgbuild.sh stops, naming the hook and its exit status, when a recipe's configure_args or make_args hook fails; before, the package was built with only the options printed so far. The hook must end with status 0, and a command substitution inside an argument is assigned to a variable first (build/pkg/README.md). 12 new checks in test-pkgbuild (161/161).

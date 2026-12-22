@@ -21,11 +21,109 @@ Plans, with no dates; they may change.
 - Fast RAM at or above 1 GiB on the 68030 and 68040/68060, which opens the Blizzard 1230-IV/1240/1260, TF536, TF330 and ACA cards.
 - `crash` and `adb` on the 68040/68060 kernel, as a boot option.
 
-## Package update, 2026-12-13
+## 1.1.5
+
+In preparation, not released. A point release with new install media and ready installed disk images. Its packages go into the 1.1 repository (`http://pkg.amigaux.org/1.1`), and a 1.1 to 1.1.4 system takes them in place with `apkg`. Release notes: `media/docs/releases/1.1.5.md`.
+
+- An A1200 with a TF1260 starts again: the Z3660 drivers no longer write to the Z3660's fixed memory window before they know a Z3660 is there (`z3660scsi-k30`, `z3660scsi-k46` 1.0.0-10, `z3660eth-k30`, `z3660eth-k46` 1.0.0-14, with `kbootset` 1.1.0.261221-52). One line in `/etc/conf/modreg.local.d/z3660-window` sets the window's probe for both drivers.
+- The 68030 installer starts with the CD drive at any SCSI id of an A3000's own controller, and repair asks for the disc to be taken out before it looks for disks.
+- The media install the packages published since 1.1.4, among them `apkg` 0.3.18.4, `dropbear` 2026.94-12 with `sftp-server` 10.6p2-1, `libsockfix` 1.0-2 and `x11r6.3` 6.3-17.s.
+
+## Package updates, 2026-12-17
+
+Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.4 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.
+
+- OpenSSL runs RSA, P-256 and ChaCha20-Poly1305 1.3 to 1.8 times as fast on the 68030 and 68060 (`openssl` 3.5.10-2), and `wget` built on it makes HTTPS connections 9–13 % faster (`wget` 1.25.0-2).
+- `ncftp` 3.2.7-3: passive uploads arrive whole, passive downloads are as fast as active ones, and passive mode is the default again.
+- A `connect()` on a socket made non-blocking with `O_NONBLOCK` works as with `O_NDELAY`; the stock library lost the first data written (`libsockfix` 1.0-2).
+
+## Package updates, 2026-12-16
+
+Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.4 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.
+
+- `wget` 1.25.0-1: HTTP, HTTPS and FTP downloads, with verified HTTPS out of the box (it brings `ca-cert`); it needs an FPU.
+- OpenSSL 3.5, the `openssl` command and the static libraries for building programs (`openssl` 3.5.10-1, UFS only); it needs an FPU.
+- Mozilla's CA root certificates as OpenSSL's default bundle (`ca-cert` 2026.11.20-1).
+- NcFTP, an FTP client with its batch and bookmark tools (`ncftp` 3.2.7-1); it needs an FPU.
+- The game dopewars, single-player and over the network (`dopewars` 1.4.8-1).
+- What the boot starts (cron, rsh and rexec, SSH sessions, the display manager's sessions) gets a login's file size limit, 2 GiB, in place of the kernel's 256 MiB (`amix-base` 1.0-54).
+- `apkg remove` keeps a kernel module that another installed module depends on, and says what to remove first (`apkg` 0.3.18.4).
+
+## Package update, 2026-12-15
+
+Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.4 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.
+
+- The engine's `pkgrm` keeps the essential and kernel-space packages unless given `-E`; one `apkg upgrade` from 1.1.4 lays the engine, then apkg (`APKGENG` 1.12.13, `apkg` 0.3.18.3).
+
+## Package updates, 2026-12-13
 
 Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.4 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.
 
 - SFTP for dropbear: OpenSSH's `scp` and `sftp` now work against Amix (`sftp-server` 10.6p2-1, `dropbear` 2026.94-12); after upgrading dropbear, run `apkg install sftp-server`. Tested in emulation only.
+- GNU nano, the editor (`nano` 9.3-1).
+- `watch`, which runs a command at an interval and prints its output (`watch` 0.4.0-1).
+- thttpd, a small HTTP server, off until `/etc/rc.conf` says `thttpd=yes` (`thttpd` 2.29-1).
+
+## Package updates, 2026-12-11
+
+Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.4 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.
+
+- The X server no longer hangs when a local program connects just as the last other one leaves (`x11r6.3` 6.3-17.s).
+- CDE's File Manager no longer freezes at the front panel's Home icon or after a typed path (`cde` 2.5.3-5.s).
+- With a ZZ9000 in Zorro III mode on a 68040 or 68060, the display driver leaves the kernel room in its address space while X runs; before, programs and package upgrades could fail there (`z3660rtg-k46` 1.1.2-5).
+
+## Package update, 2026-12-10
+
+Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.4 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.
+
+- Installs survive a power cut: what the engine writes is on the disk before it is committed, and a cut while apkg updates its own engine is put right by the next `apkg upgrade` or `apkg recover` (`apkg` 0.3.18.2, `APKGENG` 1.12.12).
+- `kbootset check` names the device numbers an older boot generation lacks in a note instead of failing (`kbootset` 1.1.0.261209-51).
+
+## Package update, 2026-12-09
+
+Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.4 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.
+
+- After a disk controller is added or removed, a `/etc/vfstab` line whose disk was renamed is held instead of mounted wherever the old name now points, and the root disk's swap is kept under its new name (`amix-base` 1.0-49).
+- `kbootset` says a swap shortage as such, with what to do, and needs much less memory for a build or a commit (`kbootset` 1.1.0.261209-50).
+- Python's regular expressions that begin with two or more literal characters find text holding characters from U+0100 to U+FFFF again (`python3` 3.11.18-7).
+- `dbclient` works with its input from `/dev/null`, and a short command run on a pty keeps its output (`dropbear` 2026.94-11).
+
+## Package update, 2026-12-08
+
+Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.4 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.
+
+- Users other than root can log in over SSH, and an upgrade restarts a running server (`dropbear` 2026.94-9).
+
+## Package updates, 2026-12-07
+
+Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.4 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.
+
+- The boot's swap step adds a swap slice only on the root disk; before, after the disks were renumbered, it could take another disk's slice as swap and overwrite it (`amix-base` 1.0-44).
+- An SSH session runs without a pty when none can be had (`dropbear` 2026.94-8).
+- The system log starts on every boot, also when its old pid file names another process (`syslog` 1.0-3).
+
+## Package update, 2026-12-06
+
+Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.4 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.
+
+- A faster start: on a 1.1.4 system with 64 MB, from the loader to the login prompt in 35 s instead of 87 s on the 68030 kernel, and in about 60 s instead of 82 s on the 68040/68060 kernel, in emulation (`kbootset` 1.1.0.261206-49, `amix-base` 1.0-42).
+
+## Package update, 2026-12-01
+
+Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.4 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.
+
+- `xstart` run by a user other than root on a graphics card stops and says why: X on the card starts only as root (`amix-base` 1.0-41).
+
+## 1.1.4
+
+Released 2026-11-30: a point release with new install media and ready installed disk images. Its packages go into the 1.1 repository (`http://pkg.amigaux.org/1.1`), and a 1.1 to 1.1.3 system takes them in place with `apkg`.
+
+- The MNT ZZ9000's Ethernet on the install media and on every installed system (`zz9knet-k30`, `zz9knet-k46` 1.1.0-1): a fresh install on a machine whose only network card is a ZZ9000 comes up with the network, and the first-boot dialog offers `zzn0` and asks for its station address. The driver works with MNT's own ZZ9000 firmware and BlitterStudio's 2.8.0–2.9.1. Tested in emulation only.
+- Six ready installed disk images, for the 68030 and the 68040/68060 lines each: 4g for the Z3660 and the A3000's own SCSI, ide-2g for the IDE master of an A1200 or A4000, buddha-2g for the first port of a Buddha.
+- The fixed socket libraries (`libsockfix` 1.0-1) on every new install.
+- `apkg info`, `apkg list` and `apkg search` describe each kernel module package, and installing from a CD asks for it on `/cd` (`apkg` 0.3.18).
+- A command run over SSH finds the same programs a login does (`dropbear` 2026.94-7).
+- The installer's swap question on an 8 MB 68030 warns past 107 MB, what the kernel can use at that memory.
 
 ## Package update, 2026-11-29
 
