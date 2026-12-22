@@ -3,9 +3,9 @@
 Changes to the shared kernel/drivers README and the fork pins. Each source driver keeps its own CHANGELOG in its
 directory.
 
-## 2026-12-22 — README row for bigmighd
+## 2026-12-22 — README rows for bigmighd and mistershare
 
-The README lists bigmighd, the BigMig core's bigmigHD disk board (k46 only), among the source drivers; it keeps its own LICENSE (MPL-2.0 OR MIT).
+The README lists bigmighd, the BigMig core's bigmigHD disk board, and mistershare, its MiSTer Share as the read-only filesystem type mshare (both k46 only), among the source drivers; each keeps its own LICENSE (MPL-2.0 OR MIT).
 
 ## 2026-11-20 — va2000 1.1.0-3: run on a real card on the 68040/68060 line (76faeba2)
 

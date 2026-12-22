@@ -1,0 +1,15 @@
+PKG=mshare46
+NAME=mistershare-k46 0.1.3-1 - the MiSTer Share filesystem module (demand class, read-only), k46 line
+ARCH=Amiga
+VERSION=0.1.3-1
+CATEGORY=system
+CLASSES=none
+VENDOR=amix
+PSTAMP=amix-mshare46-0.1.3-1
+# Kernel space (amix-dlm C2-2, C3-5 sec 1, C4-6): a role=module entry of the
+# #ext kpkg block (line=k46), class demand, never an ordinary entry.
+# Catalog name mistershare-k46, pkginst mshare46; VERSION is the module's
+# own release (kernel/drivers/mistershare/module/VERSION).  No k30 package:
+# BigMig has no 68030.
+APKG_DESC=mistershare, the MiSTer Share of the BigMig core (the folder the MiSTer exports to the Amiga, SHARE: under AmigaOS), read-only, as a demand-class kernel module for the 68040/68060 module kernel kernel-k46-m, loaded at its first mount: /etc/conf/mod.d/mistershare.  The mount helper is the package mshare.
+DESC=The kernel/drivers/mistershare filesystem built as an amix-dlm kernel module for the 68040/68060 line: demand class, loaded at its first mount (mount -F mshare), registered as filesystem type mshare (vfs_register); reads the MiSTer Share through the window BigMig's Main serves at 0xDD4000 (directories, files, sizes and times, statvfs); every write is refused (EROFS); never unloaded.  It needs a module kernel of kabi minor 4 or later.  The mount helper /usr/lib/fs/mshare/mount is in the userland package mshare.  No major and no device nodes of its own.  /etc/conf/modreg.d/mistershare holds the package's defaults (none; comments only); uid=, gid= and probe= go in /etc/conf/modreg.local.d/mistershare.  The package writes no boot store; after the install apkg runs kbootset build and commit (or prints the command when bootset=manual).  Its code ran on the BigMig core (MiSTer DE10-Nano) as a root-class module; this demand-class build has not run on a board yet.  MPL-2.0 OR MIT.
