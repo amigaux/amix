@@ -2860,6 +2860,58 @@ lrow l6 'memcap=1G' >/dev/null
 check "an unusable memcap= refuses the package" \
     bash -c "! grep -q '^#kpkg kernel-kd060a ' '$S33/l6/stg/catalog' && grep -q 'unusable memcap=' '$WORK/t33l-l6.err'"
 
+# ---------------------------------------------------------------- T33c ---
+# cpu= (C3-3 section 3.4): a list naming a CPU outside the line's own needs
+# loader 6 (an older loader boots a k30 generation on a 68030 only), so the
+# row's !loader-min= is at least 6; a list within the line's own, a shorter
+# one included, raises nothing; the higher of it and memcap='s wins; a list
+# kbootset's gate 2 refuses SKIPs the kernel.
+echo "T33c: a kernel row's !loader-min= from the sidecar's cpu="
+lrow30() { # lrow30 <name> <sidecar extra lines>: the same for a k30 kernel
+    mkdir -p "$S33/$1/src/stand/k30" "$S33/$1/stg/kernel"
+    cp "$S25/src/stand/k46/unix" "$S33/$1/src/stand/k30/unix"
+    sidecar25 "$S33/$1/src/stand/k30/kabi"
+    sed -i -e 's/^line=k46$/line=k30/' -e "s/^loader-min=1\$/loader-min=${LMIN:-1}/" \
+        "$S33/$1/src/stand/k30/kabi"
+    [ -z "$2" ] || printf '%s\n' "$2" >> "$S33/$1/src/stand/k30/kabi"
+    printf 'DIR /stand\nDIR /stand/k30\nCOPY /stand/k30/unix %s\nCOPY /stand/k30/kabi %s\n' \
+        "$S33/$1/src/stand/k30/unix" "$S33/$1/src/stand/k30/kabi" |
+        python3 "$MKDS" "$S33/$1/stg/kernel/KERNKD30-1.1.0.pkg" KERNKD30 1.1.0
+    printf 'KERNKD30: kernel-kd030a\n' > "$S33/$1/stg/names.conf"
+    python3 "$GEN" "$S33/$1/stg" >/dev/null 2>"$WORK/t33c-$1.err"
+    grep '^#kpkg kernel-kd030a ' "$S33/$1/stg/catalog" |
+        sed -e 's/^.* pin=[^ ]*//' -e 's/ size=.*$//'
+}
+check "k30 without cpu=: the row as before" test "$(lrow30 c0 '')" = ""
+check "k30 row says line=k30" \
+    bash -c "grep -q '^#kpkg kernel-kd030a 1.1.0 role=kernel line=k30 ' '$S33/c0/stg/catalog'"
+check "k30 cpu=68030 (the line's own): nothing" test "$(lrow30 c1 'cpu=68030')" = ""
+check "k30 cpu=68030 68040 68060: !loader-min=6" \
+    test "$(lrow30 c2 'cpu=68030 68040 68060')" = " !loader-min=6"
+check "k30 cpu=68040 (none of the line's own): !loader-min=6" \
+    test "$(lrow30 c3 'cpu=68040')" = " !loader-min=6"
+check "k30 cpu= outside with memcap= above 1 GiB (5): 6 wins" \
+    test "$(lrow30 c4 "$(printf 'memcap=0x60000000\ncpu=68030 68040 68060')")" = " !loader-min=6"
+check "k30 cpu= outside with loader-min=7 (the sidecar's own): 7 wins" \
+    test "$(LMIN=7 lrow30 c5 'cpu=68030 68060')" = " !loader-min=7"
+check "k30 cpu= of the line with memcap= above 1 GiB: memcap's 5" \
+    test "$(lrow30 c6 "$(printf 'memcap=0x60000000\ncpu=68030')")" = " !loader-min=5"
+check "k30 cpu= outside with idmap=0x80000000: no loader-gain= at or below 6" \
+    test "$(lrow30 c7 "$(printf 'memcap=0x20000000\nidmap=0x80000000\ncpu=68030 68040')")" = " !loader-min=6"
+check "k46 cpu=68040 68060 (the line's own): nothing" \
+    test "$(lrow c8 'cpu=68040 68060')" = ""
+check "k46 cpu=68040 (a shorter list): nothing" test "$(lrow c9 'cpu=68040')" = ""
+check "k46 cpu=68030 68040 68060: !loader-min=6" \
+    test "$(lrow c10 'cpu=68030 68040 68060')" = " !loader-min=6"
+check "k46 cpu= outside with memcap= at 1 GiB (4): 6 wins" \
+    test "$(lrow c11 "$(printf 'memcap=0x40000000\ncpu=68030 68040 68060')")" = " !loader-min=6"
+for c in "c12 " "c13 68030  68040" "c14 68040 68030" "c15 68030 68030" "c16 68020" "c17 68030,68040"; do
+    n=${c%% *} v=${c#* }
+    lrow30 "$n" "cpu=$v" >/dev/null
+    check "k30 cpu='$v' is refused, the package SKIPped" \
+        bash -c "! grep -q '^#kpkg kernel-kd030a ' '$S33/$n/stg/catalog' 2>/dev/null && grep -q 'unusable cpu=' '$WORK/t33c-$n.err'"
+done
+
 # ---------------------------------------------------------------- T33k ---
 # A kernel row's kabi-min= (C2-2): copied from the sidecar as it is, on a
 # module kernel's row only when the sidecar has it; anything but a tag of

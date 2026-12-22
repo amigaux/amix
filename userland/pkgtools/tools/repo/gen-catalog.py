@@ -137,12 +137,14 @@
 # and a conf line that differ refuse the package; neither, no key.
 # A kernel row's loader keys (C2-2) come from the same sidecar: the
 # lowest loader version that composes a generation with it, max(loader-min=,
-# 4 with a memcap= record, 5 with a memcap= above 1 GiB), is written as
+# 4 with a memcap= record, 5 with a memcap= above 1 GiB, 6 with a cpu= list
+# naming a CPU outside the line's own, C2-2 version 12), is written as
 # !loader-min=<n>, a mandatory key every apkg before 0.3.25 refuses, and the
 # version it gains from (5 for idmap=0x80000000), when above that, as the
 # plain loader-gain=<n> every earlier apkg ignores.  Neither is written at or
 # below --loader-base, so a row without them reads as it always did; a
-# sidecar value that is not a number refuses the package.
+# sidecar value that is not a number, or a cpu= that is not a list as
+# kbootset's gate 2 takes it, refuses the package.
 # A module row's kbootset= (C2-2 v7) comes from the package's pkginfo
 # parameter APKG_KBOOTSET, else from a kbootset.conf line for that name and
 # version (a module published before the parameter); both and different
@@ -799,19 +801,41 @@ def kabi_min(keys):
 
 
 # The loader a kernel needs and the loader it gains from (C2-2), from
-# its own sidecar: loader-min=, memcap= and idmap= (C3-3
+# its own sidecar: loader-min=, memcap=, idmap= and cpu= (C3-3
 # section 3.1 and 3.2).  A memcap record needs loader 4, one above 1 GiB
 # loader 5; a 2 GiB identity map boots on loader 4 but uses the memory
-# above 1 GiB only from loader 5.
+# above 1 GiB only from loader 5.  A cpu= list (C3-3 section 3.4; C2-2
+# version 12) naming a CPU outside the line's own needs loader 6: an older
+# loader goes by the line and boots a k30 generation on a 68030 only, as
+# kbootset raises the generation's loader-min to 6 for it.  A list within
+# the line's own, a shorter one included, raises nothing.
 LOADER_MEMCAP = 4
 LOADER_MEMCAP2G = 5
 LOADER_IDMAP2G = 5
+LOADER_CPULIST = 6
+CPUS = ("68030", "68040", "68060")
+LINE_CPUS = {"k30": ("68030",), "k46": ("68040", "68060")}
 ONE_GIB = 0x40000000
 TWO_GIB = 0x80000000
 # --loader-base's default: the loader the oldest install media of a kernel
 # with a memcap record writes; the 1.1 kernels need less, so their rows
 # never carry the keys
 LOADER_BASE = 4
+
+
+def cpu_list(path, keys):
+    """C3-3 section 3.4: the sidecar's cpu= as a tuple, () without one;
+    Malformed for a value kbootset's gate 2 refuses (not one or more of
+    68030, 68040 and 68060, in that order, one space between)."""
+    v = keys.get("cpu")
+    if v is None:
+        return ()
+    cpus = tuple(v.split(" "))
+    if (v == "" or any(c not in CPUS for c in cpus) or
+            list(cpus) != sorted(set(cpus), key=CPUS.index)):
+        raise Malformed("kernel package: sidecar %s has an unusable "
+                        "cpu=%r (C3-3 section 3.4)" % (path, v))
+    return cpus
 
 
 def loader_need(path, keys):
@@ -836,6 +860,8 @@ def loader_need(path, keys):
         floor = max(floor, LOADER_MEMCAP)
         if memcap > ONE_GIB:
             floor = max(floor, LOADER_MEMCAP2G)
+    if any(c not in LINE_CPUS[keys["line"]] for c in cpu_list(path, keys)):
+        floor = max(floor, LOADER_CPULIST)
     gain = LOADER_IDMAP2G if idmap is not None and idmap >= TWO_GIB else 0
     return floor, (gain if gain > floor else 0)
 
