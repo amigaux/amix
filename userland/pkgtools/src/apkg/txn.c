@@ -28,9 +28,11 @@
  *
  * (version 2: <loader>, the loader= of a loader entry, C2-2 v3;
  *  version 3: <reckey>, the record's file name, C2-2 v4;
- *  version 4: <deps>, a kernel-space entry's !deps=, C2-2 §1.5 -- written
- *  only when a package has one, so every other journal stays version 3,
- *  which this apkg reads too, its <deps> "-")
+ *  version 4: <deps>, a kernel-space entry's !deps=, C2-2 §1.5, and from
+ *  0.3.34 a userland entry's catalog deps (for its deps record, install.c)
+ *  -- written only when a package has some, so a journal of packages
+ *  without dependencies stays version 3, which this apkg reads too, its
+ *  <deps> "-")
  *
  * Absent values are "-".  <hash> is the catalog's md5 (userland) or
  * sha256 (kernel space) of <staged>, or "-" when <staged> is not the
@@ -118,7 +120,9 @@ void txn_add(struct txn *t, const struct pkgent *e, const char *pkginst,
     /* the record file: the entry's pkginst= else its name (C2-2 v4 §2),
      * which is what struct pkgent's pkginst holds for kernel space */
     p->reckey = xstrdup(dash(e->kspace ? e->pkginst : NULL));
-    p->deps = e->kspace ? deps_field(e) : xstrdup("-");
+    /* the entry's dependencies: a kernel-space record's deps line, and
+     * for userland the deps record install_one writes (install.c) */
+    p->deps = deps_field(e);
 }
 
 void txn_free(struct txn *t)

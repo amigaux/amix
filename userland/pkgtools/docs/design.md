@@ -153,7 +153,7 @@ Options: -n dry-run, -f force (reinstall same version), -v verbose, -c <conffile
 - **admin file** shipped at `/var/apkg/admin`: `instance=quit`, all checks `nocheck`, `action=nocheck`,
   `mail=` as the last line and no `basedir=`, both for the stock engine
   ([stock-pkg-system.md](stock-pkg-system.md) §5); install runs `pkgadd -n -a /var/apkg/admin -d <file> <pkginst>`.
-- Exit codes: 0 ok, 1 usage/config, 2 network, 3 verify (also a malformed `APKG_FSTYPE`), 4 pkgadd/pkgrm failure (or installf recording a `--conf-new` default), 5 dep cycle/missing (and the kernel-space pre-flight, a UFS-only package on another filesystem, section 2b, and the removal of an essential package, section 2c), 6 kbootset error (status 1/2, or not runnable), 7 kbootset refusal (status 3/4: from apkg 0.3.19 the compose check's, before anything is installed, or the trigger's, after it, with the pending note `/var/apkg/kspace.pending`). Kernel space (apkg 0.3): NOTES.md 2026-10-25.
+- Exit codes: 0 ok, 1 usage/config, 2 network, 3 verify (also a malformed `APKG_FSTYPE`), 4 pkgadd/pkgrm failure (or installf recording a `--conf-new` default), 5 dep cycle/missing (and the kernel-space pre-flight, a UFS-only package on another filesystem, section 2b, the removal of an essential package, section 2c, and of a package an installed package depends on, section 2d), 6 kbootset error (status 1/2, or not runnable), 7 kbootset refusal (status 3/4: from apkg 0.3.19 the compose check's, before anything is installed, or the trigger's, after it, with the pending note `/var/apkg/kspace.pending`). Kernel space (apkg 0.3): NOTES.md 2026-10-25.
 - Host-testable: builds with `gcc -std=gnu89` on Linux (sockets are portable); tests run against
   `python3 -m http.server` + a fake pkgadd shim.
 
@@ -317,6 +317,53 @@ info` adds `Essential:   yes (APKG_ESSENTIAL=yes; remove and purge refuse it)`.
 **What is not stopped.** The engine ignores the parameter: stock and heirloom `pkgrm` remove an
 essential package like any other when asked to directly, and an apkg before 0.3.4 does not read
 it. The mark protects the path users take, not every path.
+
+### 2d. Packages an installed package depends on (apkg 0.3.34)
+
+**The problem.** A catalog entry's dependencies were used only on the way in: `apkg remove
+openssl` went through with a shared-library consumer installed, which then failed with "can't find
+libssl.so.3". Kernel space already had its answer (an installed kernel-space package's record
+keeps what its deps line names, `kspace_holds()`); userland had none.
+
+**The rule** (`src/apkg/install.c`, `udeps_holds()`, `cmd_remove()`). `remove`, `purge` and
+`remove --purge` refuse a package that an installed userland package outside the call depends on,
+**exit 5**, before the journal or `pkgrm`, also under `-n`. Each dependant is named,
+`apkg: wget 1.25.0-2.s (installed) needs openssl>=3.5.10-2.s: openssl stays`, then the way out,
+`apkg: openssl (pkginst OPENSSL) is needed by the installed package(s) above: remove them in the
+same call, or --force-depends removes it anyway`, then `apkg: nothing was removed`.
+- Removing the package with every package that needs it in one call goes through, in any order.
+- `--force-depends` (before the verb; dpkg's `--force-depends`) removes it anyway, with one
+  warning per dependant: `...; openssl is removed anyway (--force-depends), and wget is left
+  without it`. `-f` does not override.
+- A floor (`x>=1.2-2.s`) does not matter to a remove: what needs any version of it loses it.
+- Another installed instance of the same package (pkginst `x.2` beside `x`) that stays still
+  provides it.
+- An upgrade lays the new version over the installed instance with no `pkgrm`, and is not
+  affected; neither are installs.
+
+**What an installed package depends on** is read on the target, never fetched, so a remove works
+offline and goes by what was installed, not by what the repository serves today:
+1. its record `/var/apkg/deps/<pkginst>`, when its version is the installed one: three lines,
+   `name <catalog name>`, `version <version>`, `deps <the entry's deps field, "a>=1,b", "-" for
+   none>`. apkg writes it after each good `pkgadd` (install, upgrade, recover; never under `-n`;
+   via `.new` and a synced rename) from the transaction journal's entry, and deletes it with the
+   package;
+2. else, for a package installed before records were written, the local catalog's entry for its
+   pkginst at the installed version (`/var/apkg/catalog`, what the last `apkg update` fetched);
+3. else the `APKG_DEPS` of its installed `pkginfo`, when it has one (gen-catalog's input, after
+   the catalog entry because a `deps.conf` line wins over it there; no userland package carries
+   one today, so for them the catalog is the source before records);
+4. else the local catalog's entry of another version, then a record of another version (a
+   `pkgadd` typed by hand over it);
+5. else nothing is known, and the package counts as needing nothing.
+
+A kernel-space package is skipped here (its record is `kspace_holds()`'s). A dependency names a
+catalog name; the package removed answers to the name typed, its record's name, its catalog
+entry's name, its pkginst, and that pkginst in lower case (gen-catalog's default name), so an
+older package removed by pkginst with no catalog is still found.
+
+**What is not stopped.** The engine's `pkgrm` typed by hand does not read dependencies, and an
+apkg before 0.3.34 removes such a package as before.
 
 ## 3. contents-fsck (`src/contents-fsck/`)
 

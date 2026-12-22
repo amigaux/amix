@@ -13,7 +13,8 @@
  *   packages NAMED on the command line, never to their dependencies),
  *   -v verbose, -c <conffile>, -R <root>, -y / --conf-keep, --conf-new
  *   (conffile.c), --force-remove-essential (remove and purge of a package
- *   whose pkginfo says APKG_ESSENTIAL=yes, install.c).
+ *   whose pkginfo says APKG_ESSENTIAL=yes, install.c), --force-depends
+ *   (remove and purge of a package an installed one depends on, install.c).
  *
  * Option scanning is hand-rolled (design allows getopt or hand-rolled):
  * GNU getopt permutes argv while the SVR4 one does not, and identical
@@ -53,7 +54,8 @@ static void usage(void)
         "                      package; a kernel brings its modules, the\n"
         "                      loader and kbootset\n"
         "  remove [--purge] <name>...  pkgrm, one transaction; edited\n"
-        "                      config files stay; an essential package is\n"
+        "                      config files stay; an essential package, or\n"
+        "                      one an installed package depends on, is\n"
         "                      refused, and then nothing is removed\n"
         "  purge <name>...     remove, and delete their config files too\n"
         "  conffiles [list|resolve] [<name>]\n"
@@ -68,7 +70,9 @@ static void usage(void)
         "         -y or --conf-keep keep edited config files without asking,\n"
         "         --conf-new take every new config default (yours -> .old),\n"
         "         --force-remove-essential remove or purge an essential "
-        "package\n");
+        "package,\n"
+        "         --force-depends remove or purge a package installed ones "
+        "depend on\n");
 }
 
 /* ---------------- update ---------------- */
@@ -536,6 +540,8 @@ int main(int argc, char **argv)
                 opt_conf = CONF_NEW;
             } else if (strcmp(argv[i], "--force-remove-essential") == 0) {
                 opt_force_essential = 1;
+            } else if (strcmp(argv[i], "--force-depends") == 0) {
+                opt_force_depends = 1;
             } else {
                 warnx2("unknown option %s", argv[i]);
                 usage();

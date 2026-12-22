@@ -61,6 +61,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <fcntl.h>
 #include <dirent.h>
 #include <sys/types.h>
@@ -76,6 +77,13 @@
 /* ---------------- installed state ---------------- */
 
 int opt_force_essential = 0;   /* --force-remove-essential (main.c) */
+int opt_force_depends = 0;     /* --force-depends (main.c) */
+
+/* what installed userland packages depend on (below remove_plan) */
+static void udeps_write(const struct conf *cf, const char *pkginst,
+                        const char *name, const char *version,
+                        const char *deps);
+static void udeps_drop(const struct conf *cf, const char *pkginst);
 char **apkg_argv = NULL;       /* main()'s argv, for the re-exec */
 
 /* the value of parameter key (e.g. "VERSION") in the installed pkginfo,
@@ -1055,6 +1063,8 @@ static int remove_one(const struct conf *cf, const char *pkgrm,
     }
     if (key != NULL && kpkg_remove_record(cf, key) != 0)
         return EX_USAGE;
+    if (key == NULL)
+        udeps_drop(cf, pkginst);
     return EX_OK;
 }
 
@@ -1214,8 +1224,10 @@ static int install_one(const struct conf *cf, const char *pkgadd,
     if (step)
         engstep_end(cf);
     drop_saved_record(cf, pkginst);
-    if (!p->kspace)
+    if (!p->kspace) {
+        udeps_write(cf, pkginst, p->name, p->version, p->deps);
         return EX_OK;
+    }
     rc = kpkg_write_record_fields(cf, p->reckey, p->name, p->version,
                                   p->role,
                                   p->kline, p->kabi, p->pin, p->loaderv,
@@ -2216,6 +2228,325 @@ int cmd_upgrade(const struct conf *cf, struct catalog *cat,
     return rc;
 }
 
+/* ---------------- what installed packages depend on (0.3.34) ----------
+ *
+ * remove (and purge) refuses a package that an installed package depends
+ * on: it names those packages, and nothing is removed.  Removing the
+ * package together with every package that needs it, in one call, goes
+ * through, and --force-depends removes it anyway, naming what is left
+ * without it.  An upgrade lays the new version over the installed one
+ * (no pkgrm), so it is not affected.  A kernel-space package that needs
+ * it is kspace_holds' (its record's deps line); this is for the userland
+ * ones.
+ *
+ * What an installed userland package depends on is read on the target
+ * itself, so a remove works offline and goes by what was installed, not
+ * by what the repository serves today:
+ *  1. its deps record, <root>/var/apkg/deps/<pkginst>, when the record's
+ *     version is the installed one: lines "name", "version" and "deps"
+ *     (the catalog entry's deps field as laid, "a>=1,b", "-" for none),
+ *     written after each good pkgadd by apkg 0.3.34 and later, deleted
+ *     with the package;
+ *  2. else, for a package installed before such records, the local
+ *     catalog's entry for its pkginst at the installed version (the file
+ *     the last `apkg update` fetched: no network);
+ *  3. else the APKG_DEPS of its installed pkginfo, when it has one (what
+ *     the package itself declares; a deps.conf line wins over it in the
+ *     catalog, so it comes after the catalog's entry);
+ *  4. else the catalog's entry of another version, then a record of
+ *     another version (a pkgadd done outside apkg);
+ *  5. else nothing is known, and the package counts as needing nothing.
+ * A dependency names a catalog name; the package removed answers to the
+ * name given, its record's name, its catalog entry's name, its pkginst
+ * and that in lower case (gen-catalog's default name: an older package
+ * removed offline by its pkginst).  A floor ("x>=1.2") does not matter
+ * to a remove: a package that needs any version of it loses it.  Another
+ * installed instance of the same package (pkginst x.2 beside x) that
+ * stays still provides it.
+ */
+
+#define UD_CAP 1024
+
+struct udrec {
+    char name[128];
+    char version[128];
+    char deps[UD_CAP];
+};
+
+static void ud_copy(char *dst, unsigned cap, const char *v)
+{
+    unsigned n;
+
+    n = (unsigned)strlen(v);
+    while (n > 0 && (v[n - 1] == '\n' || v[n - 1] == '\r' ||
+                     v[n - 1] == ' ' || v[n - 1] == '\t'))
+        n--;
+    if (n >= cap)
+        n = cap - 1;
+    memcpy(dst, v, n);
+    dst[n] = '\0';
+}
+
+/* a pkginst's record: 0 when it has its three lines, -1 otherwise */
+static int ud_read(const struct conf *cf, const char *pkginst,
+                   struct udrec *r)
+{
+    char *path;
+    FILE *fp;
+    char line[UD_CAP + 32];
+    int got;
+
+    memset((char *)r, 0, sizeof(*r));
+    if (strchr(pkginst, '/') != NULL)
+        return -1;
+    path = cat3(cf->depsdir, "/", pkginst);
+    fp = fopen(path, "r");
+    free(path);
+    if (fp == NULL)
+        return -1;
+    got = 0;
+    while (fgets(line, (int)sizeof(line), fp) != NULL) {
+        if (strncmp(line, "name ", 5) == 0) {
+            ud_copy(r->name, sizeof(r->name), line + 5);
+            got |= 1;
+        } else if (strncmp(line, "version ", 8) == 0) {
+            ud_copy(r->version, sizeof(r->version), line + 8);
+            got |= 2;
+        } else if (strncmp(line, "deps ", 5) == 0) {
+            ud_copy(r->deps, sizeof(r->deps), line + 5);
+            got |= 4;
+        }
+    }
+    fclose(fp);
+    return got == 7 && r->name[0] != '\0' && r->deps[0] != '\0' ? 0 : -1;
+}
+
+/* after a good pkgadd of a userland package: what it was laid with */
+static void udeps_write(const struct conf *cf, const char *pkginst,
+                        const char *name, const char *version,
+                        const char *deps)
+{
+    char *path;
+    char *tmp;
+    FILE *fp;
+    int bad;
+
+    if (opt_dryrun || strchr(pkginst, '/') != NULL)
+        return;
+    if (mkpath(cf->depsdir) != 0) {
+        warnx2("cannot create %s: apkg remove goes by the catalog for %s",
+               cf->depsdir, pkginst);
+        return;
+    }
+    path = cat3(cf->depsdir, "/", pkginst);
+    tmp = cat2(cf->depsdir, "/.new");
+    bad = 1;
+    fp = fopen(tmp, "w");
+    if (fp != NULL) {
+        fprintf(fp, "name %s\nversion %s\ndeps %s\n", name, version,
+                deps[0] != '\0' ? deps : "-");
+        bad = sync_stream(fp, tmp) != 0;
+        if (fclose(fp) != 0)
+            bad = 1;
+        if (!bad)
+            bad = rename_synced(tmp, path) != 0;
+        if (bad)
+            unlink(tmp);
+    }
+    if (bad)
+        warnx2("cannot write %s: apkg remove goes by the catalog for %s",
+               path, pkginst);
+    free(tmp);
+    free(path);
+}
+
+/* after a good pkgrm of a userland package */
+static void udeps_drop(const struct conf *cf, const char *pkginst)
+{
+    char *path;
+
+    if (opt_dryrun || strchr(pkginst, '/') != NULL)
+        return;
+    path = cat3(cf->depsdir, "/", pkginst);
+    if (file_exists(path) && unlink(path) != 0)
+        warnx2("cannot remove %s", path);
+    free(path);
+}
+
+/* "x.2" -> "x": the package an instance is of */
+static void ud_base(const char *pkginst, char *buf, unsigned cap)
+{
+    const char *dot;
+    unsigned n;
+
+    dot = strchr(pkginst, '.');
+    n = dot != NULL ? (unsigned)(dot - pkginst) : (unsigned)strlen(pkginst);
+    if (n >= cap)
+        n = cap - 1;
+    memcpy(buf, pkginst, n);
+    buf[n] = '\0';
+}
+
+/* the local catalog's entry of an installed pkginst (or its base) */
+static struct pkgent *ud_catent(struct catalog *cat, const char *pkginst)
+{
+    char base[256];
+    int i;
+
+    if (cat == NULL)
+        return NULL;
+    ud_base(pkginst, base, sizeof(base));
+    for (i = 0; i < cat->n; i++)
+        if (strcmp(cat->ents[i].pkginst, pkginst) == 0)
+            return &cat->ents[i];
+    for (i = 0; i < cat->n; i++)
+        if (strcmp(cat->ents[i].pkginst, base) == 0)
+            return &cat->ents[i];
+    return NULL;
+}
+
+/* what an installed userland package depends on (the order above): 1
+ * with *who its name and deps the field, 0 when nothing is known or the
+ * package is kernel space */
+static int ud_deps(const struct conf *cf, struct catalog *cat,
+                   const char *pkginst, const char *iver, char *who,
+                   unsigned whocap, char *deps, unsigned depscap)
+{
+    struct udrec r;
+    struct pkgent *e;
+    char own[UD_CAP];
+    char *f;
+    int rec;
+    int i;
+    int j;
+
+    rec = ud_read(cf, pkginst, &r) == 0;
+    if (rec && strcmp(r.version, iver) == 0) {
+        ud_copy(who, whocap, r.name);
+        ud_copy(deps, depscap, r.deps);
+        return 1;
+    }
+    e = ud_catent(cat, pkginst);
+    if (e != NULL && e->kspace)
+        return 0;
+    if (e != NULL && strcmp(e->version, iver) == 0) {
+        ud_copy(who, whocap, e->name);
+        f = deps_field(e);
+        ud_copy(deps, depscap, f);
+        free(f);
+        return 1;
+    }
+    /* gen-catalog's form: commas, blanks around words, "none"; an empty
+     * value is no parameter (installed_param says 1 for any pkginfo) */
+    if (!installed_param(cf, pkginst, "APKG_DEPS", own, sizeof(own)))
+        own[0] = '\0';
+    for (i = j = 0; own[i] != '\0'; i++)
+        if (own[i] != ' ' && own[i] != '\t')
+            own[j++] = own[i];
+    own[j] = '\0';
+    if (own[0] != '\0') {
+        if (strcmp(own, "none") == 0)
+            strcpy(own, "-");
+        ud_copy(who, whocap, e != NULL ? e->name : pkginst);
+        ud_copy(deps, depscap, own);
+        return 1;
+    }
+    if (e != NULL) {
+        ud_copy(who, whocap, e->name);
+        f = deps_field(e);
+        ud_copy(deps, depscap, f);
+        free(f);
+        return 1;
+    }
+    if (rec) {
+        ud_copy(who, whocap, r.name);
+        ud_copy(deps, depscap, r.deps);
+        return 1;
+    }
+    return 0;
+}
+
+/* the word of deps that names one of names[] ("openssl>=3.5.10-2.s"),
+ * copied to tok: 1, else 0 */
+static int ud_match(const char *deps, char **names, int nn, char *tok,
+                    unsigned cap)
+{
+    const char *p;
+    const char *end;
+    const char *op;
+    unsigned len;
+    int k;
+
+    if (strcmp(deps, "-") == 0)
+        return 0;
+    for (p = deps; *p != '\0'; p = *end != '\0' ? end + 1 : end) {
+        end = strchr(p, ',');
+        if (end == NULL)
+            end = p + strlen(p);
+        op = strstr(p, ">=");
+        len = op != NULL && op < end ? (unsigned)(op - p)
+                                     : (unsigned)(end - p);
+        for (k = 0; k < nn; k++)
+            if (names[k] != NULL && strlen(names[k]) == len &&
+                strncmp(p, names[k], len) == 0) {
+                len = (unsigned)(end - p);
+                if (len >= cap)
+                    len = cap - 1;
+                memcpy(tok, p, len);
+                tok[len] = '\0';
+                return 1;
+            }
+    }
+    return 0;
+}
+
+/* an installed kernel-space package: its record is named by its pkginst
+ * (kspace.c), and kspace_holds reads what it needs from there */
+static int ud_kspace(const struct conf *cf, const char *pkginst)
+{
+    char *path;
+    int ks;
+
+    path = cat3(cf->kpkgdir, "/", pkginst);
+    ks = file_exists(path);
+    free(path);
+    return ks;
+}
+
+static int ud_strcmp(const void *a, const void *b)
+{
+    return strcmp(*(char * const *)a, *(char * const *)b);
+}
+
+/* the installed pkginsts, sorted (so the messages come in one order) */
+static char **ud_installed(const struct conf *cf, int *n)
+{
+    DIR *d;
+    struct dirent *de;
+    char **v;
+    int cap;
+
+    *n = 0;
+    cap = 16;
+    v = (char **)xmalloc((unsigned)(cap * sizeof(char *)));
+    d = opendir(cf->sadmpkg);
+    if (d == NULL)
+        return v;
+    while ((de = readdir(d)) != NULL) {
+        if (de->d_name[0] == '.')
+            continue;
+        if (*n == cap) {
+            cap *= 2;
+            v = (char **)xrealloc((char *)v,
+                                  (unsigned)(cap * sizeof(char *)));
+        }
+        v[(*n)++] = xstrdup(de->d_name);
+    }
+    closedir(d);
+    qsort((char *)v, (unsigned)*n, sizeof(char *), ud_strcmp);
+    return v;
+}
+
 /* one name of a remove, resolved and checked before anything is removed */
 struct rmplan {
     const char *name;
@@ -2282,6 +2613,88 @@ static int remove_plan(const struct conf *cf, struct catalog *cat,
     return EX_OK;
 }
 
+/* plan idx of pl[np]: the installed userland packages that need it and
+ * stay (not among pl[]).  EX_OK, or EX_DEPS with each named; with
+ * --force-depends EX_OK, each named as left without it */
+static int udeps_holds(const struct conf *cf, struct catalog *cat,
+                       const struct rmplan *pl, int np, int idx)
+{
+    const struct rmplan *t;
+    struct pkgent *e;
+    struct udrec r;
+    char *names[5];
+    char lower[256];
+    char **inst;
+    char tbase[256];
+    char ibase[256];
+    char iver[128];
+    char who[128];
+    char deps[UD_CAP];
+    char tok[256];
+    int ni;
+    int i, j;
+    int bad;
+    int provided;
+
+    t = &pl[idx];
+    names[0] = (char *)t->name;
+    names[1] = (char *)t->pkginst;
+    names[2] = ud_read(cf, t->pkginst, &r) == 0 ? r.name : NULL;
+    e = ud_catent(cat, t->pkginst);
+    names[3] = e != NULL ? e->name : NULL;
+    ud_base(t->pkginst, tbase, sizeof(tbase));
+    /* gen-catalog's default name: the pkginst in lower case */
+    for (i = 0; tbase[i] != '\0'; i++)
+        lower[i] = (char)tolower((unsigned char)tbase[i]);
+    lower[i] = '\0';
+    names[4] = lower;
+    inst = ud_installed(cf, &ni);
+    bad = 0;
+    /* another instance of it that stays still provides it */
+    provided = 0;
+    for (i = 0; i < ni && !provided; i++) {
+        if (strcmp(inst[i], t->pkginst) == 0)
+            continue;
+        ud_base(inst[i], ibase, sizeof(ibase));
+        if (strcmp(ibase, tbase) != 0 ||
+            !installed_version(cf, inst[i], iver, sizeof(iver)))
+            continue;
+        for (j = 0; j < np; j++)
+            if (strcmp(pl[j].pkginst, inst[i]) == 0)
+                break;
+        provided = j == np;
+    }
+    for (i = 0; i < ni && !provided; i++) {
+        for (j = 0; j < np; j++)
+            if (strcmp(pl[j].pkginst, inst[i]) == 0)
+                break;
+        if (j < np || !installed_version(cf, inst[i], iver, sizeof(iver)) ||
+            ud_kspace(cf, inst[i]) ||
+            !ud_deps(cf, cat, inst[i], iver, who, sizeof(who), deps,
+                     sizeof(deps)) ||
+            !ud_match(deps, names, 5, tok, sizeof(tok)))
+            continue;
+        if (opt_force_depends)
+            warnx2("%s %s (installed) needs %s; %s is removed anyway "
+                   "(--force-depends), and %s is left without it", who,
+                   disp_ver(iver), tok, t->name, who);
+        else
+            warnx2("%s %s (installed) needs %s: %s stays", who,
+                   disp_ver(iver), tok, t->name);
+        bad = 1;
+    }
+    for (i = 0; i < ni; i++)
+        free(inst[i]);
+    free((char *)inst);
+    if (bad && !opt_force_depends) {
+        warnx2("%s (pkginst %s) is needed by the installed package(s) "
+               "above: remove them in the same call, or --force-depends "
+               "removes it anyway", t->name, t->pkginst);
+        return EX_DEPS;
+    }
+    return EX_OK;
+}
+
 /* remove packages: pkgrm each, and for kernel space its record; then the
  * trigger, once (one generation without them is built and committed).
  * Several names are ONE transaction (0.3.20): every name is checked
@@ -2335,8 +2748,13 @@ int cmd_remove(const struct conf *cf, struct catalog *cat,
         nk += pl[np].kspace;
         np++;
     }
+    /* 0.3.34: an installed userland package that needs one and stays */
+    for (i = 0; i < np; i++)
+        if ((r = udeps_holds(cf, cat, pl, np, i)) != EX_OK &&
+            first == EX_OK)
+            first = r;
     if (first != EX_OK) {
-        if (nnames > 1)
+        if (nnames > 1 || np > 0)
             warnx2("nothing was removed");
         free((char *)pl);
         return first;
@@ -2561,6 +2979,8 @@ int cmd_recover(const struct conf *cf)
                 rc = EX_USAGE;
                 break;
             }
+            if (!p->kspace)
+                udeps_drop(cf, p->pkginst);
         } else {
             if (!staged_ok(p)) {
                 warnx2("cannot finish %s from the journal: 'apkg -f "

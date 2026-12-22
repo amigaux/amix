@@ -1,6 +1,6 @@
 .\" apkg.1 - manual page for apkg, the Amix remote package client.
 .\" Copyright (c) 2026 Jussi Alanärä.  MIT license - see LICENSE.
-.TH APKG 1 "December 2026" "apkg 0.3.33" "Amix User Commands"
+.TH APKG 1 "December 2026" "apkg 0.3.34" "Amix User Commands"
 .SH NAME
 apkg \- remote package client for Amiga Unix (SVR4)
 .SH SYNOPSIS
@@ -25,6 +25,8 @@ apkg \- remote package client for Amiga Unix (SVR4)
 .B \-\-conf\-new
 ] [
 .B \-\-force\-remove\-essential
+] [
+.B \-\-force\-depends
 ]
 .I verb
 [
@@ -291,7 +293,10 @@ does not override it, and
 .B purge
 refuses the same way.
 An essential package is refused (see
-.BR "ESSENTIAL PACKAGES" ).
+.BR "ESSENTIAL PACKAGES" ),
+and so is a package an installed package depends on, which names the
+packages that need it (see
+.BR "PACKAGES THAT NEED IT" ).
 For these two kinds, kernel space and an essential package under
 .BR \-\-force\-remove\-essential ,
 .B pkgrm
@@ -307,8 +312,9 @@ Several names are ONE transaction (from apkg 0.3.20): every name is
 checked before anything is removed, one journal covers them, and a
 transaction that changes kernel space ends with one kbootset build and
 commit, so removing sixteen module packages makes one generation, not
-sixteen.  A name that is not installed (exit 1) or an essential package
-(exit 5) refuses the whole call: each refused name is said, then
+sixteen.  A name that is not installed (exit 1), an essential package
+or one that an installed package outside the call needs (exit 5)
+refuses the whole call: each refused name is said, then
 "nothing was removed", and nothing is.  So does the compose check (see
 .BR "KERNEL SPACE" ),
 which builds the set without all of them first: removing the module of
@@ -332,8 +338,8 @@ files, their
 lines and the package's baselines.  A package already removed with its
 config files kept
 .RB ( [config-files] )
-is purged without a pkgrm.  An installed essential package is refused,
-as by
+is purged without a pkgrm.  An installed essential package, and one an
+installed package needs, is refused, as by
 .BR remove .
 Several names are checked first and removed in one transaction, as by
 .BR remove ;
@@ -581,6 +587,101 @@ when it removes the package with
 Older engines and the stock
 .B /usr/sbin/pkgrm
 remove an essential package like any other when asked to directly.
+.SH "PACKAGES THAT NEED IT"
+From apkg 0.3.34
+.B remove
+and
+.B purge
+(also with
+.BR \-n )
+refuse a userland package that an installed package depends on, before
+the journal or
+.B pkgrm
+is touched, with exit 5.  Each package that needs it is named, with what
+it asks for, then the way out:
+.PP
+.RS
+.nf
+apkg: wget 1.25.0\-2.s (installed) needs openssl>=3.5.10\-2.s: openssl stays
+apkg: openssl (pkginst OPENSSL) is needed by the installed package(s)
+above: remove them in the same call, or \-\-force\-depends removes it anyway
+apkg: nothing was removed
+.fi
+.RE
+.PP
+(the second message is one line).  Removing the package together with
+every package that needs it, in one call
+.RB ( "apkg remove wget openssl" ,
+in any order), goes through.  So does removing a package that needs
+others; what it needed stays.
+.B \-\-force\-depends
+removes it anyway and names each package left without it.
+.B \-f
+does not override the refusal.  An upgrade lays the new version over
+the installed one without a
+.BR pkgrm ,
+so it is not affected, and nor is a remove of another instance of the
+same package (pkginst
+.IB x .2
+beside
+.IR x )
+while one stays.  A version floor
+.RB ( openssl>=3.5.10\-2.s )
+does not matter to a remove: a package that needs any version loses it.
+A kernel-space package that needs it refuses the remove too, by its
+record (see
+.BR "KERNEL SPACE" ).
+.PP
+What an installed package depends on is read on the system itself, so
+this works without the network and goes by what was installed, not by
+what the repository serves today:
+.TP 4
+1.
+its record
+.BI /var/apkg/deps/ pkginst\fR,
+written after each good
+.B pkgadd
+by apkg 0.3.34 and later and deleted with the package, when it names the
+installed version.  Three lines:
+.BR name ,
+.B version
+and
+.B deps
+(the catalog entry's dependencies as the package was laid,
+.B \-
+for none);
+.TP
+2.
+else, for a package installed before such records, the entry for its
+pkginst at the installed version in the local catalog
+.BR /var/apkg/catalog ,
+the one the last
+.B apkg update
+fetched;
+.TP
+3.
+else the
+.B APKG_DEPS
+line of its installed
+.BI /var/sadm/pkg/ pkginst /pkginfo\fR,
+when the package declares one;
+.TP
+4.
+else the local catalog's entry of another version, then a record of
+another version (a
+.B pkgadd
+typed by hand over it);
+.TP
+5.
+else nothing is known, and the package counts as needing nothing.
+.PP
+A dependency names a catalog name.  The package removed answers to the
+name typed, its record's name, its catalog entry's name, its pkginst and
+that pkginst in lower case (the name a catalog gives a package by
+default), so an older package removed by its pkginst with no catalog is
+still found.  The engine\(aqs
+.B pkgrm
+typed by hand does not look at dependencies.
 .SH "A SYSTEM THAT IS NOT A 1.1 INSTALL"
 .B amix-base
 is the base package of an amigaux 1.1 install.  The 1.1 installer lays
@@ -1307,6 +1408,16 @@ and
 remove an essential package (see
 .BR "ESSENTIAL PACKAGES" ).
 Like the other long options it comes before the verb.
+.TP
+.B \-\-force\-depends
+Let
+.B remove
+and
+.B purge
+remove a package that installed packages depend on, naming each one left
+without it (see
+.BR "PACKAGES THAT NEED IT" ).
+It comes before the verb.
 .SH "CONFIG FILES"
 A package may mark files you edit in place, such as
 .BR /etc/apkg.conf ,
@@ -1867,7 +1978,9 @@ the catalog; a kernel-space pre-flight refusal (kabi, pin, line); a
 package refused for the filesystem it would land on (see
 .BR FILESYSTEM );
 the removal of an essential package refused (see
-.BR "ESSENTIAL PACKAGES" ).
+.BR "ESSENTIAL PACKAGES" ),
+or of a package an installed package depends on (see
+.BR "PACKAGES THAT NEED IT" ).
 .TP
 .B 6
 kbootset could not run, failed (status 1) or rejected its arguments
@@ -1904,6 +2017,11 @@ the shipped default of the installed version (not read by apkg)
 .TP
 .B /var/apkg/catalog
 local copy of the repository catalog
+.TP
+.BI /var/apkg/deps/ pkginst
+what an installed package was laid with: its name, version and
+dependencies (see
+.BR "PACKAGES THAT NEED IT" )
 .TP
 .B /var/apkg/cache
 downloaded packages

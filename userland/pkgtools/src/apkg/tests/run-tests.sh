@@ -1228,6 +1228,9 @@ echo "$OUT" | grep -qx "Essential:   yes (APKG_ESSENTIAL=yes; remove and purge r
 OUT=$("$APKG" info ftop 2>&1)
 echo "$OUT" | grep -q "^Essential:" && bad "info marks a plain package" "$OUT" \
     || ok "info of a plain package has no Essential line"
+# ftop depends on fdep (the catalog says so): set aside here, so what
+# these runs meet is the mark alone, not an installed package needing fdep
+mv "$ROOT/var/sadm/pkg/FTOP" "$WORK/FTOP.aside"
 run 5 "remove of an essential package is refused (exit 5)" "$APKG" remove fdep
 echo "$OUT" | grep -qx "apkg: fdep (pkginst FDEP) is essential (APKG_ESSENTIAL=yes): the system may not boot without it; not removed (--force-remove-essential overrides)" \
     && ok "... naming the package, the mark and the override" || bad "refusal text" "$OUT"
@@ -1265,6 +1268,172 @@ echo "$OUT" | grep -qx "apkg: fdep (pkginst FDEP) is essential (APKG_ESSENTIAL=y
     && grep -q "^pkgrm .* FDEP$" "$SHIMLOG" \
     && ok "... with a warning, and pkgrm ran" || bad "forced remove" "$OUT $(cat "$SHIMLOG")"
 setess ""
+mv "$WORK/FTOP.aside" "$ROOT/var/sadm/pkg/FTOP"
+
+# ------------------------------------------------ installed packages that depend on it (0.3.34)
+# remove and purge refuse a package an installed userland package depends
+# on, name the dependants, remove nothing (exit 5); removing it with all
+# of them in one call goes through; --force-depends removes it anyway and
+# names what is left without it.  What an installed package depends on:
+# its deps record (var/apkg/deps/<pkginst>, written after each pkgadd) at
+# the installed version, else the local catalog's entry, else a record of
+# another version, else nothing.  An upgrade is not affected.
+DEPS=$ROOT/var/apkg/deps
+nopkgrm() { [ ! -s "$SHIMLOG" ] && [ ! -f "$ROOT/var/apkg/txn" ]; }
+mkinst() {   # mkinst <PKGINST> <version>: an installed package (pkginfo)
+    mkdir -p "$ROOT/var/sadm/pkg/$1"
+    printf 'PKG=%s\nNAME=%s\nVERSION=%s\nCATEGORY=system\n' "${1%%.*}" "$1" "$2" \
+        > "$ROOT/var/sadm/pkg/$1/pkginfo"
+}
+mkrec() {    # mkrec <PKGINST> <name> <version> <deps>: its deps record
+    mkdir -p "$DEPS"
+    printf 'name %s\nversion %s\ndeps %s\n' "$2" "$3" "$4" > "$DEPS/$1"
+}
+rm -f "$DEPS/FTOP" "$DEPS/FDEP"
+: > "$SHIMLOG"
+run 5 "remove of a package an installed one depends on is refused (exit 5)" \
+    "$APKG" remove fdep
+echo "$OUT" | grep -qx "apkg: ftop 1.0 (installed) needs fdep: fdep stays" \
+    && echo "$OUT" | grep -qx "apkg: fdep (pkginst FDEP) is needed by the installed package(s) above: remove them in the same call, or --force-depends removes it anyway" \
+    && echo "$OUT" | grep -qx "apkg: nothing was removed" \
+    && ok "... naming the dependant, the way out, and that nothing was removed" \
+    || bad "dependants refusal text" "$OUT"
+nopkgrm && ok "... before pkgrm or the journal" || bad "refusal ran something" "$(cat "$SHIMLOG")"
+[ ! -e "$DEPS/FTOP" ] && ok "... read from the local catalog (ftop has no deps record)" \
+    || bad "a record was there" "$(ls "$DEPS")"
+run 5 "remove by the pkginst is refused too" "$APKG" remove FDEP
+run 5 "-n remove predicts the refusal" "$APKG" -n remove fdep
+run 5 "purge is refused too" "$APKG" purge fdep
+run 5 "remove --purge is refused too" "$APKG" remove --purge fdep
+run 5 "-f does not override it" "$APKG" -f remove fdep
+nopkgrm && ok "none of them ran pkgrm" || bad "pkgrm ran" "$(cat "$SHIMLOG")"
+run 0 "remove of it with its dependant in one call goes through" "$APKG" remove fdep ftop
+grep -q "^pkgrm .* FDEP$" "$SHIMLOG" && grep -q "^pkgrm .* FTOP$" "$SHIMLOG" \
+    && ok "... and pkgrm ran for both" || bad "both pkgrm" "$(cat "$SHIMLOG")"
+: > "$SHIMLOG"
+run 0 "the other order too" "$APKG" remove ftop fdep
+: > "$SHIMLOG"
+run 0 "remove of the dependant alone goes through" "$APKG" remove ftop
+: > "$SHIMLOG"
+run 0 "--force-depends removes it anyway" "$APKG" --force-depends remove fdep
+echo "$OUT" | grep -qx "apkg: ftop 1.0 (installed) needs fdep; fdep is removed anyway (--force-depends), and ftop is left without it" \
+    && grep -q "^pkgrm .* FDEP$" "$SHIMLOG" \
+    && ok "... saying what is left without it, and pkgrm ran" \
+    || bad "forced remove of a needed package" "$OUT $(cat "$SHIMLOG")"
+: > "$SHIMLOG"
+run 0 "--force-depends with purge" "$APKG" --force-depends purge fdep
+run 1 "--force-depends after the verb is a usage error" "$APKG" remove --force-depends fdep
+
+# the record: a package the catalog does not know, a floor with a variant
+mkinst SLIB 1.2-2.s
+mkinst SAPP 1.0-2.s
+mkrec SLIB slib 1.2-2.s -
+mkrec SAPP sapp 1.0-2.s 'amixrt>=1.0-5,slib>=1.2-2.s'
+: > "$SHIMLOG"
+run 5 "a deps record: remove of what it names (a floor, a variant) is refused" \
+    "$APKG" remove SLIB
+echo "$OUT" | grep -qx "apkg: sapp 1.0-2.s (installed) needs slib>=1.2-2.s: SLIB stays" \
+    && ok "... the dependant named with its floor" || bad "record refusal text" "$OUT"
+mv "$ROOT/var/apkg/catalog" "$WORK/catalog.aside"
+run 5 "offline (no catalog): the record still refuses it" "$APKG" remove SLIB
+run 0 "offline: remove of both in one call goes through" "$APKG" remove SLIB SAPP
+nopkgrm && bad "offline both: no pkgrm" "$(cat "$SHIMLOG")" \
+    || ok "... and pkgrm ran"
+mv "$WORK/catalog.aside" "$ROOT/var/apkg/catalog"
+[ ! -e "$DEPS/SLIB" ] && [ ! -e "$DEPS/SAPP" ] \
+    && ok "a removed package's deps record goes with it" || bad "records left" "$(ls "$DEPS")"
+mkrec SLIB slib 1.2-2.s -
+mkrec SAPP sapp 1.0-2.s 'slib>=1.2-2.s'
+mkinst SLIB.2 1.2-2.s
+: > "$SHIMLOG"
+run 0 "another instance that stays still provides it" "$APKG" remove SLIB
+mkinst SLIB 1.2-2.s
+mkrec SLIB slib 1.2-2.s -
+run 0 "... and that instance may go while the first stays" "$APKG" remove SLIB.2
+rm -rf "$ROOT/var/sadm/pkg/SLIB.2"
+# the installed version's record wins over the catalog; another version's
+# does not
+mkrec FTOP ftop 1.0 -
+: > "$SHIMLOG"
+run 0 "the record at the installed version wins over the catalog (ftop needs nothing)" \
+    "$APKG" remove fdep
+mkrec FTOP ftop 0.9 -
+run 5 "a record of another version: the catalog's entry is read" "$APKG" remove fdep
+rm -f "$DEPS/FTOP"
+mv "$ROOT/var/apkg/catalog" "$WORK/catalog.aside"
+run 0 "offline with neither a record nor a catalog: nothing is known, it goes" \
+    "$APKG" remove FDEP
+mv "$WORK/catalog.aside" "$ROOT/var/apkg/catalog"
+mkrec FTOP ftop 0.9 fdep
+mv "$ROOT/var/apkg/catalog" "$WORK/catalog.aside"
+run 5 "offline, a record of another version is still read" "$APKG" remove FDEP
+mv "$WORK/catalog.aside" "$ROOT/var/apkg/catalog"
+rm -f "$DEPS/FTOP"
+# the installed pkginfo's APKG_DEPS: after the catalog's entry at the
+# installed version, before one of another version
+cp "$ROOT/var/sadm/pkg/FTOP/pkginfo" "$WORK/ftop.pkginfo.save"
+sed 's/^VERSION=.*/VERSION=0.8/' "$WORK/ftop.pkginfo.save" > "$ROOT/var/sadm/pkg/FTOP/pkginfo"
+run 5 "the catalog's entry of another version is read when nothing else is known" \
+    "$APKG" remove fdep
+echo "$OUT" | grep -qx "apkg: ftop 0.8 (installed) needs fdep: fdep stays" \
+    && ok "... naming the installed version" || bad "other-version text" "$OUT"
+echo 'APKG_DEPS=none' >> "$ROOT/var/sadm/pkg/FTOP/pkginfo"
+run 0 "APKG_DEPS=none in the installed pkginfo wins over an entry of another version" \
+    "$APKG" remove fdep
+sed 's/^APKG_DEPS=.*/APKG_DEPS=" amixrt , fdep >= 1.0 "/' "$ROOT/var/sadm/pkg/FTOP/pkginfo" > "$WORK/p" \
+    && mv "$WORK/p" "$ROOT/var/sadm/pkg/FTOP/pkginfo"
+mv "$ROOT/var/apkg/catalog" "$WORK/catalog.aside"
+run 5 "offline: the installed pkginfo's APKG_DEPS refuses it (blanks, a floor)" \
+    "$APKG" remove FDEP
+echo "$OUT" | grep -qx "apkg: FTOP 0.8 (installed) needs fdep>=1.0: FDEP stays" \
+    && ok "... named by its pkginst, with the floor" || bad "APKG_DEPS text" "$OUT"
+mv "$WORK/catalog.aside" "$ROOT/var/apkg/catalog"
+cp "$WORK/ftop.pkginfo.save" "$ROOT/var/sadm/pkg/FTOP/pkginfo"
+echo 'APKG_DEPS=none' >> "$ROOT/var/sadm/pkg/FTOP/pkginfo"
+run 5 "the catalog's entry at the installed version wins over APKG_DEPS" "$APKG" remove fdep
+cp "$WORK/ftop.pkginfo.save" "$ROOT/var/sadm/pkg/FTOP/pkginfo"
+# an installed kernel-space package (its record is named by its pkginst)
+# is kspace_holds', by its record, not read here by its APKG_DEPS
+mkinst KMODX 1.0
+echo 'APKG_DEPS=fdep' >> "$ROOT/var/sadm/pkg/KMODX/pkginfo"
+mkdir -p "$ROOT/var/apkg/kpkg"
+printf 'name kmodx\nversion 1.0\n' > "$ROOT/var/apkg/kpkg/KMODX"
+mv "$ROOT/var/apkg/catalog" "$WORK/catalog.aside"
+: > "$SHIMLOG"
+run 0 "an installed kernel-space package's APKG_DEPS is not read as a userland one's" \
+    "$APKG" -n remove FDEP
+echo "$OUT" | grep -q "KMODX\|kmodx" && bad "... named it" "$OUT" || ok "... and it is not named"
+mv "$WORK/catalog.aside" "$ROOT/var/apkg/catalog"
+rm -rf "$ROOT/var/sadm/pkg/KMODX"
+rm -f "$ROOT/var/apkg/kpkg/KMODX"
+rm -rf "$ROOT/var/sadm/pkg/SLIB" "$ROOT/var/sadm/pkg/SAPP"
+rm -f "$DEPS/SLIB" "$DEPS/SAPP"
+
+# pkgadd writes the record; an upgrade under a dependant is not blocked
+rm -rf "$DEPS"
+: > "$SHIMLOG"
+run 0 "-f install ftop: pkgadd" "$APKG" -f install ftop
+[ "$(cat "$DEPS/FTOP" 2>/dev/null)" = "$(printf 'name ftop\nversion 1.0\ndeps fdep')" ] \
+    && ok "... writes var/apkg/deps/FTOP: name, version, deps" \
+    || bad "the deps record" "$(cat "$DEPS/FTOP" 2>&1)"
+run 0 "-n install writes no record" "$APKG" -n -f install fdep
+[ ! -e "$DEPS/FDEP" ] && ok "... (none for fdep)" || bad "-n wrote a record" "$(cat "$DEPS/FDEP")"
+mkinst DTOP 1.0
+: > "$SHIMLOG"
+run 0 "upgrade of a package an installed one depends on goes through" "$APKG" upgrade oldpkg
+grep -q "^pkgadd .* OLDPKG$" "$SHIMLOG" && ! grep -q "^pkgrm" "$SHIMLOG" \
+    && ok "... pkgadd over it, no pkgrm" || bad "upgrade under a dependant" "$(cat "$SHIMLOG")"
+[ "$(sed -n 's/^version //p' "$DEPS/OLDPKG" 2>/dev/null)" = 2.0 ] \
+    && ok "... and its record says the new version" || bad "upgrade record" "$(cat "$DEPS/OLDPKG" 2>&1)"
+rm -rf "$ROOT/var/sadm/pkg/DTOP"
+cat > "$ROOT/var/sadm/pkg/OLDPKG/pkginfo" <<EOF
+PKG=OLDPKG
+NAME=Upgradable package fixture
+VERSION=1.0
+CATEGORY=system
+EOF
+rm -rf "$DEPS"
+: > "$SHIMLOG"
 
 # ------------------------------------------------ .Z transparency
 : > "$SHIMLOG"

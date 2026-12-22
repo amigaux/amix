@@ -29,7 +29,7 @@
 
 #include <stdio.h>
 
-#define APKG_VERSION "0.3.33"
+#define APKG_VERSION "0.3.34"
 
 /*
  * Built-in defaults for every knob on the fetch path.  All seven are
@@ -204,6 +204,7 @@ extern int opt_dryrun;   /* -n */
 extern int opt_force;    /* -f */
 extern int opt_verbose;  /* -v */
 extern int opt_force_essential;  /* --force-remove-essential */
+extern int opt_force_depends;    /* --force-depends */
 /* what to do with a config file kept beside a new default (conffile.c):
  * ask at a terminal (else leave it pending), keep (-y, --conf-keep) or
  * take the new default (--conf-new) */
@@ -242,6 +243,8 @@ struct conf {
     char *sadmpkg;     /* <root><target>/var/sadm/pkg (the TARGET DB)  */
     char *contents;    /* <root><target>/var/sadm/install/contents     */
     char *kpkgdir;     /* <root><target>/var/apkg/kpkg (C2-2 records)  */
+    char *depsdir;     /* <root><target>/var/apkg/deps (what an installed
+                          userland package depends on, install.c)      */
     char *txnfile;     /* <root><target>/var/apkg/txn (the journal)    */
     char *cfdir;       /* <root><target>/var/sadm/conffiles (conffile(5)) */
     char *bootsetconf; /* <root><target>/etc/default/bootset           */

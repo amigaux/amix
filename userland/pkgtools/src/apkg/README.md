@@ -56,7 +56,7 @@ Exit codes: `0` ok · `1` usage/config · `2` network · `3` verify
 (md5/sha256/size/catalog, a malformed `APKG_FSTYPE`) · `4` pkgadd/pkgrm/zcat
 (or installf for `--conf-new`) failure · `5` dependency cycle, missing dependency or a floor the catalog cannot meet, a kernel-space
 pre-flight refusal, a UFS-only package on another filesystem, or the removal of an essential
-package · `6`
+package or of one an installed package depends on · `6`
 kbootset could not run or failed (status 1/2; `apkg recover` retries) ·
 `7` kbootset refused (status 3/4; the committed generation is unchanged).
 See [apkg.1](apkg.1) for the full manual.
@@ -77,6 +77,18 @@ would delete an unedited `/etc/inittab`) is refused by `remove`, `purge` and `re
 exit 5, before the journal or `pkgrm`; `-f` does not override it, `--force-remove-essential` does.
 `list` shows `[installed <version>, essential]`. Stock `pkgrm` ignores the mark. The interface
 is `docs/design.md` section 2c.
+
+## Packages that need it (0.3.34)
+
+`remove`, `purge` and `remove --purge` refuse a userland package that an installed package
+depends on, exit 5, before the journal or `pkgrm`, and name each package that needs it;
+removing it together with all of them in one call goes through, `--force-depends` removes it
+anyway and names what is left without it, `-f` does not override. An upgrade (pkgadd over the
+installed instance) is not affected. What an installed package depends on is read on the
+target, offline: its record `/var/apkg/deps/<pkginst>` (name, version, deps; written after each
+pkgadd, deleted with the package) at the installed version, else the local catalog's entry at
+that version, else the installed pkginfo's `APKG_DEPS`, else the catalog's entry or a record of
+another version, else nothing. The interface is `docs/design.md` section 2d.
 
 ## Kernel space (0.3)
 
@@ -156,7 +168,8 @@ NOTES.md 2026-10-25 is the record of what was built and how it was tested.
   a card numbers line (C2-4 §23) equal byte for byte to one the check
   showed, unless -v (0.3.23).
 - **Remove, several names** (0.3.20, `cmd_remove`).  One transaction: every
-  name is checked first (not installed, essential: nothing is removed),
+  name is checked first (not installed, essential, needed by an installed
+  package outside the call: nothing is removed),
   one compose check, one journal, one build and commit at the end.
 - **Pending note.**  A trigger refused after the install writes
   `/var/apkg/kspace.pending` (kbootset's line, the set, the generations
