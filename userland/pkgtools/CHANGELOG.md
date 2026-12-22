@@ -1,3 +1,7 @@
+## 2026-12-22 — gen-catalog: a kernel whose CPU list goes beyond its line needs loader 6 (6118e45f)
+
+- A kernel row's !loader-min= is at least 6 when the sidecar's cpu= names a CPU outside the line's own (k30: 68030; k46: 68040 68060), so apkg lays loader 6 before such a kernel; a loader 5 boots no k30 generation on a 68040 or 68060. A cpu= list kbootset would refuse SKIPs the package. Published catalogs are unchanged.
+
 ## 2026-12-21 — test: the kbootset consumer test's hand change always changes the byte (pkgtools-rel 6eea9674)
 
 - The test's hand change to the kernel complements the byte instead of writing a constant; over the random fixture the constant changed nothing one run in 256 (seen on CI). No change to apkg.
