@@ -158,6 +158,25 @@ try:
           and err.count("[FAIL] carried: ") == 3, err)
     carried(*full)
 
+    # a recipe that gains a shared variant: make dist builds that one only, so
+    # the published static version is carried though PKGREV stays
+    C = "c" * 40
+    recipe("packages", "baz", PKG="baz", VERSION="3.0", PKGREV="1")
+    lock("amix-1.1.6-published.lock", C, published + ["foo-1.0-41.pkg", "baz-3.0-1.pkg"], ["baz-3.0-1.pkg"])
+    rc, out, err = run(top)
+    check("a static recipe as published: passed", rc == 0 and "5 published version(s)" in out, err or out)
+    recipe("packages", "baz", PKG="baz", VERSION="3.0", PKGREV="1", SHARED_PKGREV="1.s")
+    write(os.path.join(top, "userland", "packages", "baz", "prototype.shared"),
+          "i pkginfo\nf none /opt/amix/doc/baz/COPYING 0644 root bin\n")
+    rc, out, err = run(top)
+    check("a shared variant, PKGREV kept: the published static version needs its line",
+          rc == 1 and "add `baz-3.0-1.pkg %s %s`" % (sha("baz-3.0-1.pkg"), C) in err
+          and err.count("[FAIL] carried: ") == 1, err)
+    full.append(("baz-3.0-1.pkg", C))
+    carried(*full)
+    rc, out, err = run(top)
+    check("with its line: passed", rc == 0 and "6 published version(s)" in out, err or out)
+
     # declared versions only
     write(os.path.join(top, "userland", "packages", "foo", "package.sh"),
           open(os.path.join(top, "userland", "packages", "foo", "package.sh")).read().replace(

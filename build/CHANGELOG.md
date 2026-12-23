@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23 — check-carried counts only the variant make dist builds (5b3cc1e4)
+
+- A recipe that gains a shared variant is built as that variant only, so its published static version needs a carried line; check-carried (make test) now sees that, as the lock step already did. release/carried-1.1 keeps the static openssl 3.5.10-2 (7cc33cdc).
+
 ## 2026-12-23 — a recipe links a dependency's staged shared libraries (6bc2faf6)
 
 - `amix_dep_shlibs <dep> <lib>...` in a recipe's build.sh gives `$AMIX_DEPLIBS_LDFLAGS`, `$AMIX_DEPLIBS_RPATH` and `$AMIX_DEPLIBS_RPATH_LINK` for a dependency's staged shared libraries, and the builder checks that the result needs them (NEEDED) and carries no build path. A static recipe in a shared dist gets `<dir>#static`.

@@ -1597,9 +1597,11 @@ def carried_problems(loaded, kernel, apkg_script, release):
             if not why and k in dv and dv[k] != m.get(k, ""):
                 problems.append("%s: %s is %s as written and %s when sourced; the check reads "
                                 "declared versions only" % (path, k, dv[k], m.get(k, "")))
-        for variant in VARIANTS if has_shared(r) else ("static",):
-            vv = variant_view(r, m, variant)
-            built.add("%s-%s.pkg" % (vv["PKG"], pkgversion(vv)))
+        # make dist builds one variant of a recipe, the shared one where it has
+        # a prototype.shared (VARIANT's default); a <dir>#static build is kept
+        # out of the catalog, so a static version stays only as a carried line
+        vv = variant_view(r, m, "shared")
+        built.add("%s-%s.pkg" % (vv["PKG"], pkgversion(vv)))
     av, why = declared(apkg_script, ("VER_APKG", "VER_ENG"))
     problems += why
     for name, key in (("APKG", "VER_APKG"), ("APKGENG", "VER_ENG")):
