@@ -2,7 +2,8 @@
 # (amix-dlm C3-5 sec 1): one `param <name>=<value>` per default other than
 # the module's own, `disable` to ship it off.  None: z3660rtg loads with its
 # own defaults,
-#   blit=1       use the board's blitter (0: draw on the CPU)
+#   blit=1       use the board's blitter where the driver does, the Z3660's
+#                (0: draw on the CPU; 2: a ZZ9000's blitter too, for testing)
 #   fixed=0      1: let the probe try the fixed-base rows of a board with no
 #                AutoConfig entry (it reads a fixed address on any machine
 #                with the right chipset; a real Z3660 has an entry)

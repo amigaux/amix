@@ -22,3 +22,10 @@ line, so on a ZZ9000 there the card is named in /etc/display (`card zz9000`, or
 with either base. The z3660 file is the package's own copy and equals the
 example of display.d(4). A Zorro III
 ZZ9000 on the 68030 line needs kern30m k30.1.5.261115-78 or later.
+
+The module's `blit` parameter is 1 by default: fills and copies use the
+board's blitter where the driver uses it, the Z3660's. 0 draws on the CPU.
+2 also gives a ZZ9000 its card blitter, which stays off by default because
+no real card has yet shown it coherent with the CPU's framebuffer accesses;
+it is meant for an emulated ZZ9000 and for testing a real card, set with
+`param blit=2` in /etc/conf/modreg.local.d/z3660rtg (zz9000(7)).
