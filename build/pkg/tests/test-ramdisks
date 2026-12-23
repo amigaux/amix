@@ -150,6 +150,53 @@ try:
           "kernel/drivers/xsurf/pkg/pin.sh too" in out, out)
     os.remove(os.path.join(top, "kernel/modules/xsurf2/pkg/pin.sh"))
 
+    # another line's RAM disks, named in build/pkg/ramdisks-other-line
+    other = os.path.join(top, "build/pkg/ramdisks-other-line")
+    write(other, "# made for 1.1\nramdisk-ni-k30.distfile  1.1\nramdisk-ni-k46.distfile 1.1  # both\n")
+    rc, out = run(m, top, held(OLD30, OLD46))
+    check("other line's RAM disks: passes, nothing failed", rc == 0 and "[FAIL]" not in out, out)
+    check("other line's RAM disks: each module NOT CHECKED, with both sums and the file",
+          ("[NOT CHECKED] media/inputs/ramdisk-ni-k30.distfile: ni-k30-1.img /stand/gen/1/mod/z3660eth"
+           " is %s, kernel/drivers/z3660eth/pkg/pin.sh pins %s for k30: the image is the 1.1 line's"
+           " (build/pkg/ramdisks-other-line)" % (OLD30[:16], NEW30[:16])) in out
+          and ("[NOT CHECKED] media/inputs/ramdisk-ni-k46.distfile: ni-k46-1.img /stand/gen/1/mod/z3660eth"
+               " is %s" % OLD46[:16]) in out, out)
+    check("other line's RAM disks: the rest still checked, the skips counted",
+          "ni-k30-1.img (k30): 2 module(s) as pinned (ufs, xsurf); 1 not checked (z3660eth): "
+          "the 1.1 line's image" in out
+          and "2 module file(s) in 2 image(s) NOT CHECKED: this line's installer RAM disks are "
+          "another line's (build/pkg/ramdisks-other-line)" in out, out)
+
+    rc, out = run(m, top, held(NEW30, NEW46))
+    check("other line's RAM disks made again: passes, the entries said to go",
+          rc == 0 and "NOT CHECKED" not in out
+          and "ramdisk-ni-k46.distfile: every pinned module is this line's again: its line in "
+          "build/pkg/ramdisks-other-line can go" in out, out)
+
+    rc, out = run(m, top, held(OLD30, OLD46), fetchfail=("ni-k46",))
+    check("other line's RAM disk that cannot be had: still refused",
+          rc == 1 and "ramdisk-ni-k46.distfile: the image could not be had" in out, out)
+
+    write(other, "ramdisk-ni-k30.distfile 1.1\n")
+    rc, out = run(m, top, held(OLD30, OLD46))
+    check("an image not named: still refused",
+          rc == 1 and "[FAIL] media/inputs/ramdisk-ni-k46.distfile: ni-k46-1.img" in out
+          and "[NOT CHECKED] media/inputs/ramdisk-ni-k30.distfile" in out, out)
+
+    for text, want in (("ramdisk-ni-k30.distfile 1.1\nramdisk-gone.distfile 1.1\n",
+                        "build/pkg/ramdisks-other-line:2: ramdisk-gone.distfile is no RAM-disk pin"
+                        " in media/inputs: the line can go"),
+                       ("ramdisk-ni-k30.distfile\n",
+                        "build/pkg/ramdisks-other-line:1: not `<ramdisk-*.distfile> <line it was made for>`"),
+                       ("ramdisk-ni-k30.distfile 1.1\nramdisk-ni-k30.distfile 1.1\n",
+                        "build/pkg/ramdisks-other-line:2: ramdisk-ni-k30.distfile is named twice"),
+                       ("# nothing\n", "build/pkg/ramdisks-other-line names no image: the file can go")):
+        write(other, text)
+        rc, out = run(m, top, held(NEW30, NEW46))
+        check("ramdisks-other-line refused: " + want.split(": ", 1)[-1],
+              rc == 1 and ("[FAIL] " + want) in out, out)
+    os.remove(other)
+
     shutil.rmtree(os.path.join(top, "media"))
     rc, out = run(m, top, {})
     check("no RAM-disk pins: nothing was checked, refused",

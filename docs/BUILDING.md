@@ -332,6 +332,11 @@ repository's licence.
 container can make them. make dist takes them by sha256, like any distfile
 (`media/inputs/*.distfile`), and the media step checks that they hold the boot
 modules of this build's kernel-space packages; if not, it is a gap.
+`make check-packages` compares them with the tree's module pins at every commit
+(`build/pkg/check-ramdisks`). A line that carries another line's images, as the
+development line carries the release line's, names them in
+`build/pkg/ramdisks-other-line`: their differing modules are then printed as
+NOT CHECKED, and that line's media step stops at them with the gap.
 
 **Kernel-space recipes.** A kernel directory's recipes plug into `kspace` as
 `kernel/<dir>/pkg/build.sh`. With no arguments it rolls all of them, with names

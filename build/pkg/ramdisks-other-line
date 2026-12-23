@@ -1,0 +1,19 @@
+# ramdisks-other-line: the installer RAM disks media/inputs pins on this line
+# that were made for another line, read by check-ramdisks (its header).
+#
+# MIT licence, see LICENSE at the top of the repository.
+#
+# The development line takes the release line's RAM-disk images with every
+# merge from it, while its own module pins move on: these images carry the
+# release line's z3660eth objects and the k30 kernel package's ufs, not this
+# line's. A RAM disk is made on an Amix box from a line's kernel-space
+# packages; none has been made from this line's yet. check-ramdisks still
+# reads each image and prints every module that is not this line's as
+# [NOT CHECKED]; make dist's media step stops at them on this line, a gap
+# (exit 3) that makes no media.
+# An entry goes when its image is made again from this line's packages.
+#
+# <ramdisk-*.distfile>       <line it was made for>
+ramdisk-ni-k30.distfile      1.1
+ramdisk-ni-k46.distfile      1.1
+ramdisk-rdm-k30.distfile     1.1

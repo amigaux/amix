@@ -47,8 +47,9 @@ names the directory that hands it in; a damaged store is refused);
 `test-manpages` the host test of userland/packages/tools/manpages.sh's
 `amix_man_whatis` (pages and aliases listed, `whatis.d` and `replaces.d`
 skipped); `test-ramdisks` the host test of `check-ramdisks` (a module pin
-moved without new installer RAM disks fails, naming both sums; the images'
-readers are media's and are replaced by a table here).
+moved without new installer RAM disks fails, naming both sums; images named
+in `ramdisks-other-line` print NOT CHECKED instead, and a bad entry fails; the
+images' readers are media's and are replaced by a table here).
 Run them with
 `make -C build test` from the top of the repository. They need Python 3,
 `/bin/sh`, git, make, tar and a C compiler.

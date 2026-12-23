@@ -23,6 +23,13 @@
 # nothing checked, or one that cannot be read, fails too, and so does a tree
 # with no RAM-disk pins.
 #
+# A line whose RAM disks were made for another line names them in
+# build/pkg/ramdisks-other-line, one `<ramdisk-*.distfile> <line>` each. Such
+# an image is still fetched, read and compared, but a module that differs from
+# this line's pin is printed as [NOT CHECKED], with both sums, instead of
+# failing, and a last line counts them. An entry naming no RAM-disk pin fails;
+# an image whose modules are all this line's again is said to need no entry.
+#
 # The images are fetched as make dist's media step fetches them
 # (toolchain/fetch-distfile: the cache, AMIX_DISTFILES, then the URLs), into
 # CHECK_RAMDISKS_CACHE, default out/cache. They are read with the readers of
@@ -41,6 +48,7 @@ KM = re.compile(r"""^KM_(NAME|K30_SHA|K46_SHA)=["']?([^"'\s#]+)""")
 FSMODS = {"k30": ("kernel/k30/pkg/kernel-k30-m/pin.sh", "K30M_FSMODS"),
           "k46": ("kernel/port/pkg/kernel-k46-m/pin.sh", "K46M_FSMODS")}
 MODFILE = re.compile(r"^/stand/gen/(\d+)/mod/([^/]+)$")
+OTHER_LINE = "build/pkg/ramdisks-other-line"
 
 
 def read_pins(top):
@@ -109,6 +117,31 @@ def ramdisk_pins(top):
     return out
 
 
+def other_line(top, names):
+    """{distfile name: the line it was made for} from OTHER_LINE, and its errors."""
+    path = os.path.join(top, OTHER_LINE)
+    olines, errs = {}, []
+    if not os.path.isfile(path):
+        return olines, errs
+    with open(path) as fp:
+        for n, ln in enumerate(fp, 1):
+            f = ln.split("#")[0].split()
+            if not f:
+                continue
+            where = "%s:%d" % (OTHER_LINE, n)
+            if len(f) != 2:
+                errs.append("%s: not `<ramdisk-*.distfile> <line it was made for>`" % where)
+            elif f[0] not in names:
+                errs.append("%s: %s is no RAM-disk pin in media/inputs: the line can go" % (where, f[0]))
+            elif f[0] in olines:
+                errs.append("%s: %s is named twice" % (where, f[0]))
+            else:
+                olines[f[0]] = f[1]
+    if not olines and not errs:
+        errs.append("%s names no image: the file can go" % OTHER_LINE)
+    return olines, errs
+
+
 def fetch(top, pin, cache):
     """The cached image's path (toolchain/fetch-distfile), or None with its log."""
     r = subprocess.run(["sh", os.path.join(top, "toolchain", "fetch-distfile"), pin, cache],
@@ -170,8 +203,15 @@ def main(argv):
     if not rds:
         print("check-ramdisks: [FAIL] no media/inputs/ramdisk-*.distfile: nothing was checked")
         return 1
+    olines, oerrs = other_line(top, [os.path.basename(p) for p, _ in rds])
+    for e in oerrs:
+        print("check-ramdisks: [FAIL] " + e)
+        bad = 1
+    skipped = skipimg = 0
     for pin, line in rds:
         rel = os.path.relpath(pin, top)
+        base = os.path.basename(pin)
+        unchecked = []
         if not line:
             print("check-ramdisks: [FAIL] %s: its name gives no line (-k30 or -k46)" % rel)
             bad = 1
@@ -195,6 +235,12 @@ def main(argv):
             want = pins[line].get(mod)
             if not want:
                 other.append(mod)
+            elif want[0] != sha and base in olines:
+                print("check-ramdisks: [NOT CHECKED] %s: %s %s is %s, %s pins %s for %s:"
+                      " the image is the %s line's (%s)"
+                      % (rel, name, p, sha[:16], want[1], want[0][:16], line,
+                         olines[base], OTHER_LINE))
+                unchecked.append(mod)
             elif want[0] != sha:
                 print("check-ramdisks: [FAIL] %s: %s %s is %s, %s pins %s for %s:"
                       " make the RAM disk again with the pinned object, or keep the old pin"
@@ -207,9 +253,19 @@ def main(argv):
                   " nothing was checked" % (rel, name, len(mods)))
             bad = 1
             continue
-        print("check-ramdisks: %s (%s): %d module(s) as pinned%s%s"
+        print("check-ramdisks: %s (%s): %d module(s) as pinned%s%s%s"
               % (name, line, len(ok), (" (%s)" % ", ".join(ok)) if ok else "",
+                 ("; %d not checked (%s): the %s line's image"
+                  % (len(unchecked), ", ".join(unchecked), olines[base])) if unchecked else "",
                  ("; %d no pin names: %s" % (len(other), ", ".join(other))) if other else ""))
+        if base in olines and not unchecked:
+            print("check-ramdisks: %s: every pinned module is this line's again: its line in %s can go"
+                  % (rel, OTHER_LINE))
+        skipped += len(unchecked)
+        skipimg += 1 if unchecked else 0
+    if skipped:
+        print("check-ramdisks: %d module file(s) in %d image(s) NOT CHECKED: this line's installer"
+              " RAM disks are another line's (%s)" % (skipped, skipimg, OTHER_LINE))
     return bad
 
 
