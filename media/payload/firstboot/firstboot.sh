@@ -245,6 +245,23 @@ readask()
 	done
 }
 
+# yn TEXT DEFAULT -- readask TEXT until the answer begins with y or n; RETURN
+# is DEFAULT.  $ask is then exactly y or n.  Any other answer is asked again
+# (before, a typo such as "t" silently took the question's other branch).
+yn()
+{
+	while :
+	do
+		readask "$1"
+		[ -n "$ask" ] || ask=$2
+		case $ask in
+			[yY]* )	ask=y; return 0 ;;
+			[nN]* )	ask=n; return 0 ;;
+		esac
+		echo "\nPlease answer y or n."
+	done
+}
+
 # is_num WORD -- strict non-negative integer (no external tool).
 is_num()
 {
@@ -571,7 +588,7 @@ ask_network()
 			return 0
 		fi
 	fi
-	readask "\nDo you want to configure networking? [y] "
+	yn "\nDo you want to configure networking? [y] " y
 	case $ask in
 		[nN]* )
 			echo "\nNetworking is left as the installation set it."
@@ -587,8 +604,7 @@ ask_network()
 		ask_zzmac
 		DHDEF=y
 		[ -n "$FB_IP" ] && DHDEF=n
-		readask "\nUse DHCP to configure the network? [$DHDEF] "
-		[ "$ask" != "" ] || ask=$DHDEF
+		yn "\nUse DHCP to configure the network? [$DHDEF] " $DHDEF
 		case $ask in
 			[yY]* )
 				FB_NET_MODE=dhcp FB_IP= FB_NETMASK= FB_GATEWAY= FB_DNS1= FB_DNS2=
@@ -884,12 +900,10 @@ ask_passwords()
 	PWQ=
 	while [ "$PWQ" = "" ]
 	do
-		echo "\nWould you like to assign a password to all of the"
-		readask "system accounts? [y] "
+		yn "\nWould you like to assign a password to all of the\nsystem accounts? [y] " y
 		case $ask in
 			[nN]* )
-				echo "\nThe system accounts will have no password;"
-				readask "anyone may log in to them.  Are you sure? [n] "
+				yn "\nThe system accounts will have no password;\nanyone may log in to them.  Are you sure? [n] " n
 				case $ask in
 					[yY]* )	PWQ=n ;;
 				esac
@@ -932,7 +946,7 @@ ask_passwords()
 	# system-accounts answer). Asked only when the account exists -- stock asked
 	# unconditionally, which on a set without `guest` is a question about nothing.
 	if grep '^guest:' /etc/passwd > /dev/null 2>&1; then
-		readask "\nWould you like to assign a password to the guest account? [$SYSPASS] "
+		yn "\nWould you like to assign a password to the guest account? [$SYSPASS] " $SYSPASS
 		case $ask in
 			[nN]* )
 				;;
@@ -1536,6 +1550,14 @@ if [ -n "$FB_DATA_SLICE" ]; then
 fi
 echo "firstboot: wrote /etc/vfstab (root $ROOT_BLK $FB_ROOT_FSTYPE, rootdev $FB_ROOTDEV)"
 
+# fbstep <what>: a timed console line before the package-database steps 4b-4d, the
+# slow part of a first boot on a small machine, so the console shows where its
+# minutes go
+fbstep()
+{
+	echo "firstboot: `date '+%H:%M:%S'` $*"
+}
+
 # --- 4b. /stand/unix in the core package (040/060 line) ---------
 # The installer laid the kernel the boot slice frames at /stand/unix (over the core
 # package's 1992 030 kernel). Re-register it so the contents DB records what is really
@@ -1545,6 +1567,7 @@ echo "firstboot: wrote /etc/vfstab (root $ROOT_BLK $FB_ROOT_FSTYPE, rootdev $FB_
 # leaves the entry half-registered ("? ? ? +core"). Run from /tmp so a failure can never
 # leave a core file in /.
 if [ "$FB_STANDUNIX_REG" = y ]; then
+	fbstep "4b installf core /stand/unix"
 	if [ -x /usr/apkg/bin/installf ] &&
 	   ( cd /tmp && /usr/apkg/bin/installf core /stand/unix f 0644 root root >/dev/null 2>&1 &&
 	     /usr/apkg/bin/installf -f core >/dev/null 2>&1 ); then
@@ -1561,6 +1584,7 @@ fi
 # file, /stand/unix goes, so pkgchk core stays quiet on both. APKG's heirloom tools as in
 # 4b, from /tmp (the stock installf and removef take a bus error on the 68060).
 if [ "$FB_STANDUNIX_RM" = y ]; then
+	fbstep "4c installf core /stand/2.1_unix, removef core /stand/unix"
 	( cd /tmp && /usr/apkg/bin/installf core /stand/2.1_unix f 0644 root root >/dev/null 2>&1 &&
 	  /usr/apkg/bin/installf -f core >/dev/null 2>&1 &&
 	  /usr/apkg/bin/removef core /stand/unix >/dev/null 2>&1 &&
@@ -1594,10 +1618,12 @@ fi
 # removef/installf; on a two-card kernel it says core's nodes stand. Success is exit 0
 # with "the four-card set is complete" or "registered to core".
 if [ -x /sbin/kbootset ]; then
+	fbstep "4d kbootset nodes"
 	_nl=`/sbin/kbootset nodes 2>&1`; _nrc=$?
 	echo "firstboot: $_nl"
 	[ $_nrc -eq 0 ] || echo "firstboot: WARNING: kbootset nodes failed ($_nrc)"
 fi
+fbstep "4b-4d done"
 
 # --- 5. /etc/inet/hosts (the ONLY networking edit; NEVER network-config) ----
 # Add "<ip> <nodename> <nodename>.<domain>" so `uname -n` resolves to the box's

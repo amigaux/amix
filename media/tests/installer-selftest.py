@@ -5324,9 +5324,10 @@ def audit_syspass_confirm():
          "n or RETURN asks stock's question again, y keeps the accounts without a password")
     fb = open(os.path.join(REPO, "payload", "firstboot", "firstboot.sh"), encoding="latin-1").read()
     fn = lambda name: (re.search(r"\n(%s\(\)\n\{\n.*?\n\})\n" % name, fb, re.S) or [None, None])[1]
-    ra, ap = fn("readask"), fn("ask_passwords")
-    if not ra or not ap or 'readask "anyone may log in to them.  Are you sure? [n] "' not in ap \
-            or 'echo "\\nThe system accounts will have no password;"' not in ap:
+    ra, yn, ap = fn("readask"), fn("yn"), fn("ask_passwords")
+    if not ra or not yn or not ap \
+            or 'yn "\\nThe system accounts will have no password;\\nanyone may log in to them.  Are you sure? [n] " n' \
+            not in ap:
         fail("firstboot.sh: no ask_passwords with the confirmation lines")
         return
     d = tempfile.mkdtemp(prefix="syspass_")
@@ -5338,7 +5339,7 @@ def audit_syspass_confirm():
         stubs = ('passwdall() { echo PASSWDALL; return 0; }\nset_root_password() { echo SETROOT; PW_DONE=y; }\n'
                  'passwd() { echo "PASSWD $1"; }\n')
         def run(answers):
-            body = "%s%s\n%s\nask_passwords\necho \"END SYSPASS=$SYSPASS\"\n" % (stubs, ra, ap)
+            body = "%s%s\n%s\n%s\nask_passwords\necho \"END SYSPASS=$SYSPASS\"\n" % (stubs, ra, yn, ap)
             r = subprocess.run(["/usr/bin/dash", "-c", body], input="".join(a + "\n" for a in answers),
                                capture_output=True, text=True, timeout=10)
             return r.stdout
@@ -5348,16 +5349,22 @@ def audit_syspass_confirm():
             ("n then n", ["n", "n", "y", "y"], ["PASSWDALL", "END SYSPASS=y"], ["SETROOT"], 1),
             ("n then RETURN", ["n", "", "y", "y"], ["PASSWDALL", "END SYSPASS=y"], ["SETROOT"], 1),
             ("n then y", ["n", "y", "y"], ["SETROOT", "END SYSPASS=n"], ["PASSWDALL"], 1),
+            ("a typo, then RETURN", ["t", "", "y"], ["Please answer y or n.", "PASSWDALL", "END SYSPASS=y"],
+             ["Are you sure?"], 0),
+            ("n, a typo, then y", ["n", "x", "y", "y"], ["Please answer y or n.", "SETROOT", "END SYSPASS=n"],
+             ["PASSWDALL"], 2),
         ]
         bad = []
         for name, ans, want, never, nconf in cases:
             out = run(ans)
             asks = out.count("system accounts? [y] ")
             if any(w not in out for w in want) or any(n in out for n in never) \
-                    or out.count("Are you sure? [n] ") != nconf or asks != (2 if name.startswith("n then n") or name == "n then RETURN" else 1):
+                    or out.count("Are you sure? [n] ") != nconf \
+                    or asks != (2 if name in ("n then n", "n then RETURN", "a typo, then RETURN") else 1):
                 bad.append((name, out[-200:]))
         (fail if bad else ok)("system accounts EXECUTED: y and RETURN run passwdall; n then n / RETURN asks the "
-                              "question again; n then y keeps them empty and still sets root%s"
+                              "question again; n then y keeps them empty and still sets root; an answer that is "
+                              "neither y nor n is asked again%s"
                               % ((": %r" % bad) if bad else ""))
     finally:
         shutil.rmtree(d, ignore_errors=True)
@@ -6967,7 +6974,7 @@ def audit_l11():
         r = subprocess.run(["/usr/bin/dash", "-c", body], capture_output=True, text=True, timeout=30)
         rd = lambda *p: open(os.path.join(fr, *p)).read() if os.path.exists(os.path.join(fr, *p)) else ""
         return r.stdout + r.stderr, rd
-    net = "\n".join(_extract_func(fbt, f) for f in ("find_ifs", "if_label", "ask_network", "ask_zzmac", "ask_repo"))
+    net = "\n".join(_extract_func(fbt, f) for f in ("yn", "find_ifs", "if_label", "ask_network", "ask_zzmac", "ask_repo"))
     # the hardware is the test's: an A2065 or none (aen -S), never a Z3660 NIC, and no mknod
     zen_none = lambda c: (c.replace("mknod /dev/zen0 c 51 0", "false").replace("( : < /dev/zen0 )", "false")
                           .replace("mknod /dev/xsf$XN c 56 $XN", "false").replace("( : < /dev/xsf$XN )", "xsf_open $XN")
@@ -6981,6 +6988,11 @@ def audit_l11():
         "firstboot dialog (1.1): `Use DHCP? y` takes no address, keeps the repository questions: %r" % out.strip()[-120:])
     (ok if "Station address" not in out and "ZZ9000" not in out and "not found" not in out else fail)(
         "firstboot dialog (1.1), an A2065 and no ZZ9000: no station address question, no new line: %r" % out.strip()[-160:])
+    out, rd = fbrun(net_aen + show,
+                    answers=("t", "y", "x", "y", "pkg.example", ""), FB_L11="y", FB_IP="", FB_REPO_HOST="", FB_REPO_IP="")
+    (ok if "MODE=dhcp CONF=y IP= REPO=pkg.example NOIF=" in out and out.count("Please answer y or n.") == 2 else fail)(
+        "firstboot dialog (1.1): a typo at `configure networking?` and at `Use DHCP?` is asked again: %r"
+        % out.strip()[-160:])
     out, rd = fbrun(net_none + show, answers=(), FB_L11="y", FB_IP="192.0.2.5", FB_REPO_HOST="pkg.example", FB_REPO_IP="")
     (ok if "MODE=dhcp CONF=y IP= REPO=pkg.example NOIF=y I=1" in out and "network questions are skipped" in out else fail)(
         "firstboot dialog (1.1), no interface: no network question asked, DHCP recorded for a card fitted later: %r"
