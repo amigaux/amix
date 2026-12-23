@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23 — check-ramdisks reads build/pkg/ramdisks-other-line (b7654ade)
+
+RAM-disk images a line took from another line are still read, and their differing modules are printed NOT CHECKED with both sums instead of failing. This line lists ni-k30, ni-k46 and rdm-k30, made for 1.1; its own installer RAM disks have not been made.
+
 ## 2026-12-23 — check-ramdisks: installer RAM disks checked against the module pins (8ff5b7ca)
 
 check-packages compares every module object in the installer RAM disks that media/inputs pins with the tree's module pins for its line, so a boot-module pin moved without new RAM disks fails at its own commit (it first showed at make dist's media step, z3660eth 1.0.0-15 on the 1.1.5 netinstall images); host test test-ramdisks in make test.
