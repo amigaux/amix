@@ -1,0 +1,132 @@
+# Purpose: On extraction, refuse a member whose output name is the same file
+# as an earlier member's, naming both, and show the name a long one gets.
+# Rationale: s5 cuts each name to 14 bytes (pathconf _PC_NAME_MAX), so
+# Program-Manager and Program-Manager.info, or two long drawer names with
+# the same start, are one file: the later member overwrote the earlier one
+# and olha exited 0. Amiga archives hold many such pairs.
+
+--- a/src/main.c
++++ b/src/main.c
+@@ -4,7 +4,8 @@
+  * - use a fresh temporary stream for the uncompressed fallback;
+  * - reject incomplete member copies when deleting archive entries;
+  * - read LArc's -lz4-, -lz5- and -lzs-, and write neither of the last two;
+- * - write a new archive under a short temporary name (s5 keeps 14 bytes).
++ * - write a new archive under a short temporary name (s5 keeps 14 bytes);
++ * - refuse a member whose name is one file with an earlier one's on extraction.
+  */
+ #ifndef AMIGA
+ #define _POSIX_C_SOURCE 200809L
+@@ -411,6 +412,38 @@
+     return errors ? 1 : 0;
+ }
+ 
++#ifndef AMIGA
++/* The name the filesystem really gives out: each part cut to the longest
++ * name its directory takes (pathconf _PC_NAME_MAX, 14 bytes on s5). */
++static void fs_name(const char *out, char *key, size_t keysz)
++{
++    const char *p = out;
++    size_t k = 0;
++
++    key[0] = '\0';
++    if (*p == '/' && keysz > 1) { key[k++] = '/'; key[k] = '\0'; }
++    while (*p == '/') p++;
++    while (*p) {
++        const char *e = strchr(p, '/');
++        size_t len = e ? (size_t)(e - p) : strlen(p);
++        size_t use = len;
++        long nm = pathconf(k ? key : ".", _PC_NAME_MAX);
++
++        if (nm > 0 && use > (size_t)nm) use = (size_t)nm;
++        if (k + use + 2 > keysz) break;
++        memcpy(key + k, p, use);
++        k += use;
++        p += len;
++        while (*p == '/') p++;
++        if (*p) key[k++] = '/';
++        key[k] = '\0';
++    }
++}
++#endif
++
++/* Files written by one extraction: which member each name came from. */
++typedef struct { char *key; char *member; } written_t;
++
+ /* ---- extract ---- */
+ static int op_extract(const char *archive, const char *outdir,
+                        bool flat, char **names, int nnames)
+@@ -420,6 +453,10 @@
+ 
+     lha_header_t hdr;
+     int errors = 0;
++#ifndef AMIGA
++    written_t *written = NULL;
++    int nwritten = 0, capwritten = 0;
++#endif
+ 
+     while (lha_read_header(fp, &hdr) == 1) {
+         if (!name_matches(hdr.path, names, nnames)) {
+@@ -447,6 +484,28 @@
+             if (sl) { *sl = '\0'; mkdirs(parent); }
+         }
+ 
++#ifndef AMIGA
++        /*
++         * A name longer than its directory takes is cut by the filesystem
++         * (14 bytes on s5), and two names that differ only after the cut,
++         * such as Program-Manager and Program-Manager.info, are one file.
++         * The later member would overwrite the earlier one: refuse it.
++         */
++        char key[2 * LHA_PATHMAX];
++        int clash = -1;
++        fs_name(out, key, sizeof(key));
++        for (int w = 0; w < nwritten; w++)
++            if (strcmp(written[w].key, key) == 0 &&
++                strcmp(written[w].member, hdr.path) != 0) { clash = w; break; }
++        if (clash >= 0) {
++            fprintf(stderr, "olha: %s not extracted: here it is the same file as %s (%s)\n",
++                    hdr.path, written[clash].member, key);
++            errors++;
++            lha_skip_data(fp, &hdr);
++            continue;
++        }
++#endif
++
+         FILE *dst = fopen(out, "wb");
+         if (!dst) {
+             fprintf(stderr, "olha: cannot create %s: %s\n", out, strerror(errno));
+@@ -466,11 +525,33 @@
+             fprintf(stderr, "olha: CRC error in %s\n", hdr.path);
+             errors++;
+         } else {
++#ifndef AMIGA
++            if (strcmp(key, out) != 0)
++                printf("  %s (as %s)\n", out, key);
++            else
++#endif
+             printf("  %s\n", out);
+             apply_metadata(out, &hdr);
+         }
++#ifndef AMIGA
++        if (nwritten == capwritten) {
++            capwritten = capwritten ? capwritten * 2 : 64;
++            written = (written_t *)realloc(written, (size_t)capwritten * sizeof(*written));
++            if (!written) { fprintf(stderr, "olha: out of memory\n"); fclose(fp); return 1; }
++        }
++        written[nwritten].key    = strdup(key);
++        written[nwritten].member = strdup(hdr.path);
++        if (!written[nwritten].key || !written[nwritten].member) {
++            fprintf(stderr, "olha: out of memory\n"); fclose(fp); return 1;
++        }
++        nwritten++;
++#endif
+     }
+ 
++#ifndef AMIGA
++    for (int w = 0; w < nwritten; w++) { free(written[w].key); free(written[w].member); }
++    free(written);
++#endif
+     fclose(fp);
+     return errors ? 1 : 0;
+ }

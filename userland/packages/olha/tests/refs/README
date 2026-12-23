@@ -1,0 +1,47 @@
+Archives made by other LHA programs, read by tests/smoke.sh.
+
+All but clash.lha come from lhasa's test set (https://github.com/fragglet/lhasa,
+test/archives, commit 75ed83559f23e9538e0045c62f53f77ab03d03d6), renamed to
+14 bytes or less:
+
+  a122lh1.lzh    lha_amiga_122/lh1.lzh      LhA 1.22 for Amiga, -lh1-
+  a122lh4.lzh    lha_amiga_122/lh4.lzh      LhA 1.22 for Amiga, -lh4-
+  a122lh5.lzh    lha_amiga_122/lh5.lzh      LhA 1.22 for Amiga, -lh5-
+  a122lvl1.lzh   lha_amiga_122/level1.lzh   LhA 1.22, header level 1, subdirectories
+  a122lvl2.lzh   lha_amiga_122/level2.lzh   LhA 1.22, header level 2, subdirectories
+  a212lh6.lzh    lha_amiga_212/lh6.lzh      LhA 2.12 for Amiga, -lh6-
+  unix-lh7.lzh   lha_unix114i/h1_lh7.lzh    LHa for UNIX 1.14i, -lh7-, level 1
+  larc-lz5.lzs   larc333/lz5.lzs            LArc 3.33, -lz5-
+  larc-lz4.lzs   larc333/lz4.lzs            LArc 3.33, -lz4- (stored)
+  larc-init.lzs  larc333/initial.lzs        -lz5-, LArc's initial dictionary
+  gen-lzs.lzs    generated/lzs/lzs.lzs      -lzs-
+  u32-lh2.lzh    unlha32/lh2.lzh            UNLHA32.DLL 2.67a, -lh2-
+  u32-lh3.lzh    unlha32/lh3.lzh            UNLHA32.DLL 2.67a, -lh3-
+
+They hold the GNU GPL version 2 text, a GNU GPL text compressed with
+gzip, the MIT licence text, a 12-byte hello.txt and LArc's initial
+dictionary; their names and checksums are in smoke.sh. lhasa and its test
+set carry this licence:
+
+  Copyright (c) 2011-2025, Simon Howard
+
+  Permission to use, copy, modify, and/or distribute this software
+  for any purpose with or without fee is hereby granted, provided
+  that the above copyright notice and this permission notice appear
+  in all copies.
+
+  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL
+  WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED
+  WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+  AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR
+  CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+  LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+  NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
+  CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+clash.lha was made with olha on Linux: LongProgramName, LongProgramName.info,
+LongDrawerName1/f and LongDrawerName2/f, two pairs that are one file each
+where names are cut to 14 bytes.
+
+olha's own Amiga release archive, releases/olha-0.4.4-amiga.lha of the
+source, is copied in beside the test by tests/fixtures.

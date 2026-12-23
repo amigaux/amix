@@ -1,0 +1,110 @@
+# Purpose: Store the uncompressed fallback through a new temporary stream,
+# check the member-copy seek, and stop a deletion when a member cannot be
+# copied, so a partial archive never replaces the original.
+# Rationale: the fallback truncated the compressed stream with ftruncate(),
+# which AMIX's <unistd.h> does not declare (libc.a has it); GCC 14 rejects
+# the implicit declaration, and the call's result was not checked.
+
+--- a/src/main.c
++++ b/src/main.c
+@@ -1,4 +1,9 @@
+ /* SPDX-License-Identifier: GPL-2.0-or-later */
++/*
++ * Modified by the AMIX port on 2026-12-23:
++ * - use a fresh temporary stream for the uncompressed fallback;
++ * - reject incomplete member copies when deleting archive entries.
++ */
+ #ifndef AMIGA
+ #define _POSIX_C_SOURCE 200809L
+ #endif
+@@ -505,13 +510,33 @@
+ 
+     /* If compressed is not smaller, store instead. */
+     if (memcmp(method, METHOD_LH0, 5) != 0 && comp_size >= orig_size) {
+-        rewind(tmp);
+         FILE *src2 = fopen(filepath, "rb");
+         if (src2) {
+-            ftruncate(fileno(tmp), 0);
+-            rewind(tmp);
+-            rc = lh0_encode(src2, tmp, orig_size, &comp_size, &crc);
++            FILE *raw = tmpfile();
++
++            if (!raw) {
++                fprintf(stderr, "olha: tmpfile: %s\n", strerror(errno));
++                fclose(src2);
++                fclose(tmp);
++                return 1;
++            }
++
++            rc = lh0_encode(src2, raw, orig_size, &comp_size, &crc);
+             fclose(src2);
++
++            if (rc != OLHA_OK) {
++                fclose(raw);
++                fclose(tmp);
++                return 1;
++            }
++
++            /*
++             * Use a new stream instead of truncating the compressed stream.
++             * This avoids stale compressed bytes if a truncate operation
++             * is unavailable or fails.
++             */
++            fclose(tmp);
++            tmp = raw;
+             use_method = METHOD_LH0;
+         }
+     }
+@@ -553,7 +578,8 @@
+ static int copy_member(FILE *old_arc, FILE *new_arc, lha_header_t *hdr)
+ {
+     if (lha_write_header(new_arc, hdr) != OLHA_OK) return 1;
+-    fseek(old_arc, hdr->data_pos, SEEK_SET);
++    if (fseek(old_arc, hdr->data_pos, SEEK_SET) != 0)
++        return 1;
+     static uint8_t buf[65536];
+     uint64_t left = hdr->comp_size;
+     while (left > 0) {
+@@ -685,7 +711,7 @@
+     if (!new_arc) { perror(tmpname); fclose(old); return 1; }
+ 
+     lha_header_t hdr;
+-    int kept = 0, deleted = 0;
++    int kept = 0, deleted = 0, errors = 0;
+ 
+     while (lha_read_header(old, &hdr) == 1) {
+         if (name_matches(hdr.path, names, nnames)) {
+@@ -693,15 +719,31 @@
+             printf("  deleting %s\n", hdr.path);
+             deleted++;
+         } else {
+-            copy_member(old, new_arc, &hdr);
++            if (copy_member(old, new_arc, &hdr) != 0) {
++                fprintf(stderr,
++                        "olha: error copying %s while deleting\n", hdr.path);
++                errors++;
++                break;
++            }
+             kept++;
+         }
+     }
+ 
+-    lha_write_end(new_arc);
++    if (!errors)
++        lha_write_end(new_arc);
++
+     fclose(new_arc);
+     fclose(old);
+ 
++    /*
++     * Never replace the original archive with a partial copy.
++     * A failed member copy leaves the original archive untouched.
++     */
++    if (errors) {
++        remove(tmpname);
++        return 1;
++    }
++
+     if (rename(tmpname, archive) != 0) {
+         perror("rename"); remove(tmpname); return 1;
+     }

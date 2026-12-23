@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-23 — olha 0.4.4-1, an LHA archiver (new, contributed; b0198938, 60b8380c)
+
+- olha 0.4.4-1, contributed by SonnyJim: an LHA archiver, /opt/amix/bin/olha, also as lha; header levels 0-2, -lh0- to -lh7-. Upstream master bb13fd2 with four patches.
+- Our patches on top: it reads LArc's -lzs-, -lz5- and -lz4- (decoders rewritten; bytes equal lhasa's on its reference archives) and never writes -lzs- or -lz5-; add and delete keep the archive on an s5 file system (a short temporary name); extraction refuses members whose names would become one file on s5.
+- Smoke test of 40 checks with real compression and archives made elsewhere (Amiga LhA, LArc, LHa for UNIX, UNLHA32). Tested in emulation on the 68030 kernel (UFS and s5) and the 68060 kernel (UFS).
+
 ## 2026-12-23 — openssl 3.5.10-2.s, the shared variant (3c9e70e7, c0390588)
 
 - openssl 3.5.10-2.s, the default variant: libcrypto.so.3 and libssl.so.3 in /opt/amix/lib beside the static libraries, the openssl command linked against them; needs amixrt 1.0-5. The static variant is the published 3.5.10-2, byte for byte (7cc33cdc); the shared one rolls 564bcadc.

@@ -1,0 +1,166 @@
+.TH OLHA 1 "December 2026" "olha 0.4.4" "User Commands"
+.SH NAME
+olha, lha \- create and extract LHA archives
+.SH SYNOPSIS
+.B olha
+.I command
+.RI [ options ]
+.I archive
+.RI [ file ... ]
+.br
+.B lha
+.I command
+.RI [ options ]
+.I archive
+.RI [ file ... ]
+.br
+.B olha
+.BR --version | -V
+.SH DESCRIPTION
+.B olha
+creates, lists, tests, updates, deletes and extracts LHA archives
+.RI ( .lha ,
+.IR .lzh ).
+It reads header levels 0, 1 and 2 and writes level 2.
+Extraction sets the stored modification time and Unix mode.
+.PP
+.B lha
+is another name for
+.B olha
+and takes
+.BR olha 's
+syntax, not that of LhA or LHa for UNIX.
+The command is the first letter of the first argument:
+.B lha x file.lha
+works,
+.B lha \-x file.lha
+and
+.B lha xw=dir file.lha
+do not, and
+.B lha xf file.lha
+is taken as
+.BR x .
+.SH COMMANDS
+.TP
+.B c
+Create an archive, replacing an existing archive.
+A directory argument adds the files below it.
+.TP
+.B a
+Add files to an archive or replace members of the same name.
+.TP
+.B e
+Extract files without their directory paths.
+.TP
+.B x
+Extract files with their stored directory paths.
+.TP
+.B l
+List archive contents.
+.TP
+.B v
+List archive contents with permissions, sizes and timestamps.
+.TP
+.B t
+Test archive members by decoding them and checking their CRC.
+.TP
+.B d
+Delete members.
+A name matches a member's full path or its last part.
+.PP
+.BR e ,
+.BR x ,
+.B t
+and
+.B d
+take member names after the archive; without names they act on every
+member.
+.SH OPTIONS
+.TP
+.BR -lh0 ", " -lh1 ", " -lh2 ", " -lh3 ", " -lh4 ", " -lh5 ", " -lh6 ", " -lh7
+The method for new members.
+The default is
+.BR -lh5 .
+A file that does not get smaller is stored
+.RB ( -lh0- ).
+Few other programs read
+.B -lh2-
+and
+.BR -lh3- ;
+use
+.BR -lh5 ,
+.B -lh6
+or
+.B -lh7
+for archives others will read.
+.TP
+.BI -w directory
+Extract into
+.I directory
+instead of the current directory.
+The name follows
+.B -w
+without a space.
+.PP
+For reading,
+.B olha
+also knows LArc's methods:
+.B -lzs-
+and
+.B -lz5-
+(compressed) and
+.B -lz4-
+(stored).
+It does not write them:
+.B c
+and
+.B a
+refuse
+.B -lzs
+and
+.BR -lz5 .
+.SH NOTES
+On a filesystem that keeps only the first 14 bytes of a name (s5, the
+root filesystem of older installations), a member whose name is longer
+is extracted under the cut name, which
+.B olha
+prints after
+.BR as .
+When two members become the same file, as
+.I Program-Manager
+and
+.I Program-Manager.info
+do, the later one is not extracted:
+.B olha
+names both and exits 1.
+Extract such an archive on a ufs filesystem.
+.PP
+.BR c ,
+.B a
+and
+.B d
+write the new archive to a temporary file of a short name
+.RI ( olha nnnnnx .t)
+beside the archive and rename it over the archive only when every
+member was written.
+.PP
+Archive offsets are 32-bit: archives must stay below 2 GB.
+.PP
+The AmigaOS self-extracting archive command
+.RB ( s )
+is not built.
+.SH EXIT STATUS
+0 when every member was handled, 1 otherwise.
+.SH FILES
+.TP
+.I /opt/amix/doc/olha/LICENSE
+GNU General Public License.
+.TP
+.I /opt/amix/doc/olha/README.md
+Upstream project documentation.
+.SH SEE ALSO
+.BR tar (1),
+.BR cpio (1)
+.SH COPYRIGHT
+olha is by Tobias Seiler and is distributed under GPL-2.0-or-later;
+see the installed LICENSE file.

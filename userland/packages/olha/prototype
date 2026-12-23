@@ -1,0 +1,24 @@
+#
+# prototype -- olha 0.4.4 installed layout under /opt/amix.
+# Static command-line LHA archiver.
+#
+i pkginfo
+
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+
+d none /opt/amix/bin 0755 root sys
+f none /opt/amix/bin/olha 0755 root bin
+s none /opt/amix/bin/lha=/opt/amix/bin/olha
+
+d none /opt/amix/doc 0755 root sys
+d none /opt/amix/doc/olha 0755 root sys
+f none /opt/amix/doc/olha/LICENSE 0644 root bin
+f none /opt/amix/doc/olha/README.md 0644 root bin
+
+d none /opt/amix/man 0755 root sys
+d none /opt/amix/man/1 0755 root sys
+f none /opt/amix/man/1/olha 0644 root bin
+f none /opt/amix/man/1/lha 0644 root bin
+d none /opt/amix/man/whatis.d 0755 root sys
+f none /opt/amix/man/whatis.d/olha 0644 root bin

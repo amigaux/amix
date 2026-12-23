@@ -1,0 +1,3 @@
+# olha's own Amiga release archive (upstream, six -lh5- members); copied in by
+# tools/pkg-smoke/prepare.sh beside smoke.sh
+releases/olha-0.4.4-amiga.lha

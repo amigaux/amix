@@ -1,0 +1,134 @@
+# Purpose: Write the new archive of a, c and d to a file of a 12-byte name
+# beside the archive, created with O_EXCL, and keep the old archive when a
+# write to the new one fails.
+# Rationale: AMIX's s5 root keeps the first 14 bytes of a name, when it
+# creates one and when it looks one up. The temporary "<archive>.tmp.<pid>"
+# of an archive whose name is 14 bytes or longer is the archive itself, so
+# fopen(..., "wb") emptied it before it was read, and a and d exited 0.
+
+--- a/src/main.c
++++ b/src/main.c
+@@ -3,7 +3,8 @@
+  * Modified by the AMIX port on 2026-12-23:
+  * - use a fresh temporary stream for the uncompressed fallback;
+  * - reject incomplete member copies when deleting archive entries;
+- * - read LArc's -lz4-, -lz5- and -lzs-, and write neither of the last two.
++ * - read LArc's -lz4-, -lz5- and -lzs-, and write neither of the last two;
++ * - write a new archive under a short temporary name (s5 keeps 14 bytes).
+  */
+ #ifndef AMIGA
+ #define _POSIX_C_SOURCE 200809L
+@@ -55,6 +56,7 @@
+ #  include <utime.h>
+ #  include <dirent.h>
+ #  include <unistd.h>
++#  include <fcntl.h>
+ #endif
+ 
+ #include "olha.h"
+@@ -571,6 +573,63 @@
+     return 0;
+ }
+ 
++/* Open the file the new archive is written to before it is renamed over
++ * the old one: in the archive's directory (rename works within one
++ * filesystem only) and under a name of 12 bytes.  s5 keeps only the first
++ * 14 bytes of a name, so "<archive>.tmp.<pid>" is the archive itself once
++ * the archive's name is 14 bytes or longer, and opening it for writing
++ * empties the archive.  O_EXCL means the name can never be an existing file,
++ * the archive included. */
++static FILE *open_temp_beside(const char *archive, char *tmpname, size_t tmpsz)
++{
++#ifdef AMIGA
++    snprintf(tmpname, tmpsz, "%s.tmp.%d", archive, (int)getpid());
++    FILE *fp = fopen(tmpname, "wb");
++    if (!fp) perror(tmpname);
++    return fp;
++#else
++    const char *sl = strrchr(archive, '/');
++    int dirlen = sl ? (int)(sl - archive) + 1 : 0;
++    unsigned int pid = (unsigned int)getpid() % 100000u;
++    int i;
++
++    for (i = 0; i < 26; i++) {
++        int fd;
++        FILE *fp;
++
++        if (snprintf(tmpname, tmpsz, "%.*solha%05u%c.t", dirlen, archive,
++                     pid, 'a' + i) >= (int)tmpsz) {
++            fprintf(stderr, "olha: %s: name too long\n", archive);
++            return NULL;
++        }
++        fd = open(tmpname, O_WRONLY | O_CREAT | O_EXCL, 0666);
++        if (fd < 0) {
++            if (errno == EEXIST) continue;
++            fprintf(stderr, "olha: cannot create %s: %s\n", tmpname, strerror(errno));
++            return NULL;
++        }
++        fp = fdopen(fd, "wb");
++        if (!fp) {
++            fprintf(stderr, "olha: %s: %s\n", tmpname, strerror(errno));
++            close(fd);
++            remove(tmpname);
++        }
++        return fp;
++    }
++    fprintf(stderr, "olha: cannot create a temporary file beside %s\n", archive);
++    return NULL;
++#endif
++}
++
++/* Close the new archive; nonzero when a write to it failed. */
++static int close_temp(FILE *fp)
++{
++    int bad = ferror(fp);
++    if (fclose(fp) != 0) bad = 1;
++    if (bad) fprintf(stderr, "olha: error writing the new archive: %s\n", strerror(errno));
++    return bad;
++}
++
+ /* Copy one existing member (header + compressed data) from old to new. */
+ static int copy_member(FILE *old_arc, FILE *new_arc, lha_header_t *hdr)
+ {
+@@ -639,10 +698,8 @@
+ 
+     /* Temp file for the new archive. */
+     char tmpname[LHA_PATHMAX];
+-    snprintf(tmpname, sizeof(tmpname), "%s.tmp.%d", archive, (int)getpid());
+-    FILE *new_arc = fopen(tmpname, "wb");
++    FILE *new_arc = open_temp_beside(archive, tmpname, sizeof(tmpname));
+     if (!new_arc) {
+-        perror(tmpname);
+         free(all_files); free(arcnames);
+         return 1;
+     }
+@@ -679,7 +736,7 @@
+     }
+ 
+     lha_write_end(new_arc);
+-    fclose(new_arc);
++    if (close_temp(new_arc) != 0) errors++;
+ 
+     if (errors) {
+         remove(tmpname);
+@@ -703,9 +760,8 @@
+     if (!old) { perror(archive); return 1; }
+ 
+     char tmpname[LHA_PATHMAX];
+-    snprintf(tmpname, sizeof(tmpname), "%s.tmp.%d", archive, (int)getpid());
+-    FILE *new_arc = fopen(tmpname, "wb");
+-    if (!new_arc) { perror(tmpname); fclose(old); return 1; }
++    FILE *new_arc = open_temp_beside(archive, tmpname, sizeof(tmpname));
++    if (!new_arc) { fclose(old); return 1; }
+ 
+     lha_header_t hdr;
+     int kept = 0, deleted = 0, errors = 0;
+@@ -729,7 +785,7 @@
+     if (!errors)
+         lha_write_end(new_arc);
+ 
+-    fclose(new_arc);
++    if (close_temp(new_arc) != 0) errors++;
+     fclose(old);
+ 
+     /*
