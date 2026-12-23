@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+# test-ramdisks: host test of build/pkg/check-ramdisks.
+#
+# MIT licence, see LICENSE at the top of the repository.
+# A stand-in tree: a driver pin.sh, the k30 kernel package's filesystem
+# modules, two RAM-disk pins. The image fetch and reader are replaced by a
+# table of what each image holds (the readers are media's, tested there), so
+# the comparison, the pin parsing and the refusals are what is tested: a
+# module pin moved without new RAM disks fails naming both sums; the new
+# images pass. Prints "N/N passed"; exits non-zero on any failure.
+
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
+import os
+import shutil
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+CHECK = os.path.join(os.path.dirname(HERE), "check-ramdisks")
+
+passed = failed = 0
+
+
+def check(what, ok, detail=""):
+    global passed, failed
+    if ok:
+        passed += 1
+    else:
+        failed += 1
+        print("FAIL %s%s" % (what, ("\n    " + detail.strip().replace(
+            "\n", "\n    ")) if detail else ""))
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fp:
+        fp.write(text)
+
+
+def load():
+    loader = importlib.machinery.SourceFileLoader("check_ramdisks", CHECK)
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(m)
+    return m
+
+
+OLD30, OLD46, NEW30, NEW46 = ("3f" * 32, "d4" * 32, "82" * 32, "20" * 32)
+XS30, XS46, UFS30, S530 = ("e8" * 32, "b4" * 32, "f1" * 32, "4d" * 32)
+
+
+def eth_pin(top, k30, k46):
+    write(os.path.join(top, "kernel/drivers/z3660eth/pkg/pin.sh"),
+          "# pin.sh\nKM_NAME=z3660eth\nKM_SHORT=zeth\nKM_K30_SHA=%s\nKM_K46_SHA=%s\n"
+          "KM_SOURCE_EPOCH=1797984000\t# a comment\n" % (k30, k46))
+
+
+def tree():
+    top = tempfile.mkdtemp(prefix="test-ramdisks.")
+    eth_pin(top, OLD30, OLD46)
+    write(os.path.join(top, "kernel/drivers/xsurf/pkg/pin.sh"),
+          'KM_NAME=xsurf\nKM_K30_SHA=%s\nKM_K46_SHA="%s"\n' % (XS30, XS46))
+    write(os.path.join(top, "kernel/k30/pkg/kernel-k30-m/pin.sh"),
+          'K30M_OTHER=1\nK30M_FSMODS="\\\nufs %s 80261\ns5  %s 58365"\n'
+          'K30M_FSSTOCK="\\\nfs/ufs/exp %s"\n' % (UFS30, S530, "aa" * 32))
+    for n in ("ni-k30", "ni-k46"):
+        write(os.path.join(top, "media/inputs/ramdisk-%s.distfile" % n),
+              "https://example.invalid/%s-1.img %s\n" % (n, "00" * 32))
+    return top
+
+
+def held(eth30, eth46, extra=()):
+    return {"ni-k30-1.img": [("/stand/gen/1/mod/ufs", UFS30), ("/stand/gen/1/mod/xsurf", XS30),
+                             ("/stand/gen/1/mod/z3660eth", eth30)] + list(extra),
+            "ni-k46-1.img": [("/stand/gen/1/mod/xsurf", XS46), ("/stand/gen/1/mod/z3660eth", eth46)]}
+
+
+def run(m, top, images, fetchfail=()):
+    def fetch(top_, pin, cache):
+        n = os.path.basename(pin)[len("ramdisk-"):-len(".distfile")]
+        if n in fetchfail:
+            return None, "[FAIL] no such file"
+        return "/nonexistent/%s-1.img" % n, ""
+    m.fetch = fetch
+    m.image_modules = lambda top_, image, line: images[os.path.basename(image)]
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        rc = m.main([top])
+    return rc, out.getvalue()
+
+
+m = load()
+top = tree()
+try:
+    pins, errs = m.read_pins(top)
+    check("pins: no errors", errs == [], "\n".join(errs))
+    check("pins: KM_NAME and both lines' sums", pins["k30"].get("z3660eth", ("",))[0] == OLD30
+          and pins["k46"].get("z3660eth", ("",))[0] == OLD46, repr(pins))
+    check("pins: a quoted sum", pins["k46"].get("xsurf", ("",))[0] == XS46, repr(pins))
+    check("pins: the kernel package's filesystem modules, not FSSTOCK",
+          pins["k30"].get("ufs", ("",))[0] == UFS30 and pins["k30"].get("s5", ("",))[0] == S530
+          and "fs/ufs/exp" not in pins["k30"], repr(pins["k30"]))
+
+    rc, out = run(m, top, held(OLD30, OLD46))
+    check("as pinned: passes", rc == 0, out)
+    check("as pinned: says what it checked",
+          "ni-k30-1.img (k30): 3 module(s) as pinned (ufs, xsurf, z3660eth)" in out
+          and "ni-k46-1.img (k46): 2 module(s) as pinned" in out, out)
+
+    # the driver commit: new pins, the RAM disks still the old ones
+    eth_pin(top, NEW30, NEW46)
+    rc, out = run(m, top, held(OLD30, OLD46))
+    check("pins moved, old RAM disks: refused", rc == 1, out)
+    check("pins moved: both images named with both sums and the pin file",
+          ("media/inputs/ramdisk-ni-k30.distfile: ni-k30-1.img /stand/gen/1/mod/z3660eth is %s, "
+           "kernel/drivers/z3660eth/pkg/pin.sh pins %s for k30" % (OLD30[:16], NEW30[:16])) in out
+          and ("ni-k46-1.img /stand/gen/1/mod/z3660eth is %s, kernel/drivers/z3660eth/pkg/pin.sh "
+               "pins %s for k46" % (OLD46[:16], NEW46[:16])) in out, out)
+
+    # the RAM disks made again with the new objects
+    rc, out = run(m, top, held(NEW30, NEW46))
+    check("new RAM disks: passes", rc == 0, out)
+
+    rc, out = run(m, top, held(NEW30, NEW46, [("/stand/gen/1/mod/a4091", "77" * 32)]))
+    check("a module no pin names: counted, not checked",
+          rc == 0 and "no pin names: a4091" in out, out)
+
+    imgs = held(NEW30, NEW46)
+    imgs["ni-k46-1.img"] = [("/stand/gen/1/mod/a4091", "77" * 32)]
+    rc, out = run(m, top, imgs)
+    check("an image with no pinned module: nothing was checked",
+          rc == 1 and "ni-k46-1.img holds no module a pin names (1 module file(s))" in out, out)
+
+    rc, out = run(m, top, held(NEW30, NEW46), fetchfail=("ni-k46",))
+    check("an image that cannot be had: refused",
+          rc == 1 and "ramdisk-ni-k46.distfile: the image could not be had" in out, out)
+
+    write(os.path.join(top, "media/inputs/ramdisk-ni.distfile"), "https://example.invalid/x 00\n")
+    rc, out = run(m, top, held(NEW30, NEW46))
+    check("a RAM-disk pin naming no line: refused",
+          rc == 1 and "ramdisk-ni.distfile: its name gives no line" in out, out)
+    os.remove(os.path.join(top, "media/inputs/ramdisk-ni.distfile"))
+
+    write(os.path.join(top, "kernel/modules/xsurf2/pkg/pin.sh"), "KM_NAME=xsurf\nKM_K30_SHA=%s\n" % XS30)
+    rc, out = run(m, top, held(NEW30, NEW46))
+    check("a name pinned twice for a line: refused",
+          rc == 1 and "kernel/modules/xsurf2/pkg/pin.sh: xsurf is pinned for k30 by "
+          "kernel/drivers/xsurf/pkg/pin.sh too" in out, out)
+    os.remove(os.path.join(top, "kernel/modules/xsurf2/pkg/pin.sh"))
+
+    shutil.rmtree(os.path.join(top, "media"))
+    rc, out = run(m, top, {})
+    check("no RAM-disk pins: nothing was checked, refused",
+          rc == 1 and "no media/inputs/ramdisk-*.distfile: nothing was checked" in out, out)
+finally:
+    shutil.rmtree(top)
+
+print("%d/%d passed" % (passed, passed + failed))
+sys.exit(1 if failed else 0)

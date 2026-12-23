@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+# check-ramdisks: the installer RAM disks media/inputs pins carry the module
+# objects the tree pins.
+#
+# MIT licence, see LICENSE at the top of the repository.
+#
+#     python3 -I build/pkg/check-ramdisks [<amix checkout>]
+#
+# A RAM-disk image (media/inputs/ramdisk-<name>-k30|k46.distfile, by sha256)
+# holds the modules its generation loads from the RAM-disk root, at
+# /stand/gen/<id>/mod/<name>: boot class (z3660eth and xsurf on the netinstall
+# images, the kernel package's ufs on k30) and demand class (cdfs). make dist's
+# media step makes each generation from the packages it has just built and
+# refuses an image whose module is not that package's object
+# (media/tools/ramdisk-image-check.py), so a module pin that changes without
+# new RAM disks first fails there, at the end of a build. This check fails at
+# the pin's own commit: every module file in every image is compared with the
+# object the tree pins for the image's line, KM_K30_SHA or KM_K46_SHA of the
+# pin.sh whose KM_NAME is the file's name (kernel/*/*/pkg/pin.sh) and the
+# kernel packages' filesystem modules (K30M_FSMODS, K46M_FSMODS). A different
+# object is a FAIL naming both sums; a module no pin names (a root-class
+# controller in the generation, say) is counted, not checked. An image with
+# nothing checked, or one that cannot be read, fails too, and so does a tree
+# with no RAM-disk pins.
+#
+# The images are fetched as make dist's media step fetches them
+# (toolchain/fetch-distfile: the cache, AMIX_DISTFILES, then the URLs), into
+# CHECK_RAMDISKS_CACHE, default out/cache. They are read with the readers of
+# media/tools/ramdisk-image-check.py: ufs on k46, s5 on k30.
+# Exit 0 when every image is as pinned, 1 otherwise.
+
+import hashlib
+import importlib.machinery
+import importlib.util
+import os
+import re
+import subprocess
+import sys
+
+KM = re.compile(r"""^KM_(NAME|K30_SHA|K46_SHA)=["']?([^"'\s#]+)""")
+FSMODS = {"k30": ("kernel/k30/pkg/kernel-k30-m/pin.sh", "K30M_FSMODS"),
+          "k46": ("kernel/port/pkg/kernel-k46-m/pin.sh", "K46M_FSMODS")}
+MODFILE = re.compile(r"^/stand/gen/(\d+)/mod/([^/]+)$")
+
+
+def read_pins(top):
+    """{line: {name: (sha256, pin file)}}; a name pinned twice for a line is an error."""
+    pins = {"k30": {}, "k46": {}}
+    errs = []
+
+    def add(line, name, sha, src):
+        if not re.fullmatch(r"[0-9a-f]{64}", sha):
+            errs.append("%s: %s's %s pin %r is not a sha256" % (src, name, line, sha))
+            return
+        if name in pins[line] and pins[line][name][1] != src:
+            errs.append("%s: %s is pinned for %s by %s too" % (src, name, line, pins[line][name][1]))
+            return
+        pins[line][name] = (sha, src)
+
+    kroot = os.path.join(top, "kernel")
+    for d1 in sorted(os.listdir(kroot)) if os.path.isdir(kroot) else []:
+        p1 = os.path.join(kroot, d1)
+        for d2 in sorted(os.listdir(p1)) if os.path.isdir(p1) else []:
+            pin = os.path.join(p1, d2, "pkg", "pin.sh")
+            if not os.path.isfile(pin):
+                continue
+            kv = {}
+            with open(pin) as fp:
+                for ln in fp:
+                    m = KM.match(ln)
+                    if m:
+                        kv[m.group(1)] = m.group(2)
+            src = os.path.relpath(pin, top)
+            if "NAME" not in kv:
+                continue
+            for line in ("k30", "k46"):
+                if kv.get(line.upper() + "_SHA"):
+                    add(line, kv["NAME"], kv[line.upper() + "_SHA"], src)
+    for line, (rel, var) in FSMODS.items():
+        path = os.path.join(top, rel)
+        if not os.path.isfile(path):
+            continue
+        body, inside = [], False
+        with open(path) as fp:
+            for ln in fp:
+                if not inside and ln.startswith(var + '="'):
+                    inside = True
+                    ln = ln[len(var) + 2:]
+                if inside:
+                    end = '"' in ln
+                    body.append(ln.split('"')[0].rstrip("\\\n"))
+                    if end:
+                        break
+        for ln in body:
+            f = ln.split()
+            if len(f) >= 2:
+                add(line, f[0], f[1], rel)
+    return pins, errs
+
+
+def ramdisk_pins(top):
+    """[(pin file, image line)] of media/inputs/ramdisk-*.distfile; the line from the name."""
+    d = os.path.join(top, "media", "inputs")
+    out = []
+    for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if n.startswith("ramdisk-") and n.endswith(".distfile"):
+            m = re.search(r"-(k30|k46)\.distfile$", n)
+            out.append((os.path.join(d, n), m.group(1) if m else None))
+    return out
+
+
+def fetch(top, pin, cache):
+    """The cached image's path (toolchain/fetch-distfile), or None with its log."""
+    r = subprocess.run(["sh", os.path.join(top, "toolchain", "fetch-distfile"), pin, cache],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+    path = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ""
+    if r.returncode or not os.path.isfile(path):
+        return None, r.stderr.strip()
+    return path, ""
+
+
+_ric = None
+
+
+def ric(top):
+    global _ric
+    if _ric is None:
+        p = os.path.join(top, "media", "tools", "ramdisk-image-check.py")
+        loader = importlib.machinery.SourceFileLoader("ramdisk_image_check", p)
+        _ric = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(_ric)
+    return _ric
+
+
+def image_modules(top, image, line):
+    """[(path, sha256)] of every regular file at /stand/gen/<id>/mod/<name>."""
+    m = ric(top)
+    with open(image, "rb") as fp:
+        img = fp.read()
+    out = []
+    if line == "k46":
+        sb = m.ufs.parse_super(img)
+        for p, d in m.ufs.walk(img, 0, sb):
+            if MODFILE.match(p) and d.type == m.ufs.IFREG:
+                out.append((p, hashlib.sha256(m.ufs.read_data(img, sb, d)).hexdigest()))
+        return sorted(out)
+
+    def entries(ino):
+        return [(i, n) for i, n in m.s5.read_dir(img, ino) if n not in (".", "..")]
+    gen = m.s5_lookup(img, "/stand/gen")
+    for gi, g in entries(gen) if gen else []:
+        mod = dict((n, i) for i, n in entries(gi)).get("mod")
+        for fi, f in entries(mod) if mod else []:
+            if m.s5.read_inode(img, fi)[0] & 0o170000 == 0o100000:
+                p = "/stand/gen/%s/mod/%s" % (g, f)
+                out.append((p, hashlib.sha256(m.s5_file(img, fi)).hexdigest()))
+    return sorted(out)
+
+
+def main(argv):
+    here = os.path.dirname(os.path.realpath(__file__))
+    top = os.path.realpath(argv[0]) if argv else os.path.dirname(os.path.dirname(here))
+    cache = os.environ.get("CHECK_RAMDISKS_CACHE") or os.path.join(top, "out", "cache")
+    pins, errs = read_pins(top)
+    bad = 0
+    for e in errs:
+        print("check-ramdisks: [FAIL] " + e)
+        bad = 1
+    rds = ramdisk_pins(top)
+    if not rds:
+        print("check-ramdisks: [FAIL] no media/inputs/ramdisk-*.distfile: nothing was checked")
+        return 1
+    for pin, line in rds:
+        rel = os.path.relpath(pin, top)
+        if not line:
+            print("check-ramdisks: [FAIL] %s: its name gives no line (-k30 or -k46)" % rel)
+            bad = 1
+            continue
+        image, log = fetch(top, pin, cache)
+        if not image:
+            print("check-ramdisks: [FAIL] %s: the image could not be had%s"
+                  % (rel, (":\n    " + log.replace("\n", "\n    ")) if log else ""))
+            bad = 1
+            continue
+        name = os.path.basename(image)
+        try:
+            mods = image_modules(top, image, line)
+        except Exception as e:  # a reader's refusal names the image, not a traceback
+            print("check-ramdisks: [FAIL] %s: %s could not be read: %s" % (rel, name, e))
+            bad = 1
+            continue
+        ok, other = [], []
+        for p, sha in mods:
+            mod = MODFILE.match(p).group(2)
+            want = pins[line].get(mod)
+            if not want:
+                other.append(mod)
+            elif want[0] != sha:
+                print("check-ramdisks: [FAIL] %s: %s %s is %s, %s pins %s for %s:"
+                      " make the RAM disk again with the pinned object, or keep the old pin"
+                      % (rel, name, p, sha[:16], want[1], want[0][:16], line))
+                bad = 1
+            else:
+                ok.append(mod)
+        if not ok and not [p for p, _ in mods if pins[line].get(MODFILE.match(p).group(2))]:
+            print("check-ramdisks: [FAIL] %s: %s holds no module a pin names (%d module file(s)):"
+                  " nothing was checked" % (rel, name, len(mods)))
+            bad = 1
+            continue
+        print("check-ramdisks: %s (%s): %d module(s) as pinned%s%s"
+              % (name, line, len(ok), (" (%s)" % ", ".join(ok)) if ok else "",
+                 ("; %d no pin names: %s" % (len(other), ", ".join(other))) if other else ""))
+    return bad
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23 — check-ramdisks: installer RAM disks checked against the module pins (8ff5b7ca)
+
+check-packages compares every module object in the installer RAM disks that media/inputs pins with the tree's module pins for its line, so a boot-module pin moved without new RAM disks fails at its own commit (it first showed at make dist's media step, z3660eth 1.0.0-15 on the 1.1.5 netinstall images); host test test-ramdisks in make test.
+
 ## 2026-12-23 — test-dist covers a static dependency in a shared dist (8e821109)
 
 - test-dist checks a static recipe's `<dir>#static` dependency in a shared dist: built or kept by its stamp, its package kept out of the catalog, both trees in run-trees. On this line roll_recipe keeps the per-tree userland_pkg and skips it for a `#static` tree.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23 — olha 0.4.4-1: SOURCE_EPOCH pinned to the build of record (d73babdc)
+
+No package change: the pin keeps olha-0.4.4-1.pkg at its bytes of record.
+
 ## 2026-12-23 — olha 0.4.4-1, an LHA archiver (new, contributed; b0198938, 60b8380c)
 
 - olha 0.4.4-1, contributed by SonnyJim: an LHA archiver, /opt/amix/bin/olha, also as lha; header levels 0-2, -lh0- to -lh7-. Upstream master bb13fd2 with four patches.

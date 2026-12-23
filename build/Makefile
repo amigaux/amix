@@ -45,6 +45,7 @@ test:
 	python3 -I pkg/tests/test-handin
 	python3 -I pkg/tests/test-kdrv
 	python3 -I pkg/tests/test-manpages
+	python3 -I pkg/tests/test-ramdisks
 	python3 -I tests/test-dist
 	python3 -I tests/test-nightly
 	python3 -I tests/test-depstamp

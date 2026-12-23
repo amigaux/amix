@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23 — the netinstall RAM disks made again as 1.1.5-2 (6ecd25f9)
+
+ni-k30-1.1.5-2 and ni-k46-1.1.5-2 (media-ramdisk-1.1.5) carry z3660eth 1.0.0-15, amix-base 1.0-56 and dhcp-client 1.0-11; sizes and free space as 1.1.5 (ni-k30 6400 KiB 23.0 %, ni-k46 6656 KiB 21.6 %); rdm-k30 and rdm-k46 stay 1.1.5. Tested in emulation: network installs on the 68040/060 line and on a 68030 with a Buddha.
+
 ## 2026-12-23 — amigaux 1.1.5 released (70eb590c)
 
 - 1.1.5 release notes: released 2026-12-23; the firmware README's release name; the network installer's silent waits as a known issue.

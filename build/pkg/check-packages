@@ -34,6 +34,12 @@
 # sha256, and every carried line is such a file. So a version bump of a
 # published package fails here, at its own commit, until its line is added;
 # make -C build test and nightly-dist's first step run the same check.
+#
+# The installer RAM disks (check-ramdisks, without arguments): every module
+# object the images media/inputs/ramdisk-*.distfile pin carry is the one the
+# tree pins for its line, so a boot-module pin that moves without new RAM
+# disks fails at its own commit, not at make dist's media step. It fetches
+# the images into out/cache (CHECK_RAMDISKS_CACHE), as the media step does.
 set -e
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -72,6 +78,7 @@ pkgmeta build-order --variant static "$@" >/dev/null
 }
 [ -z "$release" ] || pkgmeta epochs "$@" --release "$release"
 [ -z "$kspace" ] || sh "$here/check-carried" "$top"
+[ -z "$kspace" ] || python3 -I "$here/check-ramdisks" "$top"
 # last: stale generated files are expected on an outside pull request, so
 # nothing else may hide behind them
 pkgmeta index "$@" -o "$out/INDEX.md" --check

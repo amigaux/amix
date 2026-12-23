@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23 — the lock of the openssl 3.5.10-2.s update (bb087b89)
+
+amix-1.1-2026-12-23-published.lock: built at d6320f13 on the published tree 79db8cd9, served catalog md5 791f2c01, 236 files; its media lines are that build's, not a media release.
+
 ## 2026-12-23 — carried-1.1 keeps the Z3660 drivers of 1.1.5 (d5b27260)
 
 - carried-1.1 keeps zscsi30/46 1.0.0-10 and zeth30/46 1.0.0-14, replaced by 1.0.0-11 and 1.0.0-15.
