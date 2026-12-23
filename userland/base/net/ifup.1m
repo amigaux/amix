@@ -1,4 +1,4 @@
-.TH IFUP 1M "31 October 2026" "amix-base"
+.TH IFUP 1M "23 December 2026" "amix-base"
 .SH NAME
 ifup, ifdown \- bring network interfaces up or down
 .SH SYNOPSIS
@@ -30,7 +30,18 @@ every interface the installed network drivers find.
 The boot runs
 .B "ifup \-a"
 from
-.BR /etc/init.d/inetinit .
+.BR /etc/init.d/inetinit ,
+in the background, and stops it if it still runs after
+.B ifup_bound
+seconds (from
+.BR /etc/rc.conf ;
+default 120).
+Interfaces are set up one after another, and a DHCP interface whose server
+does not answer takes
+.B ifup_dhcpwait
+seconds and a few more, so the default leaves room for about five of them;
+an interface not reached when the bound passes is left as it is, and the
+boot log says so.
 .PP
 For each interface,
 .B ifup
@@ -55,7 +66,8 @@ seconds (from
 .BR /etc/rc.conf ;
 default 20).
 A lease that came in that time counts even while the DHCP client is still
-applying it, which on a slow machine can take longer than the wait.
+applying it, which on a slow machine can take longer than the wait; a
+lease left from an earlier boot does not.
 If no lease comes in that time, or no DHCP client is installed, the
 address on the line is used if it has one; otherwise the interface stays
 down, and the DHCP client keeps trying.

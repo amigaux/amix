@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-23 — dhcp-client 1.0-11, amix-base 1.0-56: a lease file from the last boot no longer counts as held (9ea7a721)
+
+- dhcp-client 1.0-11: `dhcpc -q` counts only a lease the running daemon bound; a new daemon reads the last boot's lease file for its INIT-REBOOT address and removes it. A boot whose DHCP server does not answer within ifup_dhcpwait now gets the interface's static fallback instead of no network, and the lease is applied over it when it comes. With 1.0-10 (1.1.4 and 1.1.5) such a boot could stay without an address until a server answered.
+- amix-base 1.0-56: ifup(1M) and rc.conf(4) document ifup_bound.
+- Host test test-held.sh (13 checks); emulator rows on both kernels: upgrade from 1.1.5, normal boot, server 60 s late, no server.
+
 ## 2026-12-22 — amix-base 1.0-55: the 1.1.5 release (5c7e8de0)
 
 amix-base 1.0-55: /etc/amigaux-release says amigaux 1.1.5; amigaux-release(4) and the README name 1.1.5. Nothing else changes. Tested in emulation on both kernel lines: the upgrade from 1.0-54 and fresh installs.

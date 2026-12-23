@@ -34,7 +34,9 @@
  * needs is bound, by hours or years.
  *
  * Files: /var/inet/dhcpc/<if>.lease (the hook's DHCP_* lines; its time of
- * writing is when the lease was obtained), /var/inet/dhcpc/<if>.pid, the log
+ * writing is when the lease was obtained; there only while the daemon holds
+ * the lease: a new daemon reads the last one and removes it),
+ * /var/inet/dhcpc/<if>.pid, the log
  * /var/adm/dhcpc.log. The DLPI node is found in /etc/inet/link.d.
  *
  * Built with gcc-cross-amix (m68k-cbm-sysv4, the period compiler) against
@@ -1159,19 +1161,36 @@ struct lease *l;
 	}
 }
 
+/*
+ * The address of the last lease, for INIT-REBOOT, when it is still valid by
+ * the wall clock; else 0. The file goes once it is read: from here on it is
+ * there only while this daemon holds a lease (written at BOUND), so -q
+ * answers for this daemon and not for a lease of the last boot.
+ */
+static unsigned long
+lastlease()
+{
+	struct lease last;
+	unsigned long prev = 0;
+
+	if (readlease(&last) == 0 && (last.secs == INFINITE ||
+	    last.got + (long)last.secs > time((long *)0)))
+		prev = last.addr;
+	unlink(leasefile);
+	return prev;
+}
+
 static void
 daemon_main()
 {
-	struct lease l, last;
-	unsigned long prev = 0;
+	struct lease l;
+	unsigned long prev;
 
 	signal(SIGTERM, onterm);
 	signal(SIGHUP, SIG_IGN);
 	signal(SIGINT, SIG_IGN);
 	srand((unsigned)(time((long *)0) ^ getpid()));
-	if (readlease(&last) == 0 && (last.secs == INFINITE ||
-	    last.got + (long)last.secs > time((long *)0)))
-		prev = last.addr;
+	prev = lastlease();
 	while (!stop) {
 		if (acquire(&l, prev) < 0) {
 			tell('F');
@@ -1226,8 +1245,9 @@ query()
 	while (fgets(line, sizeof(line), f))
 		fputs(line, stdout);
 	fclose(f);
-	/* the daemon removes the file when the lease ends: a file a live
-	 * daemon holds is a lease held (the wall clock may have been set) */
+	/* a daemon removes the last file at its start and when its lease
+	 * ends: a file a live daemon holds is a lease it bound (the wall clock
+	 * may have been set since) */
 	return readlease(&l) < 0 || !held ? 1 : 0;
 }
 

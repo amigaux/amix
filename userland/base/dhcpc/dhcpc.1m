@@ -1,4 +1,4 @@
-.TH DHCPC 1M "6 November 2026" "dhcp-client"
+.TH DHCPC 1M "23 December 2026" "dhcp-client"
 .SH NAME
 dhcpc \- get and keep a network address from a DHCP server
 .SH SYNOPSIS
@@ -78,6 +78,10 @@ print the lease held for
 as
 .IB name = value
 lines.
+A lease is held only once the running
+.B dhcpc
+has bound it: while it is still asking for its last address or looking
+for a server, as at a boot with no server answering, there is none.
 .SH EXIT STATUS
 .TP
 0
@@ -86,7 +90,10 @@ a lease is bound and applied (with
 a lease is held now).
 .TP
 1
-the interface cannot do DHCP (no driver for it, or it does not answer as
+with
+.BR \-q :
+no lease is held.
+Otherwise the interface cannot do DHCP (no driver for it, or it does not answer as
 DLPI requires), or another
 .B dhcpc
 already holds it.
@@ -102,7 +109,10 @@ goes on trying.
 .BI /var/inet/dhcpc/ interface .lease
 the lease held, in the hook's
 .B DHCP_
-names;
+names, there only while it is held: a
+.B dhcpc
+that starts reads the last one for the address it asks for again, and
+removes it;
 .B DHCP_NTP
 holds the time servers the server named (option 42), which
 .BR ntpsync (1M)

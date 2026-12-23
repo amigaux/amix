@@ -1,4 +1,4 @@
-.TH RC.CONF 4 "6 November 2026" "amix-base"
+.TH RC.CONF 4 "23 December 2026" "amix-base"
 .SH NAME
 rc.conf \- which boot services run, and their settings
 .SH SYNOPSIS
@@ -103,6 +103,7 @@ with
 syslogd=yes
 display=no        # no graphical login, whatever /etc/display says
 ifup_dhcpwait=30  # wait longer for a DHCP lease at boot
+ifup_bound=240    # and give the boot's ifup -a longer in all
 swap_add=256      # swap on the slice: at most 256 MiB in all
 ntp=yes           # set the clock from time servers at boot and hourly
 lpsched=yes       # the print service, which is off by default
