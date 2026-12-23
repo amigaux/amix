@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23 — carried-1.1 keeps the Z3660 drivers of 1.1.5 (d5b27260)
+
+- carried-1.1 keeps zscsi30/46 1.0.0-10 and zeth30/46 1.0.0-14, replaced by 1.0.0-11 and 1.0.0-15.
+
 ## 2026-12-22 — the 1.1.5 lock and its README section (cec1f38a)
 
 amix-1.1.5-published.lock, written by the build at d16e5ee5 on the tree of 2026-12-17, catalog 79db8cd9: 7 new files (amxbase-1.0-55, gmp-6.3.0-1, kbootset-1.1.0.261221-52, zeth30/46-1.0.0-14, zscsi30/46-1.0.0-10), the other 226 kept byte for byte. media-epoch 1797949185.
