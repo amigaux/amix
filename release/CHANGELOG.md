@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23 — the lock of the Z3660 driver update (71c6fbec)
+
+amix-1.1-2026-12-23-2-published.lock: z3660scsi 1.0.0-11, z3660eth 1.0.0-15, olha 0.4.4-1, dhcp-client 1.0-11 and amix-base 1.0-56, built at 6cd9831e on the published 791f2c01 tree, every package byte-equal to its roll; served catalog c6ffedd6, 243 files. Its media lines are that build's, not a media release.
+
 ## 2026-12-23 — the lock of the openssl 3.5.10-2.s update (bb087b89)
 
 amix-1.1-2026-12-23-published.lock: built at d6320f13 on the published tree 79db8cd9, served catalog md5 791f2c01, 236 files; its media lines are that build's, not a media release.
