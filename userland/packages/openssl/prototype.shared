@@ -1,0 +1,268 @@
+#
+# prototype -- OpenSSL 3.5.10's installed layout under /opt/amix.
+#
+# AUTHORED, NOT GENERATED, no host paths: build.sh stages the OpenSSL
+# development files and command-line utility under /opt/amix.
+# PREFIX /opt/amix; nothing lands outside it, so the pkgadd conflict
+# machinery never fires and no stock-owned path is touched.
+# /opt is the one declared shared parent the stock contents DB co-owns.
+#
+# SHARED VARIANT (3.5.10-N.s, VARIANT=shared): the static variant's files
+# plus libcrypto.so.3 and libssl.so.3, each the file its soname names, and
+# their lib*.so links to the absolute path (the stock pkgadd). libcrypto.a
+# and libssl.a are kept for static links, built position-independent here.
+# No engine or provider modules (no-dso: the legacy and default providers
+# are inside libcrypto), and no pkg-config or CMake files. OpenSSL was
+# configured amix-m68k-shared with shared, no-asm, no-threads, no-dso,
+# no-engine and no-dgram.
+#
+# openssl.cnf is the one conffile (CONFFILES): the roll makes its line
+# `e conffile' and adds the class scripts. Every other object is class none.
+#
+# UFS ONLY: four headers have names over s5's 14 bytes (README.md).
+#
+i pkginfo
+#
+# --- shared add-on prefix ---------------------------------------------------
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+#
+# --- OpenSSL runtime configuration -----------------------------------------
+d none /opt/amix/ssl 0755 root sys
+d none /opt/amix/ssl/certs 0755 root sys
+d none /opt/amix/ssl/private 0700 root sys
+f none /opt/amix/ssl/openssl.cnf 0644 root bin
+#
+# --- command-line utility ---------------------------------------------------
+d none /opt/amix/bin 0755 root sys
+f none /opt/amix/bin/openssl 0755 root bin
+#
+# --- documentation: OpenSSL's licence, the NetBSD notices -------------------
+d none /opt/amix/doc 0755 root sys
+d none /opt/amix/doc/openssl 0755 root sys
+f none /opt/amix/doc/openssl/COMPAT-NOTICES 0644 root bin
+f none /opt/amix/doc/openssl/LICENSE 0644 root bin
+f none /opt/amix/doc/openssl/NOTICE.aes 0644 root bin
+f none /opt/amix/doc/openssl/NOTICE.m68k 0644 root bin
+f none /opt/amix/doc/openssl/NOTICE.muldi3 0644 root bin
+#
+# --- manual pages -------------------------------------------------------------
+d none /opt/amix/man 0755 root sys
+d none /opt/amix/man/1 0755 root sys
+f none /opt/amix/man/1/openssl 0644 root bin
+f none /opt/amix/man/1/ossl-asn1parse 0644 root bin
+f none /opt/amix/man/1/ossl-ca 0644 root bin
+f none /opt/amix/man/1/ossl-ciphers 0644 root bin
+f none /opt/amix/man/1/ossl-cmp 0644 root bin
+f none /opt/amix/man/1/ossl-cms 0644 root bin
+f none /opt/amix/man/1/ossl-crl 0644 root bin
+f none /opt/amix/man/1/ossl-crl2pkcs7 0644 root bin
+f none /opt/amix/man/1/ossl-dgst 0644 root bin
+f none /opt/amix/man/1/ossl-dhparam 0644 root bin
+f none /opt/amix/man/1/ossl-dsa 0644 root bin
+f none /opt/amix/man/1/ossl-dsaparam 0644 root bin
+f none /opt/amix/man/1/ossl-ec 0644 root bin
+f none /opt/amix/man/1/ossl-ecparam 0644 root bin
+f none /opt/amix/man/1/ossl-enc 0644 root bin
+f none /opt/amix/man/1/ossl-errstr 0644 root bin
+f none /opt/amix/man/1/ossl-fipsinst 0644 root bin
+f none /opt/amix/man/1/ossl-formatopt 0644 root bin
+f none /opt/amix/man/1/ossl-gendsa 0644 root bin
+f none /opt/amix/man/1/ossl-genpkey 0644 root bin
+f none /opt/amix/man/1/ossl-genrsa 0644 root bin
+f none /opt/amix/man/1/ossl-info 0644 root bin
+f none /opt/amix/man/1/ossl-kdf 0644 root bin
+f none /opt/amix/man/1/ossl-list 0644 root bin
+f none /opt/amix/man/1/ossl-mac 0644 root bin
+f none /opt/amix/man/1/ossl-nameopt 0644 root bin
+f none /opt/amix/man/1/ossl-nseq 0644 root bin
+f none /opt/amix/man/1/ossl-ocsp 0644 root bin
+f none /opt/amix/man/1/ossl-passopt 0644 root bin
+f none /opt/amix/man/1/ossl-passwd 0644 root bin
+f none /opt/amix/man/1/ossl-pkcs12 0644 root bin
+f none /opt/amix/man/1/ossl-pkcs7 0644 root bin
+f none /opt/amix/man/1/ossl-pkcs8 0644 root bin
+f none /opt/amix/man/1/ossl-pkey 0644 root bin
+f none /opt/amix/man/1/ossl-pkeyparam 0644 root bin
+f none /opt/amix/man/1/ossl-pkeyutl 0644 root bin
+f none /opt/amix/man/1/ossl-prime 0644 root bin
+f none /opt/amix/man/1/ossl-rand 0644 root bin
+f none /opt/amix/man/1/ossl-rehash 0644 root bin
+f none /opt/amix/man/1/ossl-req 0644 root bin
+f none /opt/amix/man/1/ossl-rsa 0644 root bin
+f none /opt/amix/man/1/ossl-rsautl 0644 root bin
+f none /opt/amix/man/1/ossl-s_client 0644 root bin
+f none /opt/amix/man/1/ossl-s_server 0644 root bin
+f none /opt/amix/man/1/ossl-s_time 0644 root bin
+f none /opt/amix/man/1/ossl-sess_id 0644 root bin
+f none /opt/amix/man/1/ossl-skeyutl 0644 root bin
+f none /opt/amix/man/1/ossl-smime 0644 root bin
+f none /opt/amix/man/1/ossl-speed 0644 root bin
+f none /opt/amix/man/1/ossl-spkac 0644 root bin
+f none /opt/amix/man/1/ossl-srp 0644 root bin
+f none /opt/amix/man/1/ossl-storeutl 0644 root bin
+f none /opt/amix/man/1/ossl-ts 0644 root bin
+f none /opt/amix/man/1/ossl-verify 0644 root bin
+f none /opt/amix/man/1/ossl-verifyopt 0644 root bin
+f none /opt/amix/man/1/ossl-version 0644 root bin
+f none /opt/amix/man/1/ossl-x509 0644 root bin
+d none /opt/amix/man/5 0755 root sys
+f none /opt/amix/man/5/openssl.cnf 0644 root bin
+f none /opt/amix/man/5/x509v3_config 0644 root bin
+d none /opt/amix/man/whatis.d 0755 root sys
+f none /opt/amix/man/whatis.d/openssl 0644 root bin
+#
+# --- public development headers ---------------------------------------------
+d none /opt/amix/include 0755 root sys
+d none /opt/amix/include/openssl 0755 root sys
+f none /opt/amix/include/openssl/aes.h 0644 root bin
+f none /opt/amix/include/openssl/asn1.h 0644 root bin
+f none /opt/amix/include/openssl/asn1err.h 0644 root bin
+f none /opt/amix/include/openssl/asn1t.h 0644 root bin
+f none /opt/amix/include/openssl/async.h 0644 root bin
+f none /opt/amix/include/openssl/asyncerr.h 0644 root bin
+f none /opt/amix/include/openssl/bio.h 0644 root bin
+f none /opt/amix/include/openssl/bioerr.h 0644 root bin
+f none /opt/amix/include/openssl/blowfish.h 0644 root bin
+f none /opt/amix/include/openssl/bn.h 0644 root bin
+f none /opt/amix/include/openssl/bnerr.h 0644 root bin
+f none /opt/amix/include/openssl/buffer.h 0644 root bin
+f none /opt/amix/include/openssl/buffererr.h 0644 root bin
+f none /opt/amix/include/openssl/byteorder.h 0644 root bin
+f none /opt/amix/include/openssl/camellia.h 0644 root bin
+f none /opt/amix/include/openssl/cast.h 0644 root bin
+f none /opt/amix/include/openssl/cmac.h 0644 root bin
+f none /opt/amix/include/openssl/cmp.h 0644 root bin
+f none /opt/amix/include/openssl/cmp_util.h 0644 root bin
+f none /opt/amix/include/openssl/cmperr.h 0644 root bin
+f none /opt/amix/include/openssl/cms.h 0644 root bin
+f none /opt/amix/include/openssl/cmserr.h 0644 root bin
+f none /opt/amix/include/openssl/comp.h 0644 root bin
+f none /opt/amix/include/openssl/comperr.h 0644 root bin
+f none /opt/amix/include/openssl/conf.h 0644 root bin
+f none /opt/amix/include/openssl/conf_api.h 0644 root bin
+f none /opt/amix/include/openssl/conferr.h 0644 root bin
+f none /opt/amix/include/openssl/configuration.h 0644 root bin
+f none /opt/amix/include/openssl/conftypes.h 0644 root bin
+f none /opt/amix/include/openssl/core.h 0644 root bin
+f none /opt/amix/include/openssl/core_dispatch.h 0644 root bin
+f none /opt/amix/include/openssl/core_names.h 0644 root bin
+f none /opt/amix/include/openssl/core_object.h 0644 root bin
+f none /opt/amix/include/openssl/crmf.h 0644 root bin
+f none /opt/amix/include/openssl/crmferr.h 0644 root bin
+f none /opt/amix/include/openssl/crypto.h 0644 root bin
+f none /opt/amix/include/openssl/cryptoerr.h 0644 root bin
+f none /opt/amix/include/openssl/cryptoerr_legacy.h 0644 root bin
+f none /opt/amix/include/openssl/ct.h 0644 root bin
+f none /opt/amix/include/openssl/cterr.h 0644 root bin
+f none /opt/amix/include/openssl/decoder.h 0644 root bin
+f none /opt/amix/include/openssl/decodererr.h 0644 root bin
+f none /opt/amix/include/openssl/des.h 0644 root bin
+f none /opt/amix/include/openssl/dh.h 0644 root bin
+f none /opt/amix/include/openssl/dherr.h 0644 root bin
+f none /opt/amix/include/openssl/dsa.h 0644 root bin
+f none /opt/amix/include/openssl/dsaerr.h 0644 root bin
+f none /opt/amix/include/openssl/dtls1.h 0644 root bin
+f none /opt/amix/include/openssl/e_os2.h 0644 root bin
+f none /opt/amix/include/openssl/e_ostime.h 0644 root bin
+f none /opt/amix/include/openssl/ebcdic.h 0644 root bin
+f none /opt/amix/include/openssl/ec.h 0644 root bin
+f none /opt/amix/include/openssl/ecdh.h 0644 root bin
+f none /opt/amix/include/openssl/ecdsa.h 0644 root bin
+f none /opt/amix/include/openssl/ecerr.h 0644 root bin
+f none /opt/amix/include/openssl/encoder.h 0644 root bin
+f none /opt/amix/include/openssl/encodererr.h 0644 root bin
+f none /opt/amix/include/openssl/engine.h 0644 root bin
+f none /opt/amix/include/openssl/engineerr.h 0644 root bin
+f none /opt/amix/include/openssl/err.h 0644 root bin
+f none /opt/amix/include/openssl/ess.h 0644 root bin
+f none /opt/amix/include/openssl/esserr.h 0644 root bin
+f none /opt/amix/include/openssl/evp.h 0644 root bin
+f none /opt/amix/include/openssl/evperr.h 0644 root bin
+f none /opt/amix/include/openssl/fips_names.h 0644 root bin
+f none /opt/amix/include/openssl/fipskey.h 0644 root bin
+f none /opt/amix/include/openssl/hmac.h 0644 root bin
+f none /opt/amix/include/openssl/hpke.h 0644 root bin
+f none /opt/amix/include/openssl/http.h 0644 root bin
+f none /opt/amix/include/openssl/httperr.h 0644 root bin
+f none /opt/amix/include/openssl/idea.h 0644 root bin
+f none /opt/amix/include/openssl/indicator.h 0644 root bin
+f none /opt/amix/include/openssl/kdf.h 0644 root bin
+f none /opt/amix/include/openssl/kdferr.h 0644 root bin
+f none /opt/amix/include/openssl/lhash.h 0644 root bin
+f none /opt/amix/include/openssl/macros.h 0644 root bin
+f none /opt/amix/include/openssl/md2.h 0644 root bin
+f none /opt/amix/include/openssl/md4.h 0644 root bin
+f none /opt/amix/include/openssl/md5.h 0644 root bin
+f none /opt/amix/include/openssl/mdc2.h 0644 root bin
+f none /opt/amix/include/openssl/ml_kem.h 0644 root bin
+f none /opt/amix/include/openssl/modes.h 0644 root bin
+f none /opt/amix/include/openssl/obj_mac.h 0644 root bin
+f none /opt/amix/include/openssl/objects.h 0644 root bin
+f none /opt/amix/include/openssl/objectserr.h 0644 root bin
+f none /opt/amix/include/openssl/ocsp.h 0644 root bin
+f none /opt/amix/include/openssl/ocsperr.h 0644 root bin
+f none /opt/amix/include/openssl/opensslconf.h 0644 root bin
+f none /opt/amix/include/openssl/opensslv.h 0644 root bin
+f none /opt/amix/include/openssl/ossl_typ.h 0644 root bin
+f none /opt/amix/include/openssl/param_build.h 0644 root bin
+f none /opt/amix/include/openssl/params.h 0644 root bin
+f none /opt/amix/include/openssl/pem.h 0644 root bin
+f none /opt/amix/include/openssl/pem2.h 0644 root bin
+f none /opt/amix/include/openssl/pemerr.h 0644 root bin
+f none /opt/amix/include/openssl/pkcs12.h 0644 root bin
+f none /opt/amix/include/openssl/pkcs12err.h 0644 root bin
+f none /opt/amix/include/openssl/pkcs7.h 0644 root bin
+f none /opt/amix/include/openssl/pkcs7err.h 0644 root bin
+f none /opt/amix/include/openssl/prov_ssl.h 0644 root bin
+f none /opt/amix/include/openssl/proverr.h 0644 root bin
+f none /opt/amix/include/openssl/provider.h 0644 root bin
+f none /opt/amix/include/openssl/quic.h 0644 root bin
+f none /opt/amix/include/openssl/rand.h 0644 root bin
+f none /opt/amix/include/openssl/randerr.h 0644 root bin
+f none /opt/amix/include/openssl/rc2.h 0644 root bin
+f none /opt/amix/include/openssl/rc4.h 0644 root bin
+f none /opt/amix/include/openssl/rc5.h 0644 root bin
+f none /opt/amix/include/openssl/ripemd.h 0644 root bin
+f none /opt/amix/include/openssl/rsa.h 0644 root bin
+f none /opt/amix/include/openssl/rsaerr.h 0644 root bin
+f none /opt/amix/include/openssl/safestack.h 0644 root bin
+f none /opt/amix/include/openssl/seed.h 0644 root bin
+f none /opt/amix/include/openssl/self_test.h 0644 root bin
+f none /opt/amix/include/openssl/sha.h 0644 root bin
+f none /opt/amix/include/openssl/srp.h 0644 root bin
+f none /opt/amix/include/openssl/srtp.h 0644 root bin
+f none /opt/amix/include/openssl/ssl.h 0644 root bin
+f none /opt/amix/include/openssl/ssl2.h 0644 root bin
+f none /opt/amix/include/openssl/ssl3.h 0644 root bin
+f none /opt/amix/include/openssl/sslerr.h 0644 root bin
+f none /opt/amix/include/openssl/sslerr_legacy.h 0644 root bin
+f none /opt/amix/include/openssl/stack.h 0644 root bin
+f none /opt/amix/include/openssl/store.h 0644 root bin
+f none /opt/amix/include/openssl/storeerr.h 0644 root bin
+f none /opt/amix/include/openssl/symhacks.h 0644 root bin
+f none /opt/amix/include/openssl/thread.h 0644 root bin
+f none /opt/amix/include/openssl/tls1.h 0644 root bin
+f none /opt/amix/include/openssl/trace.h 0644 root bin
+f none /opt/amix/include/openssl/ts.h 0644 root bin
+f none /opt/amix/include/openssl/tserr.h 0644 root bin
+f none /opt/amix/include/openssl/txt_db.h 0644 root bin
+f none /opt/amix/include/openssl/types.h 0644 root bin
+f none /opt/amix/include/openssl/ui.h 0644 root bin
+f none /opt/amix/include/openssl/uierr.h 0644 root bin
+f none /opt/amix/include/openssl/whrlpool.h 0644 root bin
+f none /opt/amix/include/openssl/x509.h 0644 root bin
+f none /opt/amix/include/openssl/x509_acert.h 0644 root bin
+f none /opt/amix/include/openssl/x509_vfy.h 0644 root bin
+f none /opt/amix/include/openssl/x509err.h 0644 root bin
+f none /opt/amix/include/openssl/x509v3.h 0644 root bin
+f none /opt/amix/include/openssl/x509v3err.h 0644 root bin
+#
+# --- static libraries -------------------------------------------------------
+d none /opt/amix/lib 0755 root sys
+f none /opt/amix/lib/libcrypto.a 0644 root bin
+f none /opt/amix/lib/libssl.a 0644 root bin
+f none /opt/amix/lib/libcrypto.so.3 0755 root bin
+s none /opt/amix/lib/libcrypto.so=/opt/amix/lib/libcrypto.so.3
+f none /opt/amix/lib/libssl.so.3 0755 root bin
+s none /opt/amix/lib/libssl.so=/opt/amix/lib/libssl.so.3

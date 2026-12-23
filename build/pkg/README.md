@@ -84,8 +84,18 @@ says `static`. The shared variant is the same package
 (`PKG`, catalog name, conffiles, source and epoch) at version
 `VERSION-SHARED_PKGREV`, with the `SHARED_` values, rolled from
 `prototype.shared` in `<build root>/<name>-shared/`, so the static build tree
-stays as it is. A `BUILD_DEPENDS` package's tree is then its `-shared` one
-where that was built. The hooks see the variant as `$VARIANT` (`static` or
+stays as it is. A `BUILD_DEPENDS` package's tree (`dep_tree`) is its
+`-shared` one when the build is the shared variant and that package has a
+`prototype.shared`, else its static one: a static build links static trees
+only. A tree that is not built fails the build, and so does one that `make
+dist` did not build or keep in the same run (it lists them in
+`out/build/userland/run-trees`, `AMIX_DEP_TREES`): an older tree would be
+linked without a word. So in a shared `make dist`, a package with a
+`prototype.shared` that a static recipe builds against is built twice, its
+shared variant for the catalog and its static one for that consumer
+(`pkgmeta build-order` lists it as `<dir>#static`, before the consumer); the
+static one's package goes to `out/build/userland/pkg-dep/` and never into
+the catalog. The hooks see the variant as `$VARIANT` (`static` or
 `shared`), and `BUILD.txt` names it. A recipe without a `prototype.shared`
 builds its one variant, static, under either value, and says so. `pkgmeta
 check` checks both prototypes, and `check-packages` both variants'
@@ -164,7 +174,9 @@ What a hook can read:
 | `$AMIX_BUILD_ROOT` | where every package builds; a `BUILD_DEPENDS` package's staged tree is `$AMIX_BUILD_ROOT/<name>/dest` |
 | `$BUILD`, `$TREE`, `$DEST` | this build's directory, the source tree, the staging root; set after `build.sh` is read, so use them inside hooks only |
 | `$AMIX_COMPAT_LIB`, `$AMIX_COMPAT_CPPFLAGS` | with `COMPAT`: the calls' archive with the libraries it needs, and the flags for its headers; empty until after `build.sh` is read, so inside hooks only |
-| `dep_tree <name>` | a function: `$AMIX_BUILD_ROOT/<name>-shared` when this is the shared variant and that exists, else `$AMIX_BUILD_ROOT/<name>`; add `/dest$PREFIX` for its include and lib directories |
+| `dep_tree <name>` | a function: `$AMIX_BUILD_ROOT/<name>-shared` when this is the shared variant and `<name>` has a `prototype.shared`, else `$AMIX_BUILD_ROOT/<name>`; add `/dest$PREFIX` for its include and lib directories. A tree that is not built, or that the run did not build or keep, fails the build |
+| `amix_dep_shlibs [--for <path>]... <name> <library path>...` | a function (`common/deplibs.sh`): links `<name>`'s staged shared libraries, given by their paths on the box (`/opt/amix/lib/libcrypto.so.3`), from one link directory of this build; see below |
+| `$AMIX_DEPLIBS_DIR`, `$AMIX_DEPLIBS_LDFLAGS`, `$AMIX_DEPLIBS_RPATH`, `$AMIX_DEPLIBS_RPATH_LINK` | after `amix_dep_shlibs`: the link directory, its `-L`, `-Wl,-rpath,` of the libraries' directories on the box, and the directory's `-Wl,-rpath-link,` |
 
 A static library a package links in needs its package in `BUILD_DEPENDS`
 only; a shared one also in `DEPENDS`, and the binary needs an RPATH under
@@ -173,6 +185,30 @@ only; a shared one also in `DEPENDS`, and the binary needs an RPATH under
 package lists `COMPAT` calls its objects call, the program lists those it
 links in its own `COMPAT` (the build log's `COMPAT from <name>` line names
 them) and puts `$AMIX_COMPAT_LIB` after the library on the link line.
+
+**Linking a dependency's shared library.** A staged `lib<name>.so` is a link
+to the library's path on the box (`/opt/amix/lib/libcrypto.so.3`), which
+points nowhere in the build, so `ld` skips it and takes `lib<name>.a` from
+the same directory without a word: the program comes out static, and only
+its `NEEDED` list shows it. A hook that links the shared library calls
+
+```sh
+amix_dep_shlibs openssl /opt/amix/lib/libcrypto.so.3 /opt/amix/lib/libssl.so.3
+export LDFLAGS="$AMIX_DEPLIBS_LDFLAGS $LDFLAGS $AMIX_DEPLIBS_RPATH"
+```
+
+`amix_dep_shlibs` refuses a package that is not in `BUILD_DEPENDS`, and a
+path whose file in the package's tree (`dep_tree`, links followed inside the
+tree) is not a shared object of that `SONAME`: a tree with only the static
+archive fails the build there. Its link directory holds the `SONAME` and the
+`lib<name>.so` link and no archive; `$AMIX_DEPLIBS_LDFLAGS` goes before any
+`-L` of the package's own lib directory. After the stage the build fails
+unless an ELF of the payload, or each `--for` path, lists every `SONAME` as
+`NEEDED` (`DEPLIBS ok` lines in the log). `$AMIX_DEPLIBS_RPATH_LINK` is for
+a link that names a library but not the ones it needs (`-lssl` without
+`-lcrypto`); it is kept out of `$AMIX_DEPLIBS_LDFLAGS` because a program
+that records its link line, as wget's version text does, would carry the
+build path, and the package step refuses that.
 
 ## pkgmeta
 
@@ -478,7 +514,12 @@ recipe's build log.
 | `[FAIL] … NEEDs libamixrt.so.1: package.sh DEPENDS must name amixrt` (and `libstdc++.so.6`, `cxxrt`) | a binary uses a GCC 14 runtime library | add `amixrt` or `cxxrt` to `DEPENDS` |
 | `[FAIL] …: NEEDED … is not in its RPATH (…) in this package, its BUILD_DEPENDS (…) or the sysroot, nor in the sysroot's /usr/lib` | a shared library the binary needs cannot be found on the box's paths | its package in `BUILD_DEPENDS` (and `DEPENDS`), and `-Wl,-rpath,/opt/amix/lib` |
 | `[FAIL] …: undefined symbols no NEEDED library defines: …` | a symbol that no library the binary loads defines (a libc gap, a missing `-l`) | link the library or provide the function ([porting.md](../../userland/packages/docs/porting.md) §0.3) |
+| the same, naming `name@VERSION` symbols (`SSL_new@OPENSSL_3.0.0`) | the library was linked with a version script that has version nodes. Amix's runtime linker reads no symbol versions, and the gate compares plain names, so a versioned reference never matches | keep the export list as one anonymous node, `{ global: …; local: *; };`: the same symbols are exported and the rest stay hidden, and no version is recorded |
+| `[FAIL] dep_tree … (…, variant …): its tree … is not built …`, `… was not built or kept in this run …: it may be stale`; `[FAIL] a BUILD_DEPENDS tree is missing or stale:` | the dependency's tree for this variant is not there, or is older than this run (`AMIX_DEP_TREES`). A shared build never falls back to a static tree | build the dependency first (`make recipes/<name>` builds what it needs), or both variants of it |
+| `[FAIL] amix_dep_shlibs: … stages no shared library …`, `… is not a shared object named …`, `… is not in BUILD_DEPENDS` | the dependency's tree has no such shared library (only its archive, or the static tree), the path's file has another `SONAME`, or the package is not a `BUILD_DEPENDS` | the dependency's shared variant, the library's real path, `BUILD_DEPENDS` |
+| `DEPLIBS FAIL … no ELF of the payload lists it as NEEDED: the link took the static archive …`, `… does not list it as NEEDED …` | a link after `amix_dep_shlibs` took the static archive: a `-L` of the package's own lib directory came before `$AMIX_DEPLIBS_LDFLAGS`, or the library was not linked at all | put `$AMIX_DEPLIBS_LDFLAGS` first; check the program's link line in `make.log` |
 | `[FAIL] … is in PREBUILT, but …`; `[FAIL] …: an ELF in a build that compiled nothing, not in PREBUILT or STOCK_PATCHED` | `PREBUILT` rules (above) | `PREBUILT` |
+| `D4 FAIL … -- scan060-g14.py: UNTRUSTWORTHY …: dispatch at …: no bound check found, table at … unsized` | a switch table whose bound the scanner cannot find, so it cannot read the code behind it. Position-independent code (`-fPIC`) makes such tables: a shared library's objects, and the objects of a static archive built `-fPIC`, in whatever program links them | compile that one object with `-fno-jump-tables` (a per-object rule in the recipe, as Motif's and OpenSSL's are), both its static and its shared object where the build makes two; not the whole build |
 | `D4 FAIL … -- 64-bit mul/div/other: …`, `D4 FAIL … -- scan060…`, `[FAIL] the payload of …: the 68060 gate: …`, `060 FAIL datastream …` | instructions a 68060 does not have (64-bit `MUL.L`/`DIV.L`, `MOVEP`, `CAS2`, `CHK2`/`CMP2`) | change the code or flags that produce them; never `-m68060`-only forms |
 | `FPU FAIL … -- 68040/68060-only FPU forms (a 68881/68882 lacks them):` | `fsmove`, `fdadd` and the like: from code compiled for `-m68040`/`-m68060`, or from a toolchain runtime member (libgcc, libamixc99) the binary links; the message names the function | keep `$AMIX_CFLAGS` (`-m68020-60`); avoid the runtime function named |
 | `NEEDED FAIL … -- interpreter '…'`, `… is a path, not a bare name …`, `… RUNPATH or TEXTREL present`, `… RPATH '…' is not a directory of the box (/opt/amix/... or /usr/...)`, `… a shared object with no SONAME` | the dynamic section is wrong for Amix | `-Wl,-rpath` (not `--enable-new-dtags`), `-fPIC` for shared objects, `-Wl,-soname,…` |

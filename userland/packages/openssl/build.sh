@@ -28,6 +28,17 @@ openssl_logged_make() {
     return 1
 }
 
+# The variant: static (amix-m68k, no-shared) or shared (amix-m68k-shared:
+# libcrypto.so.3 and libssl.so.3 beside the .a files, which are then built
+# position-independent too, and the openssl command linked to the .so files).
+OPENSSL_TARGET=amix-m68k OPENSSL_LIBKIND=no-shared
+if [ "$VARIANT" = shared ]; then
+    OPENSSL_TARGET=amix-m68k-shared
+    OPENSSL_LIBKIND="shared -Wl,-rpath,$PREFIX/lib"
+fi
+# the toolchain's shared-library checks (check-got-addend, check-dynstr-order)
+G14TOOLS=${AMIX_GCC14_PREFIX:+$AMIX_GCC14_PREFIX/../../tools}
+
 build() {
     # NetBSD's m68k AES and __muldi3 (patch 06 names them), and the
     # Configure target with 32-bit bignum words.
@@ -45,13 +56,13 @@ build() {
     # no-dgram: the datagram BIO needs sockaddr_storage, which Amix lacks
     # (it takes DTLS and QUIC with it).
     CC="$CC" AR="$AR" RANLIB="$RANLIB" \
-        ./Configure amix-m68k \
+        ./Configure $OPENSSL_TARGET \
         --prefix="$PREFIX" \
         --openssldir="$PREFIX/ssl" \
         --libdir=lib \
         -lsocket \
         -lnsl \
-        no-shared \
+        $OPENSSL_LIBKIND \
         no-asm \
         no-threads \
         no-dso \
@@ -68,7 +79,7 @@ build() {
         return 1
     }
 
-    echo "  OpenSSL configured: amix-m68k, no-shared, no-asm, no-threads, no-dgram"
+    echo "  OpenSSL configured: $OPENSSL_TARGET, ${OPENSSL_LIBKIND%% *}, no-asm, no-threads, no-dgram"
 
     # AMIX compiler and package flags; -fno-reorder-blocks is NetBSD's m68k
     # flag (smaller code, the same speed).
@@ -84,16 +95,19 @@ build() {
     {
         # The 68060 gate cannot size these switch tables, or decodes across
         # the end of one (s_client.c).
-        echo 'ssl/libssl-lib-bio_ssl.o: override CFLAGS += -fno-jump-tables'
-        echo 'crypto/x509/libcrypto-lib-v3_timespec.o: override CFLAGS += -fno-jump-tables'
+        echo 'ssl/libssl-lib-bio_ssl.o ssl/libssl-shlib-bio_ssl.o: override CFLAGS += -fno-jump-tables'
+        echo 'crypto/x509/libcrypto-lib-v3_timespec.o crypto/x509/libcrypto-shlib-v3_timespec.o: override CFLAGS += -fno-jump-tables'
         echo 'apps/openssl-bin-s_client.o: override CFLAGS += -fno-jump-tables'
+        # The shared variant's position-independent file_ctrl: two tables
+        # the gate cannot size.
+        echo 'crypto/bio/libcrypto-shlib-bss_file.o: override CFLAGS += -fno-jump-tables'
         # Loops in place of the unrolled bignum and SHA-512 code: faster
         # here (the 68020-68060 caches are small) and smaller.
-        echo 'crypto/bn/libcrypto-lib-%.o: override CFLAGS += -DOPENSSL_SMALL_FOOTPRINT'
-        echo 'crypto/sha/libcrypto-lib-sha512.o: override CFLAGS += -DOPENSSL_SMALL_FOOTPRINT'
+        echo 'crypto/bn/libcrypto-lib-%.o crypto/bn/libcrypto-shlib-%.o: override CFLAGS += -DOPENSSL_SMALL_FOOTPRINT'
+        echo 'crypto/sha/libcrypto-lib-sha512.o crypto/sha/libcrypto-shlib-sha512.o: override CFLAGS += -DOPENSSL_SMALL_FOOTPRINT'
         # The assembly: the CPU flags alone, no C declarations.
-        echo "crypto/aes/libcrypto-lib-aes-m68k.o crypto/libcrypto-lib-muldi3.o: override CFLAGS = $AMIX_ARCH_FLAGS"
-        echo "crypto/bn/libcrypto-lib-bn-m68k.o crypto/poly1305/libcrypto-lib-poly1305-m68k.o: override CFLAGS = $AMIX_ARCH_FLAGS"
+        echo "crypto/aes/libcrypto-lib-aes-m68k.o crypto/libcrypto-lib-muldi3.o crypto/aes/libcrypto-shlib-aes-m68k.o crypto/libcrypto-shlib-muldi3.o: override CFLAGS = $AMIX_ARCH_FLAGS"
+        echo "crypto/bn/libcrypto-lib-bn-m68k.o crypto/poly1305/libcrypto-lib-poly1305-m68k.o crypto/bn/libcrypto-shlib-bn-m68k.o crypto/poly1305/libcrypto-shlib-poly1305-m68k.o: override CFLAGS = $AMIX_ARCH_FLAGS"
     } >> Makefile
 
     # Capture the normal OpenSSL link libraries from Configure.
@@ -108,12 +122,89 @@ build() {
         OPENSSL_EX_LIBS="$OPENSSL_EX_LIBS $AMIX_COMPAT_LIB"
     fi
 
+    # The shared variant: libgcc.a's __fixdfdi is not position-independent
+    # (an absolute jsr to __fixunsdfdi, a text relocation; crypto/params.c
+    # converts a double to int64), so a PIC copy links ahead of it, as in CDE.
+    if [ "$VARIANT" = shared ]; then
+        $CC $AMIX_CFLAGS -fPIC -fvisibility=hidden -c -o "$BUILD/fixdfdi.o" "$HERE/files/fixdfdi.c" || return 1
+        rm -f -- "$BUILD/libfixdfdi.a"
+        $AR rc "$BUILD/libfixdfdi.a" "$BUILD/fixdfdi.o" || return 1
+        OPENSSL_EX_LIBS="$OPENSSL_EX_LIBS $BUILD/libfixdfdi.a"
+    fi
+
     echo "  OpenSSL link libraries: $OPENSSL_EX_LIBS"
 
-    # Build only the static libraries and OpenSSL command.
+    # The shared variant: OpenSSL's export lists, kept, as one anonymous
+    # version node. Its own scripts name versions (OPENSSL_3.0.0 ...), which
+    # Amix's runtime linker does not know; local: * keeps the rest hidden.
+    if [ "$VARIANT" = shared ]; then
+        openssl_logged_make ld.log libcrypto.ld libssl.ld || return 1
+        for _openssl_v in libcrypto.ld libssl.ld; do
+            perl -ne 'push @g, $1 if /^\s+([A-Za-z_][A-Za-z0-9_]*);$/;
+                END { print "{\n    global:\n"; print "        $_;\n" for @g; print "    local: *;\n};\n" }' \
+                $_openssl_v > $_openssl_v.anon || return 1
+            mv -- $_openssl_v.anon $_openssl_v || return 1
+        done
+        echo "  version scripts: $(grep -c ';$' libcrypto.ld) and $(grep -c ';$' libssl.ld) lines, anonymous"
+    fi
+
+    # Build only the libraries and the OpenSSL command.
     # Do not use build_programs or the general install target:
     # those pull in unwanted fuzz-program builds.
     openssl_logged_make make.log build_libs apps/openssl || return 1
+}
+
+# openssl_needed FILE: its NEEDED entries, one line, in order
+openssl_needed() {
+    "$READELF" -dW "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p' | tr '\n' ' ' | sed 's/ $//'
+}
+
+# The shared variant's gates: what each file needs and names, no symbol
+# versions (Amix's runtime linker ignores them; the harness's UNDEF gate
+# reads name@VERSION as another name), no text relocations, and the
+# toolchain's two checks.
+openssl_shared_gates() {
+    [ -x "$READELF" ] || { echo "[FAIL] no readelf: READELF=$READELF" >&2; return 1; }
+    for _openssl_g in \
+        "libcrypto.so.3|libcrypto.so.3|libsocket.so libnsl.so libamixrt.so.1" \
+        "libssl.so.3|libssl.so.3|libcrypto.so.3 libsocket.so libnsl.so libamixrt.so.1" \
+        "apps/openssl||libssl.so.3 libcrypto.so.3 libsocket.so libnsl.so"; do
+        _openssl_f=${_openssl_g%%|*}
+        _openssl_r=${_openssl_g#*|}
+        _openssl_so=${_openssl_r%%|*}
+        _openssl_want=${_openssl_r#*|}
+        [ -s "$_openssl_f" ] || { echo "[FAIL] $_openssl_f not built" >&2; return 1; }
+        _openssl_dyn=$("$READELF" -dW "$_openssl_f") || return 1
+        _openssl_got=$(openssl_needed "$_openssl_f")
+        [ "$_openssl_got" = "$_openssl_want" ] || {
+            echo "[FAIL] $_openssl_f needs: $_openssl_got" >&2
+            echo "       expected: $_openssl_want" >&2
+            return 1
+        }
+        if [ -n "$_openssl_so" ]; then
+            echo "$_openssl_dyn" | grep -q "(SONAME).*\[$_openssl_so\]\$" || {
+                echo "[FAIL] $_openssl_f: soname is not $_openssl_so" >&2; return 1; }
+        fi
+        echo "$_openssl_dyn" | grep -q "(RPATH).*\[$PREFIX/lib\]\$" || {
+            echo "[FAIL] $_openssl_f: rpath is not $PREFIX/lib" >&2; return 1; }
+        if echo "$_openssl_dyn" | grep -q -e TEXTREL -e '(VERSYM)' -e '(VERDEF' -e '(VERNEED'; then
+            echo "[FAIL] $_openssl_f has text relocations or symbol versions:" >&2
+            echo "$_openssl_dyn" | grep -e TEXTREL -e '(VER' >&2
+            return 1
+        fi
+        if $NM -D "$_openssl_f" | grep -q '@'; then
+            echo "[FAIL] $_openssl_f: versioned symbols:" >&2
+            $NM -D "$_openssl_f" | grep '@' | head -5 >&2
+            return 1
+        fi
+    done
+    _openssl_po=$(find crypto ssl providers -name '*-shlib-*.o' | LC_ALL=C sort)
+    python3 -I "$G14TOOLS/check-got-addend.py" $_openssl_po > "$BUILD/got-addend.log" 2>&1 || {
+        tail -20 "$BUILD/got-addend.log" >&2; echo "[FAIL] check-got-addend" >&2; return 1; }
+    python3 -I "$G14TOOLS/check-dynstr-order.py" libcrypto.so.3 libssl.so.3 apps/openssl > "$BUILD/dynstr.log" 2>&1 || {
+        tail -20 "$BUILD/dynstr.log" >&2; echo "[FAIL] check-dynstr-order" >&2; return 1; }
+    echo "  shared: NEEDED, sonames and rpath as expected; no symbol versions, no TEXTREL;" \
+        "$(echo "$_openssl_po" | wc -l) PIC objects got-addend clean, dynstr-order clean"
 }
 
 post_build() {
@@ -157,6 +248,8 @@ post_build() {
         }
     done
 
+    [ "$VARIANT" = static ] || openssl_shared_gates || return 1
+
     echo "  libcrypto.a (with NetBSD aes-m68k.o, muldi3.o; bn-m68k.o, poly1305-m68k.o), libssl.a and apps/openssl built"
 }
 
@@ -188,6 +281,14 @@ stage() {
     # This does not invoke OpenSSL's full runtime-program build.
     openssl_logged_make install-dev.log \
         install_dev DESTDIR="$DEST" || return 1
+
+    if [ "$VARIANT" = shared ]; then
+        # The lib*.so links name their absolute targets (the stock pkgadd).
+        for _openssl_l in libcrypto libssl; do
+            rm -f -- "${DEST:?}$PREFIX/lib/$_openssl_l.so"
+            ln -s "$PREFIX/lib/$_openssl_l.so.3" "$DEST$PREFIX/lib/$_openssl_l.so" || return 1
+        done
+    fi
 
     # install_ssldirs copies OpenSSL's auxiliary Perl scripts into ssl/misc,
     # which is removed below: generate them first.
@@ -270,12 +371,40 @@ stage() {
     done
 
     mkdir -p "$BUILD/man" || return 1
+
+    # The shared variant: openssl(1) also says where its libraries are and
+    # how a program links them.
+    _openssl_main=doc/man1/openssl.pod
+    if [ "$VARIANT" = shared ]; then
+        _openssl_main=$BUILD/man/openssl-main.pod
+        perl -pe 'print <<"EOT" if /^=head1 SEE ALSO/;
+=head1 SHARED LIBRARIES
+
+On Amix this package installs the shared libraries
+F</opt/amix/lib/libcrypto.so.3> and F</opt/amix/lib/libssl.so.3>, with the
+static F<libcrypto.a> and F<libssl.a> beside them; this B<openssl> uses the
+shared ones. A program links them with
+B<-L/opt/amix/lib -Wl,-rpath,/opt/amix/lib -lssl -lcrypto -lsocket -lnsl>,
+the headers under F</opt/amix/include>, and needs this package installed to
+run. B<-Wl,-Bstatic -lssl -lcrypto -Wl,-Bdynamic> links the static libraries
+instead. The shared libraries need F</usr/lib/libamixrt.so.1> (B<amixrt> 1.0-5
+or later) and carry no symbol versions. An update of this package updates
+every program linked with the shared libraries; a program linked with the
+static ones must be built again.
+
+EOT' doc/man1/openssl.pod > "$_openssl_main" || return 1
+        grep -q '^=head1 SHARED LIBRARIES' "$_openssl_main" || {
+            echo "[FAIL] openssl(1): no SHARED LIBRARIES section" >&2
+            return 1
+        }
+    fi
+
     for _openssl_p in $_openssl_pages \
         doc/man1/openssl-format-options.pod:ossl-formatopt \
         doc/man1/openssl-namedisplay-options.pod:ossl-nameopt \
         doc/man1/openssl-passphrase-options.pod:ossl-passopt \
         doc/man1/openssl-verification-options.pod:ossl-verifyopt \
-        doc/man1/openssl.pod:openssl
+        "$_openssl_main:openssl"
     do
         openssl_page "${_openssl_p%%:*}" 1 "${_openssl_p#*:}" || return 1
     done

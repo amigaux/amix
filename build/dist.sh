@@ -684,7 +684,10 @@ step_kernel() {
 # build_order [<name>...]: the userland recipe directories in BUILD_DEPENDS
 # order (pkgmeta build-order): each after the packages it builds against, or
 # with names only those and what they need; a name that is no package, or a
-# cycle, is refused
+# cycle, is refused. Under VARIANT=shared a <dir>#static entry is the static
+# build of a recipe with a prototype.shared that a static build links
+# against: it is built for its tree only, and its package is kept out of the
+# catalog (out/build/userland/pkg-dep)
 userland_roots() {	# the userland package directories there are
 	for _ur_d in "$top/userland/packages" "$top/userland/base/pkg"; do
 		[ -d "$_ur_d" ] && echo "$_ur_d"
@@ -724,8 +727,8 @@ replace_older() {
 }
 
 KEEP_FOR=	# recipes/<name>: that name, whose dependencies may be reused
-depstamp() {	# depstamp check|begin|write <package dir>
-	python3 -I "$here/depstamp" "$1" --top "$top" --out "$out" --variant "$VARIANT" "$2"
+depstamp() {	# depstamp check|begin|write <package dir>: of the variant roll_recipe builds
+	python3 -I "$here/depstamp" "$1" --top "$top" --out "$out" --variant "${_rv:-$VARIANT}" "$2"
 }
 
 # userland_pkg <tree name>: the package that build tree's BUILD.txt names, into
@@ -741,33 +744,44 @@ userland_pkg() {
 	[ -z "$KEEP_FOR" ] || replace_older "$_up"
 }
 
-roll_recipe() {	# roll_recipe <package dir> <i> <n>: a line as it starts, and as it ends
+roll_recipe() {	# roll_recipe <package dir>[#static] <i> <n>: a line as it starts, and as it ends
+	_rv=$VARIANT _rp=$out/build/userland/pkg _rn=
+	case $1 in
+	*#static)
+		# a static tree for static builds that link it; not for the catalog
+		_rv=static _rp=$out/build/userland/pkg-dep _rn=" (static, for its static consumers; its package is not in the catalog)"
+		set -- "${1%#static}" "$2" "$3" ;;
+	esac
 	_rr=$(basename "$1") _rs=$(date +%s)
 	# the shared variant builds in <name>-shared (pkgbuild.sh)
-	[ "$VARIANT" = static ] || [ ! -f "$1/prototype.shared" ] || _rr=$_rr-shared
+	[ "$_rv" = static ] || [ ! -f "$1/prototype.shared" ] || _rr=$_rr-shared
 	# a dependency of recipes/<name> whose last build still holds (depstamp)
 	if [ -n "$KEEP_FOR" ] && [ "$KEEP_FOR" != "${1##*/}" ]; then
 		if [ "${REBUILD:-0}" != 0 ]; then
 			_rk="REBUILD is set"
 		elif _rk=$(depstamp check "$1" 2> /dev/null); then
-			say "userland: $_rr ($2 of $3) reused ($_rk)"
-			userland_pkg "$_rr"
+			say "userland: $_rr ($2 of $3) reused ($_rk)$_rn"
+			[ -n "$_rn" ] || userland_pkg "$_rr"
+			echo "$_rr" >> "$AMIX_DEP_TREES"
 			return 0
 		fi
 		say "userland: $_rr is built again: ${_rk:-its stamp cannot be read}"
 	fi
 	depstamp begin "$1" > /dev/null 2>&1 || :
-	say "userland: $_rr ($2 of $3) ...; log out/build/userland/$_rr.log"
+	say "userland: $_rr ($2 of $3) ...; log out/build/userland/$_rr.log$_rn"
 	# a package directory with no commit builds as a draft for recipes/<name>
 	# only; userland is a build of record
 	_rd=1; [ -z "$KEEP_FOR" ] || _rd=
 	AMIX_BUILD_ROOT=$out/build/userland AMIX_GCC14_BUILD_ROOT=$out/build/userland AMIX_NO_DRAFT=$_rd \
+		VARIANT=$_rv AMIX_PKGOUT=$_rp \
 		sh "$here/pkg/pkgbuild.sh" "$1" > "$out/build/userland/$_rr.log" 2>&1 || {
 		tail -20 "$out/build/userland/$_rr.log" >&2
 		echo "[FAIL] userland: $_rr did not build; log out/build/userland/$_rr.log" >&2
 		exit 1
 	}
-	userland_pkg "$_rr"
+	# a <dir>#static tree's package stays in pkg-dep, out of out/userland/pkgs
+	[ -n "$_rn" ] || userland_pkg "$_rr"
+	echo "$_rr" >> "$AMIX_DEP_TREES"
 	if grep -qx 'draft no-commit' "$out/build/userland/$_rr/BUILD.txt"; then
 		# never reused: a build after the commit is a build of record
 		say "userland: $_rr is a DRAFT (its directory has no commit): commit it and build again for a build of record"
@@ -780,8 +794,12 @@ roll_recipe() {	# roll_recipe <package dir> <i> <n>: a line as it starts, and as
 	say "userland: $_rr done in $(took "$_rs")"
 }
 
-roll_all() {	# roll_all <package dir>...: each, in this order
+roll_all() {	# roll_all <package dir>[#static]...: each, in this order
 	_ra_n=$# _ra_i=0
+	# the trees this run built or kept: a build fails on any other (pkgbuild.sh dep_tree)
+	AMIX_DEP_TREES=$out/build/userland/run-trees
+	: > "$AMIX_DEP_TREES"
+	export AMIX_DEP_TREES
 	say "userland: $_ra_n package(s); each one's build log is out/build/userland/<name>.log; follow the newest with:"
 	say "  tail -f \"\$(ls -t out/build/userland/*.log | head -1)\""
 	for _ra_d; do

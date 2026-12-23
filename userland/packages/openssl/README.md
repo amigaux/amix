@@ -1,6 +1,6 @@
 # OpenSSL 3.5.10 for AMIX
 
-OpenSSL provides cryptographic libraries, TLS functionality and a command-line utility. This package adds a GCC 14-compatible, static-only OpenSSL 3.5.10 installation under `/opt/amix`: the `openssl` command, `libcrypto.a` and `libssl.a` with their headers, the configuration file `/opt/amix/ssl/openssl.cnf` and manual pages.
+OpenSSL provides cryptographic libraries, TLS functionality and a command-line utility. This package adds a GCC 14-compatible OpenSSL 3.5.10 installation under `/opt/amix`: the `openssl` command, `libcrypto.a` and `libssl.a` with their headers, the configuration file `/opt/amix/ssl/openssl.cnf` and manual pages. Its shared variant, 3.5.10-2.s, adds the shared libraries `libcrypto.so.3` and `libssl.so.3` (*The shared variant*, below).
 
 The port to AMIX is SonnyJim's: the recipe, its patches, the build hooks and the gate reviews were contributed as OpenSSL 1.1.1w. This package moves that port to the 3.5 line, adds two m68k assembly files from NetBSD and two of ours; what changed and why is listed below.
 
@@ -141,7 +141,7 @@ Verdict: the bignum assembly does what the C does, with no data-dependent branch
 
 ## Linkage
 
-The package installs:
+This section describes the static variant, 3.5.10-2; the shared one is under *The shared variant*. The package installs:
 
 - `libcrypto.a`
 - `libssl.a`
@@ -188,7 +188,7 @@ The trust store is the `ca-cert` package's `/opt/amix/ssl/cert.pem`; install it 
 
 - `no-threads`: OpenSSL's locks are no-ops and its per-thread state is global. A program may use OpenSSL from one thread only; with the `pth` package, from one Pth thread, or where no call can yield inside OpenSSL.
 - `no-dgram`: no DTLS and no QUIC.
-- Only static OpenSSL libraries are installed; dynamic shared-object loading and engine support are disabled.
+- Dynamic shared-object loading (`no-dso`) and engine support are disabled: no provider or engine is loaded from a file, and the legacy and default providers are inside `libcrypto`. The static variant installs only the static libraries.
 - No `c_rehash` (Perl); `openssl rehash` does its work.
 - UFS only (above).
 - `s_client` and `s_server` wait on standard input with `select()`, which AMIX refuses for `/dev/null` ("bad select 19"). In a script, give them a pipe: `echo Q | openssl s_client -connect host:443`.
@@ -209,6 +209,108 @@ Built with `make recipes/openssl` in the make-dist container:
 - CONFFILES: `openssl.cnf` as `e conffile`, with `i.conffile` and `r.conffile`.
 
 Sizes as rolled: `bin/openssl` 3,487,820 bytes, `libcrypto.a` 6,445,682, `libssl.a` 837,868; the package 13.8 MB.
+
+## The shared variant
+
+`VARIANT=shared` builds OpenSSL with its libraries shared, version `3.5.10-<PKGREV>.s`
+(`SHARED_PKGREV`), from `prototype.shared` in the build tree `openssl-shared`. **It is the default
+variant**, as for X11R6.3, Motif and CDE. `VARIANT=static` builds the static one, from
+`prototype`, its bytes those of the published 3.5.10-2. It is the same package (`openssl`, the
+same paths and configuration file), so a machine has one variant or the other; an `apkg upgrade`
+moves an installed 3.5.10-2 to 3.5.10-2.s.
+
+- **`libcrypto.so.3` and `libssl.so.3`** in `/opt/amix/lib`, each the file its soname names, with
+  `libcrypto.so` and `libssl.so` links to the absolute path beside them (the stock `pkgadd`), and
+  the `openssl` command linked against them. `libcrypto.a` and `libssl.a` are installed too; with
+  `shared` on, OpenSSL compiles them position-independent as well, so they differ from the
+  static variant's (*Static links against this variant*, below).
+- **The Configure target `amix-m68k-shared`** (`files/99-amix.conf`) is `amix-m68k` with GNU
+  ld's shared rules (`linux-shared`: `gcc -shared -Wl,-Bsymbolic`), `-fPIC`, and the file names
+  `.so.3`. The `-shlib-` objects get the same per-object flags as the static ones.
+- **No symbol versions.** OpenSSL's own export lists name versions (`OPENSSL_3.0.0` and on);
+  Amix's runtime linker does not know them, and the harness's UNDEF gate would read
+  `name@OPENSSL_3.0.0` as another name. The build keeps the lists (5,742 and 600 names) as one
+  anonymous version node with `local: *`, so every other symbol stays hidden.
+- **A position-independent `__fixdfdi`** (`files/fixdfdi.c`, CDE's) links ahead of `libgcc.a`'s,
+  whose absolute call to `__fixunsdfdi` would be a text relocation in `libcrypto.so.3`
+  (`crypto/params.c` converts a double to an int64). It goes when the toolchain's `libgcc` is
+  position-independent.
+- **`-fno-jump-tables` on `libcrypto-shlib-bss_file.o`**: the 68060 gate cannot size the two
+  switch tables of the position-independent `file_ctrl`.
+- **`amixrt` 1.0-5 or later** (`SHARED_DEPENDS="amixrt>=1.0-5"`): the libraries take
+  `gettimeofday`, `vsnprintf`, `syslog`, `openlog` and `closelog` from `libamixrt.so.1`; the
+  syslog calls are new in 1.0-5. The 1.1 images have 1.0-5.
+- **Nothing is loaded at run time** but the two libraries: `no-dso` puts the legacy and default
+  providers into `libcrypto`, and no module directory is made. Our four assembly files are
+  position-independent as they are and go into `libcrypto.so.3` unchanged.
+- **The gates of the variant** (`post_build`): each file's `NEEDED` list is the expected one
+  (`libcrypto.so.3`: `libsocket.so libnsl.so libamixrt.so.1`; `libssl.so.3`: `libcrypto.so.3`
+  and those three; `openssl`: `libssl.so.3 libcrypto.so.3 libsocket.so libnsl.so`), the sonames
+  and the `DT_RPATH /opt/amix/lib` are there, there is no `VERSYM`, `VERDEF` or `VERNEED`, no
+  versioned dynamic symbol and no text relocation, and the toolchain's `check-got-addend` (843
+  objects) and `check-dynstr-order` pass. A build that links one library more, or keeps
+  OpenSSL's version nodes, stops there.
+- `openssl(1)` has a section *SHARED LIBRARIES* in this variant only: where the libraries are and
+  how a program links them.
+
+Sizes as rolled: `libcrypto.so.3` 3,360,020 bytes, `libssl.so.3` 540,304, `bin/openssl` 737,364,
+`libcrypto.a` 6,790,690, `libssl.a` 868,344; the package 15.3 MB (the static variant 13.8 MB).
+
+### Linking against the shared libraries
+
+A program that links OpenSSL builds its own shared variant against this one. Its recipe needs,
+in `package.sh`, beside its own values:
+
+```sh
+BUILD_DEPENDS="openssl"
+SHARED_PKGREV=1.s                     # with a prototype.shared
+SHARED_DEPENDS="openssl>=3.5.10-2.s amixrt>=1.0-5 ca-cert"   # ca-cert if it verifies servers
+```
+
+and, in `build.sh` for `VARIANT=shared`, these two lines before the program is configured:
+
+```sh
+amix_dep_shlibs openssl /opt/amix/lib/libcrypto.so.3 /opt/amix/lib/libssl.so.3
+export LDFLAGS="$AMIX_DEPLIBS_LDFLAGS $LDFLAGS $AMIX_DEPLIBS_RPATH"
+```
+
+with the headers from `-I$(dep_tree openssl)/dest/opt/amix/include` and the libraries as
+`-lssl -lcrypto -lsocket -lnsl`.
+
+- `amix_dep_shlibs` (`build/pkg/README.md`, *Linking a dependency's shared library*) makes a link
+  directory with `libcrypto.so.3`, `libssl.so.3` and their `lib*.so` names and no archive. The
+  staged `lib*.so` links name `/opt/amix/lib`, which the build host lacks, and without the helper
+  `ld` takes `libcrypto.a` and `libssl.a` without a word. After the stage the build fails unless
+  the payload lists both libraries as `NEEDED` (`DEPLIBS ok` in the log); `--for
+  /opt/amix/bin/<program>` names the file that must.
+- `$AMIX_DEPLIBS_LDFLAGS` goes before any `-L` of OpenSSL's own `lib` directory, which holds the
+  `.a` files.
+- No `-rpath-link` with a build path: some programs record their link line (wget's version text
+  does), and the package step refuses a build path in a payload. `$AMIX_DEPLIBS_RPATH_LINK` is
+  only for a link that names `-lssl` without `-lcrypto`.
+- Its `COMPAT` lists only what the program itself calls: `nanosleep` and `printf`, which the
+  static libraries brought, are inside the shared ones.
+- Check: the program's `NEEDED` names `libssl.so.3` and `libcrypto.so.3`, and it is a few hundred
+  KB, not 3 MB.
+- For git: leave `OPENSSLDIR` unset and give the flags above in `CFLAGS` and `LDFLAGS`; git's
+  Makefile turns `OPENSSLDIR` into `-L<dir> -Wl,-rpath,<dir>`, a build path in the binary. git
+  links OpenSSL for `imap-send` and for `OPENSSL_SHA1`/`OPENSSL_SHA256`; its HTTPS goes through
+  libcurl, so TLS comes from a curl package linked this way (there is none yet).
+
+A static recipe (no `prototype.shared`) that lists `openssl` in `BUILD_DEPENDS` links the static
+variant's tree, which a shared `make dist` builds for it (`openssl#static`), as wget does.
+
+A security update of OpenSSL 3.5 is then one package: the programs built this way load the new
+libraries. A program linked with the static libraries must be built again.
+
+### Static links against this variant
+
+`libcrypto.a` and `libssl.a` of the shared variant are position-independent. A program linked
+statically against them is larger and keeps more private data: `wget` 1.25.0, linked once against
+each, grows from 3,117,616 to 3,262,956 bytes, with its data from 42,524 to 330,144 bytes, since
+the libraries' tables of pointers are writable data in position-independent code. The packages
+of this repository are built against the static variant's tree; on the box, a program that links
+the static libraries of the shared variant pays this.
 
 ## Test result
 
@@ -267,3 +369,24 @@ On the A4000T, a program's first `SSL_CTX_new` takes 0.55 s (3.5.10-1 0.67 s; 0.
 3.5.10-2's assembly but without patch 11), and a `curl` handshake with a CA file of two roots
 1.66 s (3.5.10-1 2.18 s; median of 20). With a full Mozilla bundle (115 roots), loading the bundle
 (2.4 s) dominates and the handshake is 4.30 s (3.5.10-1 4.47 s).
+
+### 3.5.10-2.s
+
+Built with `make recipes/openssl VARIANT=shared` in the build container, every gate passing;
+three rolls in three output trees were byte-identical. `VARIANT=static` rolled the published
+3.5.10-2 byte for byte, and `wget` built after it the published 1.25.0-2. A build that linked one
+library more, and one that kept OpenSSL's version nodes, stopped at the variant's gates.
+
+On the 1.1 k30 image (68030) and the 1.1 k46 image (68060) in Amiberry, with `apkg` from local
+repositories (the published 3.5.10-2, `wget` 1.25.0-2 and `ca-cert`, then this variant and a test
+build of `wget` linked against it):
+
+- installed static, then `apkg upgrade openssl` to 3.5.10-2.s: `pkgchk` clean and
+  `tests/smoke.sh` passing before and after; the static `wget` still verified a TLS 1.3 server;
+- the test `wget` (`NEEDED libssl.so.3 libcrypto.so.3`, 483,760 bytes) by `apkg upgrade wget`:
+  verified fetches from `s_server` forced to TLS 1.2 and to TLS 1.3;
+- removed `wget`, then `openssl`; then `apkg install wget` alone brought 3.5.10-2.s by its
+  dependency, `pkgchk` clean, smoke and both TLS versions passing;
+- removed `openssl` first: `apkg` removes it (it checks no reverse dependencies for userland
+  packages), and the test `wget` then stops at start-up (`can't find libssl.so.3`); then `wget`
+  and `ca-cert`. The contents file had as many lines as before, and `contents-fsck` was clean.

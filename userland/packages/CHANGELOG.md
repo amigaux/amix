@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-23 — openssl 3.5.10-2.s, the shared variant (3c9e70e7, c0390588)
+
+- openssl 3.5.10-2.s, the default variant: libcrypto.so.3 and libssl.so.3 in /opt/amix/lib beside the static libraries, the openssl command linked against them; needs amixrt 1.0-5. The static variant is the published 3.5.10-2, byte for byte (7cc33cdc); the shared one rolls 564bcadc.
+- README: how a recipe links the shared libraries (amix_dep_shlibs), with a note for a git port.
+- Tested in emulation on the 68030 and 68060 kernels: install, upgrade from 3.5.10-2, pkgchk, smoke, TLS 1.2 and 1.3 fetches with a test wget linked against the shared libraries, removal in both orders.
+
 ## 2026-12-22 — testing page names the 1.1.5 image; NOTICE lists openssl and wget (d4d806f9)
 
 - docs/testing.md names the 1.1.5 ready image.

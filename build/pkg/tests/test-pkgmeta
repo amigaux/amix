@@ -1166,6 +1166,27 @@ try:
                  CONFFILES='"/etc/foo.conf"')
     rc, out, err = run("check", sh)
     check("variant: a recipe with prototype.shared and SHARED_PKGREV passes (control)", rc == 0, err)
+
+    # --- build-order: a static build of a shared package for its static consumers ------
+    variant("bov", "base2", SHARED_PKGREV="2.s")
+    variant("bov", "ssl", SHARED_PKGREV="2.s", BUILD_DEPENDS='"base2"')
+    variant("bov", "sv", SHARED_PKGREV="2.s", BUILD_DEPENDS='"ssl"')
+    variant("bov", "wg", sproto=None, BUILD_DEPENDS='"ssl"')
+    bov = os.path.join(tmp, "bov")
+    names = lambda out: [os.path.basename(l) for l in out.split()]
+    rc, out, err = run("build-order", bov)
+    check("build-order (shared): a static consumer's shared dependency is also built static, with"
+          " its own dependencies static, before it (DIR#static)",
+          rc == 0 and names(out) == ["base2", "ssl", "sv", "base2#static", "ssl#static", "wg"], out + err)
+    rc, out, err = run("build-order", bov, "--variant", "static")
+    check("build-order --variant static: every build is static, none twice",
+          rc == 0 and names(out) == ["base2", "ssl", "sv", "wg"], out + err)
+    rc, out, err = run("build-order", bov, "--for", "wg")
+    check("build-order --for the static consumer: the static builds alone",
+          rc == 0 and names(out) == ["base2#static", "ssl#static", "wg"], out + err)
+    rc, out, err = run("build-order", bov, "--for", "sv")
+    check("build-order --for a shared consumer: the shared builds alone",
+          rc == 0 and names(out) == ["base2", "ssl", "sv"], out + err)
     rc, static, err = run("pkginfo", "--variant", "static", sh)
     check("variant: pkginfo --variant static is the static one",
           rc == 0 and "\nVERSION=2.8.1-2\n" in static and "NAME=GNU diffutils 2.8.1\n" in static

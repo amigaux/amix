@@ -28,6 +28,7 @@ recipes/% drivers/%:
 test:
 	python3 -I pkg/tests/test-pkgmeta
 	python3 -I pkg/tests/test-pkgbuild
+	python3 -I pkg/tests/test-deplibs
 	python3 -I pkg/tests/test-compat
 	python3 -I pkg/tests/test-gatemsg
 	python3 -I pkg/tests/test-s5mark

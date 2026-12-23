@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-23 — a recipe links a dependency's staged shared libraries (6bc2faf6)
+
+- `amix_dep_shlibs <dep> <lib>...` in a recipe's build.sh gives `$AMIX_DEPLIBS_LDFLAGS`, `$AMIX_DEPLIBS_RPATH` and `$AMIX_DEPLIBS_RPATH_LINK` for a dependency's staged shared libraries, and the builder checks that the result needs them (NEEDED) and carries no build path. A static recipe in a shared dist gets `<dir>#static`.
+- All 49 packages roll byte-equal to the record with it; wget 1.25.0-2 and openssl 3.5.10-2 equal their published bytes; make test green.
+- docs/WHATS-NEW.md: 1.1.5 released 2026-12-23 (b7d7cc58).
+
 ## 2026-12-22 — docs/WHATS-NEW.md: GNU MP in 1.1.5 (7a0ebcb9)
 
 GNU MP 6.3.0-1, new, contributed by SonnyJim.

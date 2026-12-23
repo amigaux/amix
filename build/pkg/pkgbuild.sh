@@ -76,10 +76,17 @@
 # same package (PKG, conffiles, source, epoch) at version
 # VERSION-SHARED_PKGREV, with SHARED_SUMMARY, SHARED_DESC, SHARED_DEPENDS
 # and SHARED_BUILD_DEPENDS in place of their keys where set, rolled from
-# prototype.shared, in $AMIX_BUILD_ROOT/<NAME>-shared; a BUILD_DEPENDS
-# package's tree is then its shared one where that was built. A recipe
-# without a prototype.shared builds its one variant, static, and says so.
-# The hooks see the variant built as $VARIANT.
+# prototype.shared, in $AMIX_BUILD_ROOT/<NAME>-shared. A recipe without a
+# prototype.shared builds its one variant, static, and says so. The hooks see
+# the variant built as $VARIANT. A BUILD_DEPENDS package's tree (dep_tree) is
+# its shared one when this is the shared variant and that package has a
+# prototype.shared, else its static one; a tree that is not built fails the
+# build, and so does one this run did not build or keep (AMIX_DEP_TREES, a
+# file of tree names make dist writes), which is stale. A hook links a
+# dependency's shared libraries through amix_dep_shlibs (common/deplibs.sh),
+# and the build fails when the payload does not record them as NEEDED.
+# AMIX_PKGOUT names the directory the package goes to, else
+# $AMIX_BUILD_ROOT/pkg.
 #
 # The shared host tools (build/hosttools: gencat, bdftopcf, mkfontdir, imake,
 # makedepend) go first on PATH, and hosttools.sh refuses a build that ran the
@@ -189,6 +196,8 @@ AMIX_RECIPE_TOOLCHAINS=$TOOLCHAIN
 . "$COMMON/gates.sh"
 # compat.sh only defines functions: its link hint serves a recipe without COMPAT too
 . "$COMMON/compat.sh"
+# and deplibs.sh (amix_dep_shlibs), where the harness has it
+[ ! -f "$COMMON/deplibs.sh" ] || . "$COMMON/deplibs.sh"
 AMIX_COMPAT_CALLS= AMIX_COMPAT_LIB= AMIX_COMPAT_CPPFLAGS= AMIX_COMPAT_PRINTF_IN=
 . "$PKGDIR/styles/$STYLE.sh"
 EXTRA_CFLAGS= MAKE_CFLAGS= ASM_REVIEWED= ZERO_OK= AMIX_LL_PRINTF_REVIEWED=
@@ -244,16 +253,45 @@ SRC="$BUILD/src"
 WORKDIR="$BUILD/work"
 TREE="$WORKDIR/$SRCDIR"
 DEST="$BUILD/dest"
-PKGOUT="$AMIX_BUILD_ROOT/pkg"
+PKGOUT=${AMIX_PKGOUT:-$AMIX_BUILD_ROOT/pkg}
 export HERE BUILD TREE DEST
 # dep_tree <package>: the build tree of a BUILD_DEPENDS package: its shared
-# one when this is the shared variant and that was built, else its own
+# one when this is the shared variant and the package has a prototype.shared,
+# else its static one. A tree that is not built fails, and so, when
+# AMIX_DEP_TREES names a file, does one it does not list (make dist lists
+# each tree it built or kept in this run): an older tree would be linked
+# without a word. A failure is also left in $BUILD/dep-tree.failed, which the
+# driver checks after the hooks, for a hook that called this in $(...).
 dep_tree() {
-	if [ $VARIANT = shared ] && [ -d "$AMIX_BUILD_ROOT/$1-shared/dest" ]; then
-		echo "$AMIX_BUILD_ROOT/$1-shared"
-	else
-		echo "$AMIX_BUILD_ROOT/$1"
+	_dt_r=
+	for _dt_d in "$HERE/../$1" "$TOP/userland/packages/$1" "$TOP/userland/base/pkg/$1"; do
+		[ -f "$_dt_d/package.sh" ] && { _dt_r=$_dt_d; break; }
+	done
+	_dt_n=$1
+	[ "$VARIANT" = static ] || [ -z "$_dt_r" ] || [ ! -f "$_dt_r/prototype.shared" ] || _dt_n=$1-shared
+	_dt_why=
+	if [ -z "$_dt_r" ]; then
+		_dt_why="no recipe $1 beside $NAME or under userland/"
+	elif [ ! -d "$AMIX_BUILD_ROOT/$_dt_n/dest" ] || [ ! -f "$AMIX_BUILD_ROOT/$_dt_n/BUILD.txt" ]; then
+		_dt_why="its tree $_dt_n is not built (no dest or BUILD.txt in $AMIX_BUILD_ROOT/$_dt_n)"
+	elif [ -n "${AMIX_DEP_TREES:-}" ] && ! grep -qx "$_dt_n" "$AMIX_DEP_TREES" 2>/dev/null; then
+		_dt_why="its tree $_dt_n was not built or kept in this run ($AMIX_DEP_TREES): it may be stale"
 	fi
+	if [ -n "$_dt_why" ]; then
+		echo "[FAIL] dep_tree $1 ($NAME, variant $VARIANT): $_dt_why" >&2
+		echo "$1: $_dt_why" >> "$BUILD/dep-tree.failed"
+		unset _dt_r _dt_d _dt_n _dt_why
+		return 1
+	fi
+	echo "$AMIX_BUILD_ROOT/$_dt_n"
+	unset _dt_r _dt_d _dt_n _dt_why
+}
+# dep_tree_failed: exit when a dep_tree call failed in a hook's $(...)
+dep_tree_failed() {
+	[ -s "$BUILD/dep-tree.failed" ] || return 0
+	echo "[FAIL] a BUILD_DEPENDS tree is missing or stale:" >&2
+	sed 's/^/       /' "$BUILD/dep-tree.failed" >&2
+	exit 1
 }
 
 echo "=== $NAME $PKGVERSION ($PKG, $CATEGORY, set $SET, style $STYLE$(
@@ -263,6 +301,7 @@ amix_env_banner
 [ "$LAYOUT" != amix ] || amix_hosttools_setup || exit 1
 echo
 mkdir -p "$SRC" "$WORKDIR" "$PKGOUT"
+rm -rf "${BUILD:?}/deplibs" "$BUILD/deplibs.want" "$BUILD/deplibs.rpath" "$BUILD/dep-tree.failed"
 
 # --- 1. the source: fetched and verified before extraction, or copied -----------------
 echo "--- source ---"
@@ -439,6 +478,7 @@ if [ -n "$_pb_nocc" ] &&
 	exit 1
 fi
 post_build
+dep_tree_failed
 echo
 
 # --- 5. stage, then the prototype and the binaries ----------------------------------------
@@ -469,6 +509,7 @@ for e in $STOCK_PATCHED; do
 done
 rm -rf "${DEST:?}"; mkdir -p "${DEST:?}"
 stage
+dep_tree_failed
 # the hooks ran in this shell: PATH is still theirs; the logs show the rest
 if [ "$LAYOUT" = amix ]; then
 	amix_gate_hosttools_path "after the stage" || exit 1
@@ -690,6 +731,12 @@ for b in $BINS; do
 	# a prebuilt or patched stock file keeps its listed bytes
 	[ $prebuilt = yes ] || [ $stockp = yes ] || $STRIP "$b"
 done
+# the shared libraries amix_dep_shlibs gave the link: NEEDED where asked
+if [ -s "$BUILD/deplibs.want" ]; then
+	amix_gate_deplibs "$DEST" || {
+		echo "[FAIL] the payload of $NAME does not record the shared libraries amix_dep_shlibs linked (its lines above)" >&2
+		exit 1; }
+fi
 echo
 
 # --- 6. pkginfo from package.sh, roll ----------------------------------------------------

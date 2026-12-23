@@ -996,6 +996,10 @@ stage() {
         check("UNDEF: a library nm -D cannot read is read without -D",
               rc == 0 and "UNDEF ok  out.elf: every undefined symbol is defined "
               "by its NEEDED: /usr/lib/libc.so.1" in out, out)
+        alt = os.path.join(tmp, "pkg-dep")
+        rc, out = build("elfy", AMIX_PKGOUT=alt, **elf_env)
+        check("AMIX_PKGOUT: the package goes there",
+              rc == 0 and os.path.isfile(os.path.join(alt, "elfy-1.0-1.pkg")), out)
         rc, out = build("elfy", STUB_UNDEF="nosuch", **elf_env)
         check("UNDEF: refused: a symbol libc does not define",
               rc == 1 and "undefined symbols no NEEDED library defines: nosuch" in out, out)
@@ -1005,21 +1009,48 @@ stage() {
         rc, out = build("elfrp", STUB_DYN=libc + "  NEEDED      libfoo.so.1\n  RPATH       /opt/amix/share", **elf_env)
         check("UNDEF: a bare NEEDED is found through the binary's RPATH in its own payload",
               rc == 0 and "found: /usr/lib/libc.so.1 (sysroot) libfoo.so.1 (package /opt/amix/share)" in out, out)
-        write(os.path.join(out_pkg, "libdep", "dest", "opt", "amix", "lib", "libbar.so.1"), "stub libbar\n")
+        # libdep: a recipe beside them (dep_tree reads its prototype.shared)
+        # and its trees, each with a dest and a BUILD.txt
+        write(os.path.join(pkgs, "libdep", "package.sh"), "NAME=libdep\n")
+        for t in ("libdep", "libdep-shared"):
+            write(os.path.join(out_pkg, t, "dest", "opt", "amix", "lib", "libbar.so.1"), "stub libbar\n")
+            write(os.path.join(out_pkg, t, "BUILD.txt"), "libdep 1.0-1 (libdep) toolchain gcc14\n")
         rc, out = build("elfdep", STUB_DYN=libc + "  NEEDED      libbar.so.1\n  RPATH       /opt/amix/lib", **elf_env)
         check("UNDEF: then in the trees of the packages it is built against (BUILD_DEPENDS)",
               rc == 0 and "libbar.so.1 (libdep /opt/amix/lib)" in out, out)
         bar = libc + "  NEEDED      libbar.so.1\n  RPATH       /opt/amix/lib"
         rc, out = build("elfvar", STUB_DYN=bar, VARIANT="shared", **elf_env)
-        check("VARIANT=shared: a BUILD_DEPENDS package's tree is its own while no shared one is built",
+        check("VARIANT=shared: a BUILD_DEPENDS package without a prototype.shared gives its static tree,"
+              " a shared one beside it or not",
               rc == 0 and "libbar.so.1 (libdep /opt/amix/lib)" in out, out)
-        write(os.path.join(out_pkg, "libdep-shared", "dest", "opt", "amix", "lib", "libbar.so.1"), "stub libbar\n")
+        write(os.path.join(pkgs, "libdep", "prototype.shared"), "i pkginfo\n")
         rc, out = build("elfvar", STUB_DYN=bar, VARIANT="shared", **elf_env)
-        check("VARIANT=shared: then its shared one",
+        check("VARIANT=shared: one with a prototype.shared gives its shared tree",
               rc == 0 and "libbar.so.1 (libdep-shared /opt/amix/lib)" in out, out)
         rc, out = build("elfvar", STUB_DYN=bar, VARIANT="static", **elf_env)
-        check("VARIANT=static: the BUILD_DEPENDS package's own tree, a shared one beside it or not",
+        check("VARIANT=static: the BUILD_DEPENDS package's static tree, a shared one beside it or not",
               rc == 0 and "libbar.so.1 (libdep /opt/amix/lib)" in out, out)
+        shutil.move(os.path.join(out_pkg, "libdep-shared"), os.path.join(out_pkg, "libdep-shared.away"))
+        rc, out = build("elfvar", STUB_DYN=bar, VARIANT="shared", **elf_env)
+        check("refused: the shared tree is not built (no falling back to the static one)",
+              rc == 1 and "[FAIL] dep_tree libdep (elfvar, variant shared): its tree libdep-shared is not built" in out
+              and "libdep /opt/amix/lib" not in out, out)
+        shutil.move(os.path.join(out_pkg, "libdep-shared.away"), os.path.join(out_pkg, "libdep-shared"))
+        os.remove(os.path.join(out_pkg, "libdep", "BUILD.txt"))
+        rc, out = build("elfvar", STUB_DYN=bar, VARIANT="static", **elf_env)
+        check("refused: a static tree with no BUILD.txt is not built",
+              rc == 1 and "its tree libdep is not built" in out, out)
+        write(os.path.join(out_pkg, "libdep", "BUILD.txt"), "libdep 1.0-1 (libdep) toolchain gcc14\n")
+        runlist = os.path.join(tmp, "run-trees")
+        write(runlist, "libdep\n")
+        rc, out = build("elfvar", STUB_DYN=bar, VARIANT="shared", AMIX_DEP_TREES=runlist, **elf_env)
+        check("refused: a tree the run did not build or keep (AMIX_DEP_TREES) is stale",
+              rc == 1 and "its tree libdep-shared was not built or kept in this run" in out, out)
+        write(runlist, "libdep\nlibdep-shared\n")
+        rc, out = build("elfvar", STUB_DYN=bar, VARIANT="shared", AMIX_DEP_TREES=runlist, **elf_env)
+        check("AMIX_DEP_TREES: a tree it lists is taken",
+              rc == 0 and "libbar.so.1 (libdep-shared /opt/amix/lib)" in out, out)
+        os.remove(os.path.join(pkgs, "libdep", "prototype.shared"))
         rc, out = build("elfrp", STUB_DYN=libc + "  NEEDED      libX.so\n  RPATH       /usr/X/lib", **elf_env)
         check("UNDEF: then in the sysroot at the RPATH directory",
               rc == 0 and "libX.so (sysroot /usr/X/lib)" in out, out)

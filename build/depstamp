@@ -27,7 +27,8 @@ The inputs:
   shared      each file or directory beside the recipe that its build.sh names
               ($HERE/../<name>)
   compat      the sources and headers of the COMPAT calls it lists
-  depends     the stamp of each BUILD_DEPENDS package
+  depends     the stamp of each BUILD_DEPENDS package's tree, the shared
+              one only for a shared build of a recipe with a prototype.shared
   harness     build/pkg without its tests and texts, build/hosttools, dist.sh;
               of build/pkg/common/compat only what the harness itself includes
   toolchain   toolchain/'s pins and image.ref, and the compilers in use
@@ -176,12 +177,14 @@ def inputs(top, out, variant, recipe):
         for line in compat.records(os.path.join(common, "compat"), calls):
             name, _, value = line.split(" ")
             got.append(("compat %s" % name, value))
+    # a dependency's tree is the shared one only for a shared build (pkgbuild.sh dep_tree)
+    dv = variant if os.path.isfile(os.path.join(recipe, "prototype.shared")) else "static"
     for d in pkgmeta.words(m["BUILD_DEPENDS"]):
         where = [os.path.join(r, d) for r in (os.path.dirname(os.path.normpath(recipe)),
                                               os.path.join(top, "userland", "packages"),
                                               os.path.join(top, "userland", "base", "pkg"))]
         where = [r for r in where if os.path.isfile(os.path.join(r, "package.sh"))]
-        dep = read_stamp(stamp_path(out, tree_name(where[0], variant))) if where else None
+        dep = read_stamp(stamp_path(out, tree_name(where[0], dv))) if where else None
         if not dep or "id" not in dep:
             raise Build("its dependency %s has no stamp" % d)
         got.append(("depends %s" % d, dep["id"]))
@@ -213,9 +216,14 @@ def outputs(out, name):
         raise Build("it has no build tree")
     try:
         with open(os.path.join(tree, "BUILD.txt"), encoding="utf-8") as fp:
-            pkg = [os.path.basename(l.split()[1]) for l in fp if l.startswith("pkg ")]
-        with open(os.path.join(base, "pkg", pkg[0]), "rb") as fp:
-            return [("build tree", h.hexdigest()), ("package %s" % pkg[0], sha(fp.read()))]
+            pkg = [l.split()[1] for l in fp if l.startswith("pkg ")]
+        # out/build/userland/pkg, or pkg-dep for a static build only its
+        # static consumers link against (dist.sh)
+        where = os.path.basename(os.path.dirname(pkg[0]))
+        if where not in ("pkg", "pkg-dep"):
+            raise Build("its package is not in pkg/ or pkg-dep/")
+        with open(os.path.join(base, where, os.path.basename(pkg[0])), "rb") as fp:
+            return [("build tree", h.hexdigest()), ("package %s" % os.path.basename(pkg[0]), sha(fp.read()))]
     except (OSError, IndexError):
         raise Build("its package is gone")
 

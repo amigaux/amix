@@ -46,7 +46,14 @@ Commands:
                             each after every package its BUILD_DEPENDS names
                             (otherwise in the ROOTs' order); with --for, only
                             those packages and what they need; refused on a
-                            name that is no package, or on a cycle
+                            name that is no package, or on a cycle. Under
+                            --variant shared a package that has a
+                            prototype.shared and is a BUILD_DEPENDS of a
+                            static build (a recipe without one, or such a
+                            dependency's own static build) is also listed as
+                            DIR#static, its static build, before that
+                            consumer: the static consumer builds against its
+                            static tree, and the catalog keeps the shared one
   carried ROOT... --release DIR --kernel DIR --apkg FILE
                             the carried lists: every package file of a
                             DIR/amix-*-published.lock's pkg release/<rel>
@@ -1159,32 +1166,49 @@ def load_roots(roots, variant="static"):
     return loaded
 
 
-def build_order(loaded, names=None):
+def build_order(loaded, names=None, variant="static"):
     """The recipes of LOADED, each after every package its BUILD_DEPENDS
     names, in LOADED's order otherwise; with NAMES, only those packages and
-    what they need.  Refused on a name that is no package and on a cycle."""
+    what they need.  Refused on a name that is no package and on a cycle.
+
+    LOADED holds VARIANT's values.  Each build is a tree: a recipe's own (its
+    shared one where VARIANT is shared and it has a prototype.shared, else
+    its static one), and a dependency's tree is a shared consumer's shared
+    one where the dependency has one, else its static one.  A static tree of
+    a recipe that VARIANT builds shared is a build of its own, listed as
+    (recipe, True), before its first consumer; the others are (recipe, False)."""
     by = dict((m["NAME"], (r, m)) for r, m in loaded)
     order, state = [], {}
 
-    def visit(name, path):
+    def tree(name):
+        return "shared" if variant == "shared" and has_shared(by[name][0]) else "static"
+
+    def visit(name, kind, path):
         if name not in by:
             if path:
                 raise Refused("BUILD_DEPENDS: %s names %s, which is no package of these roots"
-                              % (path[-1], name))
+                              % (path[-1][0], name))
             raise Refused("no userland package %s" % name)
-        if state.get(name) == "done":
+        r, m = by[name]
+        kind = "shared" if kind == "shared" and has_shared(r) else "static"
+        extra = kind != tree(name)
+        key = (name, kind)
+        if state.get(key) == "done":
             return
-        if state.get(name) == "open":
-            raise Refused("BUILD_DEPENDS cycle: %s"
-                          % " -> ".join(path[path.index(name):] + [name]))
-        state[name] = "open"
-        for d in words(by[name][1]["BUILD_DEPENDS"]):
-            visit(d, path + [name])
-        state[name] = "done"
-        order.append(by[name][0])
+        if state.get(key) == "open":
+            loop = [n for n, _ in path[path.index(key):]] + [name]
+            raise Refused("BUILD_DEPENDS cycle: %s" % " -> ".join(loop))
+        state[key] = "open"
+        view = load(r, "static") if extra else m
+        for d in words(view["BUILD_DEPENDS"]):
+            visit(d, kind, path + [key])
+        state[key] = "done"
+        order.append((r, extra))
 
     for name in names or [m["NAME"] for _, m in loaded]:
-        visit(name, [])
+        if name not in by:
+            raise Refused("no userland package %s" % name)
+        visit(name, tree(name), [])
     return order
 
 
@@ -2006,8 +2030,8 @@ def main(argv):
         print("pkgmeta: one version per name: %d package(s) in %s"
               % (len(entries), " ".join(a.paths)))
     elif a.cmd == "build-order":
-        for r in build_order(load_roots(a.roots, a.variant), a.names):
-            print(r)
+        for r, extra in build_order(load_roots(a.roots, a.variant), a.names, a.variant):
+            print(r + ("#static" if extra else ""))
     return 0
 
 

@@ -2,6 +2,11 @@
 
 `test-pkgmeta` is the host test of `pkgmeta` and `check-packages`;
 `test-pkgbuild` is the host test of the driver and `layout.sh`;
+`test-deplibs` is the host test of `common/deplibs.sh`, a recipe's link
+directory of a `BUILD_DEPENDS` package's staged shared libraries: with the
+host's compiler, a consumer linked through it records the library as
+`NEEDED`, one that takes the static archive instead is refused by the gate,
+and a tree with no shared library refuses the call;
 `test-compat` is the host test of `compatmeta` and of the shared sources of
 missing libc calls in `common/compat/` (`COMPAT`): the directory is sound,
 every member compiles with the host's compiler and passes its own test there

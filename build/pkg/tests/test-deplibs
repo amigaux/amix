@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+# test-deplibs: host test of common/deplibs.sh, a recipe's link directory of a
+# BUILD_DEPENDS package's staged shared libraries.
+#
+# MIT licence, see LICENSE at the top of the repository.
+# With the host's compiler and readelf, a dependency's tree is staged as the
+# house layout stages it: /opt/amix/lib/libfoo.so.1 a link to the library by
+# its box path, libfoo.so a link to /opt/amix/lib/libfoo.so.1 (nothing on the
+# host) and libfoo.a beside them. Checked: amix_dep_shlibs gives a link
+# directory through which a consumer's -lfoo takes the shared library, and its
+# NEEDED shows it; the gate passes it. A link with the package's own lib
+# directory first takes libfoo.a without a word: the gate refuses it, for any
+# ELF of the payload and for a --for path. A tree with no shared library, a
+# package not in BUILD_DEPENDS and a file of another SONAME are refused, and
+# under set -e the refusal ends the hook's shell. Prints "N/N passed"; exits
+# non-zero on any failure.
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+COMMON = os.path.join(os.path.dirname(HERE), "common")
+
+passed = failed = 0
+
+
+def check(what, ok, detail=""):
+    global passed, failed
+    if ok:
+        passed += 1
+    else:
+        failed += 1
+        print("FAIL %s%s" % (what, ("\n    " + detail.strip().replace(
+            "\n", "\n    ")) if detail else ""))
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fp:
+        fp.write(text)
+
+
+def run(argv, **kw):
+    p = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kw)
+    return p.returncode, p.stdout.decode(errors="replace")
+
+
+def main():
+    cc = shutil.which(os.environ.get("HOSTCC", "cc"))
+    readelf = shutil.which("readelf")
+    if not cc or not readelf:
+        check("a C compiler and readelf on this host", False, "cc %s, readelf %s" % (cc, readelf))
+        return
+    tmp = tempfile.mkdtemp(prefix="test-deplibs.")
+    try:
+        root = os.path.join(tmp, "userland")
+        dep = os.path.join(root, "libdep", "dest")
+        lib = os.path.join(dep, "opt", "amix", "lib")
+        os.makedirs(lib)
+        write(os.path.join(tmp, "foo.c"), "int foo(void) { return 42; }\n")
+        write(os.path.join(tmp, "main.c"), "int foo(void);\nint main(void) { return foo() == 42 ? 0 : 1; }\n")
+        rc, out = run([cc, "-shared", "-fPIC", "-Wl,-soname,libfoo.so.1", "-o",
+                       os.path.join(lib, "libfoo.so.1.0"), os.path.join(tmp, "foo.c")])
+        check("the host builds the dependency's shared library", rc == 0, out)
+        os.symlink("/opt/amix/lib/libfoo.so.1.0", os.path.join(lib, "libfoo.so.1"))
+        os.symlink("/opt/amix/lib/libfoo.so.1", os.path.join(lib, "libfoo.so"))
+        rc, out = run([cc, "-c", "-fPIC", "-o", os.path.join(tmp, "foo.o"), os.path.join(tmp, "foo.c")])
+        rc2, out2 = run(["ar", "rc", os.path.join(lib, "libfoo.a"), os.path.join(tmp, "foo.o")])
+        check("and its static archive beside it", rc == 0 and rc2 == 0, out + out2)
+        build = os.path.join(root, "consumer")
+        dest = os.path.join(build, "dest")
+        os.makedirs(os.path.join(dest, "opt", "amix", "bin"))
+        prog = os.path.join(dest, "opt", "amix", "bin", "prog")
+
+        def sh(script, **env):
+            e = dict(os.environ, BUILD=build, AMIX_BUILD_ROOT=root, READELF=readelf,
+                     BUILD_DEPENDS="ncurses libdep", CC=cc, DEPLIB=lib, PROG=prog,
+                     MAIN=os.path.join(tmp, "main.c"), DEST=dest, **env)
+            for f in ("deplibs.want", "deplibs.rpath"):
+                if os.path.exists(os.path.join(build, f)):
+                    os.remove(os.path.join(build, f))
+            return run(["sh", "-ec", """
+dep_tree() { echo "$AMIX_BUILD_ROOT/$1"; }
+. "%s/deplibs.sh"
+%s""" % (COMMON, script)], env=e)
+
+        def needed(path):
+            return run([readelf, "-d", path])[1]
+
+        # 1. the link directory: -lfoo takes the shared library
+        rc, out = sh("""
+amix_dep_shlibs libdep /opt/amix/lib/libfoo.so.1
+echo "DIR=$AMIX_DEPLIBS_DIR"
+echo "LDFLAGS=$AMIX_DEPLIBS_LDFLAGS"
+echo "RPATH=$AMIX_DEPLIBS_RPATH"
+echo "RPATH_LINK=$AMIX_DEPLIBS_RPATH_LINK"
+ls "$AMIX_DEPLIBS_DIR"
+"$CC" -o "$PROG" "$MAIN" $AMIX_DEPLIBS_LDFLAGS -L"$DEPLIB" -lfoo
+amix_gate_deplibs "$DEST"
+""")
+        d = os.path.join(build, "deplibs")
+        check("amix_dep_shlibs: the link directory holds the SONAME and lib<name>.so, no archive",
+              rc == 0 and sorted(os.listdir(d)) == ["libfoo.so", "libfoo.so.1"]
+              and os.path.realpath(os.path.join(d, "libfoo.so")) == os.path.join(lib, "libfoo.so.1.0"), out)
+        check("its variables: -L of the directory, the box's RPATH, -rpath-link apart",
+              "LDFLAGS=-L%s\n" % d in out and "RPATH=-Wl,-rpath,/opt/amix/lib\n" in out
+              and "RPATH_LINK=-Wl,-rpath-link,%s\n" % d in out, out)
+        check("a consumer linked through it records the library: NEEDED libfoo.so.1",
+              "(NEEDED)" in needed(prog) and "[libfoo.so.1]" in needed(prog), needed(prog))
+        check("the gate passes it",
+              "DEPLIBS ok  libfoo.so.1 (libdep): NEEDED by /opt/amix/bin/prog" in out, out)
+
+        # 2. the silent fallback: the package's own lib directory first
+        rc, out = sh("""
+amix_dep_shlibs libdep /opt/amix/lib/libfoo.so.1
+"$CC" -o "$PROG" "$MAIN" -L"$DEPLIB" $AMIX_DEPLIBS_LDFLAGS -lfoo
+amix_gate_deplibs "$DEST"
+""")
+        check("with the dependency's own lib directory first, ld takes libfoo.a (no NEEDED)",
+              "[libfoo.so.1]" not in needed(prog), needed(prog))
+        check("and the gate refuses it",
+              rc != 0 and "DEPLIBS FAIL libfoo.so.1 (libdep): no ELF of the payload lists it as NEEDED" in out
+              and "$AMIX_DEPLIBS_LDFLAGS goes before any -L" in out, out)
+        rc, out = sh("""
+amix_dep_shlibs --for /opt/amix/bin/prog libdep /opt/amix/lib/libfoo.so.1
+amix_gate_deplibs "$DEST"
+""")
+        check("--for: the named payload file must list it",
+              rc != 0 and "DEPLIBS FAIL libfoo.so.1 (libdep): /opt/amix/bin/prog does not list it as NEEDED" in out, out)
+        rc, out = sh("""
+amix_dep_shlibs --for /opt/amix/bin/other libdep /opt/amix/lib/libfoo.so.1
+amix_gate_deplibs "$DEST"
+""")
+        check("--for: a path the payload lacks is refused",
+              rc != 0 and "--for /opt/amix/bin/other is not in the payload" in out, out)
+
+        # 3. refusals
+        rc, out = sh("""
+amix_dep_shlibs libdep /opt/amix/lib/libbar.so.1
+echo continued
+""")
+        check("a library the tree does not stage is refused, and set -e ends the hook there",
+              rc != 0 and "libdep stages no shared library /opt/amix/lib/libbar.so.1" in out
+              and "continued" not in out, out)
+        os.rename(os.path.join(lib, "libfoo.so.1.0"), os.path.join(lib, "away"))
+        rc, out = sh("amix_dep_shlibs libdep /opt/amix/lib/libfoo.so.1")
+        check("so is one whose link leads nowhere (only the .a is left)",
+              rc != 0 and "stages no shared library /opt/amix/lib/libfoo.so.1" in out, out)
+        os.rename(os.path.join(lib, "away"), os.path.join(lib, "libfoo.so.1.0"))
+        rc, out = sh("amix_dep_shlibs openssl /opt/amix/lib/libfoo.so.1")
+        check("a package not in BUILD_DEPENDS is refused",
+              rc != 0 and "openssl is not in BUILD_DEPENDS" in out, out)
+        shutil.copy(os.path.join(lib, "libfoo.so.1.0"), os.path.join(lib, "libfoo.so.2"))
+        rc, out = sh("amix_dep_shlibs libdep /opt/amix/lib/libfoo.so.2")
+        check("a file whose SONAME is not its name is refused",
+              rc != 0 and "is not a shared object named libfoo.so.2 (SONAME 'libfoo.so.1')" in out, out)
+        rc, out = sh("amix_dep_shlibs libdep /opt/amix/lib/libfoo.a")
+        check("a path that is no shared library's is refused",
+              rc != 0 and "the box path of a shared library" in out, out)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+main()
+print("%d/%d passed" % (passed, passed + failed))
+sys.exit(1 if failed else 0)
