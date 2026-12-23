@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-23 — test-dist covers a static dependency in a shared dist (8e821109)
+
+- test-dist checks a static recipe's `<dir>#static` dependency in a shared dist: built or kept by its stamp, its package kept out of the catalog, both trees in run-trees. On this line roll_recipe keeps the per-tree userland_pkg and skips it for a `#static` tree.
+
 ## 2026-12-23 — check-carried counts only the variant make dist builds (5b3cc1e4)
 
 - A recipe that gains a shared variant is built as that variant only, so its published static version needs a carried line; check-carried (make test) now sees that, as the lock step already did. release/carried-1.1 keeps the static openssl 3.5.10-2 (7cc33cdc).
