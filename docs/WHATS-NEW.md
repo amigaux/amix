@@ -24,12 +24,13 @@ Plans, with no dates; they may change.
 
 ## 1.1.5
 
-In preparation, not released. A point release with new install media and ready installed disk images. Its packages go into the 1.1 repository (`http://pkg.amigaux.org/1.1`), and a 1.1 to 1.1.4 system takes them in place with `apkg`. Release notes: `media/docs/releases/1.1.5.md`.
+Released 2026-12-23: a point release with new install media and ready installed disk images. Its packages go into the 1.1 repository (`http://pkg.amigaux.org/1.1`), and a 1.1 to 1.1.4 system takes them in place with `apkg`. Release notes: `media/docs/releases/1.1.5.md`.
 
 - An A1200 with a TF1260 starts again: the Z3660 drivers no longer write to the Z3660's fixed memory window before they know a Z3660 is there (`z3660scsi-k30`, `z3660scsi-k46` 1.0.0-10, `z3660eth-k30`, `z3660eth-k46` 1.0.0-14, with `kbootset` 1.1.0.261221-52). One line in `/etc/conf/modreg.local.d/z3660-window` sets the window's probe for both drivers.
 - The 68030 installer starts with the CD drive at any SCSI id of an A3000's own controller, and repair asks for the disc to be taken out before it looks for disks.
-- The media install the packages published since 1.1.4, among them `apkg` 0.3.18.4, `dropbear` 2026.94-12 with `sftp-server` 10.6p2-1, `libsockfix` 1.0-2 and `x11r6.3` 6.3-17.s.
+- The media install the packages published since 1.1.4, among them `apkg` 0.3.18.4, `dropbear` 2026.94-12 with `sftp-server` 10.6p2-1, `libsockfix` 1.0-2 and `x11r6.3` 6.3-17.s; `/etc/amigaux-release` reads `amigaux 1.1.5` (`amix-base` 1.0-55).
 - GNU MP, the arbitrary-precision arithmetic library, for programs built with the GCC 14 cross-toolchain, with `gmp-test` to check it (`gmp` 6.3.0-1, new, contributed by SonnyJim); it needs an FPU.
+- The Z3660 firmware 1.1.5 (`z3660-firmware-1.1.5-E459ECAE.bin`, CRC32 E459ECAE): with a real 68060 or 68040, a start from power-off no longer stops now and then at a black screen right after the Z3660's boot screen. It and the Z3660 SD card kit that carries it (`amix-1.1.5-z3660-sd-kit.zip`) are files of the amix-media 1.1.5 release.
 
 ## Package updates, 2026-12-17
 
