@@ -677,6 +677,76 @@ echo "pkg $b/pkg/$PKG-$VERSION-$PKGREV.pkg md5 0 size 0" > "$b/toy/BUILD.txt"
     shutil.rmtree(toyd)
     os.remove(os.path.join(top, "build", "pkg", "pkgbuild.sh"))
 
+    # a static recipe that links a dependency with a prototype.shared, in a
+    # shared make dist: the dependency's static tree is built (or kept) as
+    # <dir>#static, its package goes to out/build/userland/pkg-dep and never to
+    # out/userland/pkgs, not even a stale file of its name in out/build/userland/pkg;
+    # run-trees lists the trees. A stand-in pkgbuild.sh and depstamp
+    pkgsd = os.path.join(top, "userland", "packages")
+    base_sh = [l for l in open(os.path.join(TOP, "userland", "packages", "diffutils", "package.sh")).read().splitlines()
+               if not l.startswith(("NAME=", "PKG=", "BUILD_DEPENDS=", "VERSION=", "PKGREV=", "SOURCE_EPOCH="))]
+    for name, more in (("sdep", ["PKGREV=1", "SHARED_PKGREV=1.s", 'BUILD_DEPENDS=""']),
+                       ("scons", ["PKGREV=1", 'BUILD_DEPENDS="sdep"'])):
+        d = os.path.join(pkgsd, name)
+        shutil.copytree(os.path.join(TOP, "userland", "packages", "diffutils"), d)
+        write(os.path.join(d, "package.sh"), "\n".join(
+            base_sh + ["NAME=%s" % name, "PKG=%s" % name, "VERSION=1.0"] + more) + "\n")
+    shutil.copy(os.path.join(pkgsd, "sdep", "prototype"), os.path.join(pkgsd, "sdep", "prototype.shared"))
+    write(os.path.join(top, "build", "pkg", "pkgbuild.sh"), """\
+b=$AMIX_BUILD_ROOT
+. "$1/package.sh"
+t=$NAME r=$PKGREV
+if [ "$VARIANT" = shared ] && [ -f "$1/prototype.shared" ]; then t=$NAME-shared r=$SHARED_PKGREV; fi
+o=${AMIX_PKGOUT:-$b/pkg}
+mkdir -p "$o" "$b/$t"
+printf '# PaCkAgE DaTaStReAm\\n%s 1 8\\n# end of header\\n' "$PKG" > "$o/$PKG-$VERSION-$r.pkg"
+echo "pkg $o/$PKG-$VERSION-$r.pkg md5 0 size 0" > "$b/$t/BUILD.txt"
+echo "$t" >> "$b/built"
+""")
+    write(os.path.join(top, "build", "depstamp"), """\
+import os, sys
+if sys.argv[1] == "check":
+    if os.environ.get("STAMP_HOLDS"):
+        print("its stamp holds")
+        sys.exit(0)
+    sys.exit(1)
+""")
+    ub = os.path.join(top, "out", "build", "userland")
+    os.makedirs(os.path.join(ub, "pkg"), exist_ok=True)
+    with open(os.path.join(ub, "pkg", "sdep-1.0-1.pkg"), "w") as fp:
+        fp.write("# PaCkAgE DaTaStReAm\nsdep 1 8\n# end of header\n")	# an earlier static roll's
+    if os.path.exists(os.path.join(ub, "built")):
+        os.remove(os.path.join(ub, "built"))
+
+    def static_dep(**env):
+        rc, out = run("recipes/scons", VARIANT="shared", **env)
+        have = sorted(f for f in os.listdir(up) if f.startswith("s") and f.endswith(".pkg"))
+        dep = sorted(os.listdir(os.path.join(ub, "pkg-dep"))) if os.path.isdir(os.path.join(ub, "pkg-dep")) else []
+        trees = open(os.path.join(ub, "run-trees")).read() if os.path.isfile(os.path.join(ub, "run-trees")) else ""
+        built = open(os.path.join(ub, "built")).read() if os.path.isfile(os.path.join(ub, "built")) else ""
+        return rc, out, have, dep, trees, built
+    rc, out, have, dep, trees, built = static_dep()
+    check("VARIANT=shared, a static consumer: the dependency's static tree is built for it, its package"
+          " in pkg-dep only, not in out/userland/pkgs (nor the stale file of its name)",
+          rc == 0 and built == "sdep\nscons\n" and have == ["scons-1.0-1.pkg"]
+          and dep == ["sdep-1.0-1.pkg"] and trees == "sdep\nscons\n"
+          and "userland: sdep (1 of 2) ...; log out/build/userland/sdep.log (static, for its static"
+              " consumers; its package is not in the catalog)" in out,
+          out + " ".join(have) + " | " + " ".join(dep) + " | " + trees + " | " + built)
+    os.remove(os.path.join(ub, "built"))
+    rc, out, have, dep, trees, built = static_dep(STAMP_HOLDS="1")
+    check("VARIANT=shared, a static consumer: a kept static tree is listed, its package still not copied",
+          rc == 0 and built == "scons\n" and have == ["scons-1.0-1.pkg"] and trees == "sdep\nscons\n"
+          and "userland: sdep (1 of 2) reused (its stamp holds) (static, for its static consumers;" in out,
+          out + " ".join(have) + " | " + trees + " | " + built)
+    for f in ("scons-1.0-1.pkg", "sdep-1.0-1.pkg"):
+        if os.path.exists(os.path.join(up, f)):
+            os.remove(os.path.join(up, f))
+    for name in ("sdep", "scons"):
+        shutil.rmtree(os.path.join(pkgsd, name))
+    os.remove(os.path.join(top, "build", "pkg", "pkgbuild.sh"))
+    os.remove(os.path.join(top, "build", "depstamp"))
+
     gc = os.path.join(top, "userland", "pkgtools", "tools", "repo", "gen-catalog.py")
     real_gc = open(gc).read()
     write(gc, """import os, sys
