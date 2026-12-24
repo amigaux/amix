@@ -1,0 +1,20 @@
+--- a/CPP/Windows/FileIO.cpp
++++ b/CPP/Windows/FileIO.cpp
+@@ -1089,6 +1089,9 @@
+       }
+       // else res2 = false;
+     }
++#ifdef AMIX
++    // AMIX lacks futimens; apply pending times after close via SetDirTime(Path, ...).
++#else
+     {
+       if (MTime_defined || ATime_defined)
+       {
+@@ -1108,6 +1111,7 @@
+         }
+       }
+     }
++#endif
+     res = CFileBase::Close();
+     if (!res)
+       return res;

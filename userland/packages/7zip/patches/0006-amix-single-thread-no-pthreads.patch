@@ -1,0 +1,73 @@
+--- a/C/Threads.h
++++ b/C/Threads.h
+@@ -30,0 +31,16 @@
++#if defined(AMIX) && defined(Z7_ST)
++/*
++ * The AMIX single-threaded build does not compile the POSIX thread
++ * implementation. These fields remain in shared declarations, but
++ * do not require pthread types or the pthread header in this build.
++ */
++typedef int Z7_PthreadId;
++typedef int Z7_PthreadMutex;
++typedef int Z7_PthreadCond;
++#else
++#ifdef AMIX
++// AMIX maps timespec to the native timestruc type in its compatibility header.
++// Protect the Pth header's own struct timespec declaration from that macro.
++#pragma push_macro("timespec")
++#undef timespec
++#endif
+@@ -31,0 +48,7 @@
++#ifdef AMIX
++#pragma pop_macro("timespec")
++#endif
++typedef pthread_t Z7_PthreadId;
++typedef pthread_mutex_t Z7_PthreadMutex;
++typedef pthread_cond_t Z7_PthreadCond;
++#endif
+@@ -77 +100 @@
+-  pthread_t _tid;
++  Z7_PthreadId _tid;
+@@ -200,2 +223,2 @@
+-  pthread_mutex_t _mutex;
+-  pthread_cond_t _cond;
++  Z7_PthreadMutex _mutex;
++  Z7_PthreadCond _cond;
+@@ -226,2 +249,2 @@
+-  pthread_mutex_t _mutex;
+-  pthread_cond_t _cond;
++  Z7_PthreadMutex _mutex;
++  Z7_PthreadCond _cond;
+@@ -243 +266 @@
+-  pthread_mutex_t _mutex;
++  Z7_PthreadMutex _mutex;
+--- a/CPP/Windows/Synchronization.h
++++ b/CPP/Windows/Synchronization.h
+@@ -210,0 +211,13 @@
++#if defined(AMIX) && defined(Z7_ST)
++// POSIX pthread synchronization is unavailable in this single-thread build.
++// Fail closed if an unused synchronization operation is reached.
++class CSynchro  MY_UNCOPYABLE
++{
++public:
++  WRes Create() { return 1; }
++  WRes Enter() { return 1; }
++  WRes Leave() { return 1; }
++  WRes WaitCond() { return 1; }
++  WRes LeaveAndSignal() { return 1; }
++};
++#else
+@@ -258,0 +272 @@
++#endif
+--- a/CPP/Windows/Synchronization.cpp
++++ b/CPP/Windows/Synchronization.cpp
+@@ -47,0 +48,6 @@
++#if defined(AMIX) && defined(Z7_ST)
++  (void)count;
++  (void)handles;
++  return WAIT_FAILED;
++#else
++
+@@ -82,0 +89,2 @@
++
++#endif
