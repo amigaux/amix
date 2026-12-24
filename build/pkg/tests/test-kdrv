@@ -11,7 +11,8 @@
 # revision names the file; names select recipes and an unknown name is a
 # usage error; a missing object is exit 3 with a [MISSING] line while the
 # other recipe still rolls; kdrv_prepare runs first and its failure stops the
-# roll. Prints "N/N passed"; exits non-zero on any failure.
+# roll; a recipe with KM_LINES=k46 rolls that line alone, and a KM_LINES that
+# names no line is refused. Prints "N/N passed"; exits non-zero on any failure.
 
 import hashlib
 import os
@@ -185,6 +186,26 @@ KM_LICENCES="%s/LICENSE %s"
     rc, out = run(two)
     check("KM_ONLY_IF_FILE present and the object built: it rolls",
           rc == 0 and "pkg bb30-1.0.0-1.pkg " in out and "pkg bb46-1.0.0-1.pkg " in out, out)
+    # a k46-only recipe (KM_LINES): one object, one pkginfo, one package
+    module("kk")
+    os.remove(os.path.join(top, "out", "modules", "k30", "kk"))
+    kk = os.path.join(top, "kernel", "drivers", "kk", "pkg")
+    recipe(kk, "kk", "kk", "KM_LINES=k46\n")
+    os.remove(os.path.join(kk, "pkginfo.k30"))
+    shutil.rmtree(pk, ignore_errors=True)
+    rc, out = run(kk)
+    check("KM_LINES=k46: that line alone rolls, no k30 object is looked for",
+          rc == 0 and "pkg kk46-1.0.0-1.pkg " in out and "kk30" not in out and "[MISSING]" not in out
+          and sorted(os.listdir(pk)) == ["kk46-1.0.0-1.pkg"], out)
+    os.remove(os.path.join(top, "out", "modules", "k46", "kk"))
+    rc, out = run(kk)
+    check("KM_LINES=k46 and its object missing: exit 3, [MISSING] names the k46 object",
+          rc == 3 and "[MISSING] kernel/drivers/kk/pkg: kk's out/modules/k46/kk is not built" in out, out)
+    kkpin = os.path.join(kk, "pin.sh")
+    write(kkpin, open(kkpin).read().replace("KM_LINES=k46\n", "KM_LINES=k68\n"))
+    rc, out = run(kk)
+    check("KM_LINES naming no line: exit 1",
+          rc == 1 and "KM_LINES names 'k68' (k30, k46)" in out, out)
 finally:
     shutil.rmtree(tmp)
 

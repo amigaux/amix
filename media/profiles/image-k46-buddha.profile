@@ -24,7 +24,9 @@ KERNEL_KPKG=kernel-k46-m
 # buddha drives a Buddha or Catweasel Z-II fitted beside the root's controller, xsurf an X-Surf as xsf0,
 # va2000 a VA2000 as /dev/va2000 (demand class: it loads at the first open, kept with a board)
 # zz9knet drives a ZZ9000's ethernet as zzn0 (zzn1 a second card; boot class, loaded with a board)
-KERNEL_MODPKGS="z3660scsi-k46 a4091-k46 a4kt710-k46 gayle-k46 z3660eth-k46 paula-k46 z3660rtg-k46 zz9kbus-k46 zz9ksvc-k46 monsw-k46 cdfs-k46 random-k46 buddha-k46 xsurf-k46 va2000-k46 zz9knet-k46"
+# bigmighd drives BigMig's bigmigHD disk board (root class, k46 only, loaded with the board), so a disk
+# moved to BigMig needs only its root record renamed (kernel/drivers/bigmighd/README.md)
+KERNEL_MODPKGS="z3660scsi-k46 a4091-k46 a4kt710-k46 gayle-k46 z3660eth-k46 paula-k46 z3660rtg-k46 zz9kbus-k46 zz9ksvc-k46 monsw-k46 cdfs-k46 random-k46 buddha-k46 xsurf-k46 va2000-k46 zz9knet-k46 bigmighd-k46"
 TARGET_FASTMEM_MB=32
 TARGET_DISK_MB=1800
 TARGET_ROOT_FSTYPE=ufs

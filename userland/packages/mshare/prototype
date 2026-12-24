@@ -1,0 +1,24 @@
+#
+# prototype -- mshare 0.1.3: the mount helper SVR4's mount(1M) execs for
+# -F mshare, and under /opt/amix the helper's manual page and its licence.
+#
+# AUTHORED, NOT GENERATED, no host paths: build.sh runs `pkgmk -r <destroot>`.
+# NO INSTALL SCRIPTS: CLASSES=none, class `none` on every object.
+# /usr/lib/fs/mshare and its mount as cdfs's: 0755 bin bin.  It holds exactly
+# one file: umount(1M) runs no helper, and a stray file named umount there
+# makes umount(1M) fail.  /usr, /usr/lib and /usr/lib/fs are core's, not
+# listed.  No mount point: the Share is mounted where the user says.
+#
+i pkginfo
+d none /usr/lib/fs/mshare 0755 bin bin
+f none /usr/lib/fs/mshare/mount 0755 bin bin
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+d none /opt/amix/man 0755 root sys
+d none /opt/amix/man/1m 0755 root sys
+f none /opt/amix/man/1m/mount_mshare 0644 root bin
+d none /opt/amix/man/whatis.d 0755 root sys
+f none /opt/amix/man/whatis.d/mshare 0644 root bin
+d none /opt/amix/doc 0755 root sys
+d none /opt/amix/doc/mshare 0755 root sys
+f none /opt/amix/doc/mshare/LICENSE 0644 root bin

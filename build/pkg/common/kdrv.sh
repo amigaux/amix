@@ -13,7 +13,7 @@
 # and .../a4kt710/), all rolled by the one build.sh.
 #
 # kdrv_roll [<name>...]   (default: every recipe) rolls each recipe's k30 and
-# k46 lines through kmodpkg.sh with KM_ROOT the checkout, copies each
+# k46 lines (KM_LINES: only those it names) through kmodpkg.sh with KM_ROOT the checkout, copies each
 # datastream to $AMIX_BUILD_ROOT/kspace/pkg/ (out/pkg/kspace/pkg/ unless
 # AMIX_BUILD_ROOT is set) and prints `pkg <file> <sha256>`.  The work tree is
 # $AMIX_BUILD_ROOT/kspace/<name>/, the log of each line beside it.  Exit
@@ -23,6 +23,9 @@
 # From each recipe's pin.sh, beside kmodpkg's KM_* variables (KM_PKG_VERSION
 # for a package-only revision):
 #   KM_K30_OBJ, KM_K46_OBJ  default out/modules/<line>/<KM_NAME>
+#   KM_LINES         optional: the kernel lines the recipe rolls, default
+#                    "k30 k46"; a driver for hardware that only a 68040 or
+#                    68060 drives says "k46", and has no pkginfo.k30
 #   KM_FILES_COMMON  KM_FILES lines the same on both lines (may be empty)
 #   KM_ONLY_IF_FILE  optional: a file, relative to the checkout, that the
 #                    pinned source holds once it has this recipe's module
@@ -62,7 +65,7 @@ TOOLCHAIN=none AMIX_RECIPE_TOOLCHAINS=none
 kdrv_one() {
 	_d_dir=$1; shift
 	unset -f kdrv_prepare 2>/dev/null || :
-	KM_FILES_COMMON= KM_K30_OBJ= KM_K46_OBJ= KM_PKG_VERSION= KM_ONLY_IF_FILE=
+	KM_FILES_COMMON= KM_K30_OBJ= KM_K46_OBJ= KM_PKG_VERSION= KM_ONLY_IF_FILE= KM_LINES=
 	. "$_d_dir/pin.sh"
 	if [ $# -gt 0 ]; then
 		case " $* " in *" $KM_NAME "*) ;; *) return 0 ;; esac
@@ -78,8 +81,14 @@ kdrv_one() {
 	_d_work=$_d_space/$KM_NAME
 	mkdir -p "$_d_space/pkg" "$_d_work"
 
+	_d_lines=${KM_LINES:-k30 k46}
 	_d_miss=
-	for _d_o in "$KM_K30_OBJ" "$KM_K46_OBJ"; do
+	for _d_l in $_d_lines; do
+		case $_d_l in
+		k30) _d_o=$KM_K30_OBJ ;;
+		k46) _d_o=$KM_K46_OBJ ;;
+		*) echo "[FAIL] $KM_REPO/pkg: KM_LINES names '$_d_l' (k30, k46)" >&2; return 1 ;;
+		esac
 		[ -f "$KM_ROOT/$_d_o" ] || _d_miss="$_d_miss $_d_o"
 	done
 	if [ -n "$_d_miss" ]; then
@@ -96,7 +105,7 @@ kdrv_one() {
 		}
 	fi
 
-	for _d_l in k30 k46; do
+	for _d_l in $_d_lines; do
 		_d_pkg=$KM_SHORT${_d_l#k}
 		_d_r=$_d_work/recipe-$_d_l
 		rm -rf "${_d_r:?}"; mkdir -p "$_d_r"

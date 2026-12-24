@@ -1,0 +1,78 @@
+.TH MOUNT_MSHARE 1M "22 December 2026" "mshare"
+.SH NAME
+mount_mshare \- mount the MiSTer Share with the mshare filesystem
+.SH SYNOPSIS
+.B mount \-F mshare
+[
+.B \-r
+]
+.I spec
+.I directory
+.SH DESCRIPTION
+.B mshare
+is a read-only filesystem for the MiSTer Share of BigMig, a MiSTer FPGA
+Amiga core: the folder the MiSTer's menu program exports to the Amiga,
+which AmigaOS sees as
+.BR SHARE: .
+The filesystem is a kernel module, from the package
+.BR mistershare-k46 ;
+it loads at the first mshare mount.
+This package installs the mount helper,
+.BR /usr/lib/fs/mshare/mount ,
+which
+.BR mount (1M)
+runs for
+.BR "\-F mshare" .
+.PP
+.I spec
+is free text: the Share has no device.
+.B share
+reads well.
+The mount is always read-only, with
+.B \-r
+or without it; every write is refused with EROFS.
+The helper appends the mount to
+.B /etc/mnttab
+with the mount point as the special, so
+.BR mount (1M),
+.BR df (1M)
+and
+.BR umount (1M)
+see it.
+.SH EXAMPLE
+.nf
+mkdir -p /mnt/share
+mount -F mshare -r share /mnt/share
+umount /mnt/share
+.fi
+.SH EXIT STATUS
+0 when the Share is mounted (also when the
+.B /etc/mnttab
+line could not be written: a warning says so);
+1 when the mount fails;
+2 for usage.
+.SH NOTES
+Only for BigMig: on other machines the Share's window is not there.
+.B df \-k
+shows a Share over 4 GiB modulo 4 GiB (the stock
+.BR df 's
+32-bit product); plain
+.B df
+and
+.B df \-g
+print the true counts.
+.SH FILES
+.TP
+.B /usr/lib/fs/mshare/mount
+the helper
+.TP
+.B /etc/conf/modreg.local.d/mistershare
+the module's local settings:
+.BR uid= ,
+.B gid=
+(the owner every node shows) and
+.B probe=
+.SH SEE ALSO
+.BR mount (1M),
+.BR umount (1M),
+.BR mount_cdfs (1M)
