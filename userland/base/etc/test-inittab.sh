@@ -2,7 +2,8 @@
 # test-inittab.sh -- amix-base's /etc/inittab is the stock file with one
 # line added, C3-5 section 5's dlm entry as the first sysinit entry, and
 # /sbin/initlimit put before the command of the entries that start lasting
-# processes, nothing else.
+# processes, and initwatch's two entries after the console getty, nothing
+# else.
 #
 #   sh userland/base/etc/test-inittab.sh
 #
@@ -40,10 +41,18 @@ grep '^s2:23:wait:/sbin/initlimit /etc/rc2 >/dev/console 2>&1 </dev/console$' "$
 # the console login is the stock entry: login sets the limit itself
 grep '^con:123:respawn:/etc/getty console console	# System console' "$T/inittab" > /dev/null &&
 	ok || bad "the console entry is not the stock one"
-# dropping line 2 and the initlimit words gives back the stock bytes
-sed -e 2d -e "s|:$L|:|" "$T/inittab" | cmp -s - "$SYS/etc/inittab" && ok || bad "without line 2 and initlimit the file is not the stock one"
-[ $(($(wc -l < "$T/inittab") - $(wc -l < "$SYS/etc/inittab"))) -eq 1 ] && ok || bad "more than one line added"
-# the wrapper is shipped where the lines say
+# initwatch's entries, right after the console getty, and nowhere else
+c=$(grep -n '^con:' "$T/inittab" | sed 's/:.*//')
+[ "$(grep -n initwatch "$T/inittab" | sed 's/:.*//' | tr '\n' ' ')" = "$((c + 1)) $((c + 2)) " ] &&
+	ok || bad "the initwatch entries are not the two lines after con"
+grep '^iw:234:respawn:/usr/sbin/initwatch$' "$T/inittab" > /dev/null && ok || bad "no iw entry for 2, 3 and 4"
+grep '^iw1:1:respawn:/usr/sbin/initwatch$' "$T/inittab" > /dev/null && ok || bad "no iw1 entry for 1"
+# dropping line 2, the initlimit words and the initwatch entries gives back the stock bytes
+sed -e 2d -e "s|:$L|:|" -e '/^iw1*:/d' "$T/inittab" | cmp -s - "$SYS/etc/inittab" && ok || bad "without line 2, initlimit and initwatch the file is not the stock one"
+[ $(($(wc -l < "$T/inittab") - $(wc -l < "$SYS/etc/inittab"))) -eq 3 ] && ok || bad "not three lines added"
+# the watcher and the wrapper are shipped where the lines say
+grep '^f none /usr/sbin/initwatch 0755 root sys$' "$here/../pkg/amix-base/prototype" > /dev/null &&
+	ok || bad "the prototype has no /usr/sbin/initwatch 0755"
 grep '^f none /sbin/initlimit 0555 root sys$' "$here/../pkg/amix-base/prototype" > /dev/null &&
 	ok || bad "the prototype has no /sbin/initlimit 0555"
 # a stock file other than the manifest's is refused

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-26 — 1.1.6 candidate: version, release notes, amix-base 1.0-60 (f349cbe1)
+
+- media/VERSION is 1.1.6. Release notes 1.1.6 (in preparation): the shutdown stall at the run level change is corrected by amix-base 1.0-60 (initfix(1M)); initwatch stays as the second net; the pkgchk line on /sbin/init explained; the upgrade's own shutdown still runs the original init; the 68030 preset of the Z3660 card and a real A4000 run of it; a known issue of the Z3660 graphics on some starts. z3660rtg stays at 1.1.2-5.
+- Tested in emulation: 16 installs, the ready images, upgrades from 1.1.4, 1.1.5 on both kernel lines, first boots with DHCP.
+
 ## 2026-12-23 — the netinstall RAM disks made again as 1.1.5-2 (6ecd25f9)
 
 ni-k30-1.1.5-2 and ni-k46-1.1.5-2 (media-ramdisk-1.1.5) carry z3660eth 1.0.0-15, amix-base 1.0-56 and dhcp-client 1.0-11; sizes and free space as 1.1.5 (ni-k30 6400 KiB 23.0 %, ni-k46 6656 KiB 21.6 %); rdm-k30 and rdm-k46 stay 1.1.5. Tested in emulation: network installs on the 68040/060 line and on a 68030 with a Buddha.

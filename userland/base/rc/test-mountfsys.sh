@@ -1,7 +1,7 @@
 #!/bin/sh
 # test-mountfsys.sh -- host tests of the mount step's guard against a scratch
-# vfstab, a fake kbootset (its cards in a file) and a fake mountall (it
-# keeps the table it was given).
+# vfstab, a fake kbootset (its cards in a file), a fake devnm (the root's
+# name in a file) and a fake mountall (it keeps the table it was given).
 #
 #   sh userland/base/rc/test-mountfsys.sh [shell]     (default sh)
 #
@@ -33,6 +33,12 @@ cat > "$T/bin/kbootset" <<EOF
 [ -f $T/cur ] || { echo "kbootset: no kinfo record at /dev/kinfo: the kernel's sd cards are unknown" >&2; exit 1; }
 cat $T/cur
 EOF
+# devnm /: $T/root, as the box prints it; no $T/root = not found (1)
+cat > "$T/bin/devnm" <<EOF
+#!/bin/sh
+[ -f $T/root ] || exit 1
+echo "\$(cat $T/root) \$1"
+EOF
 # mountall [-l] [table]: its arguments in $T/calls, the table in $T/read
 cat > "$T/bin/mountall" <<EOF
 #!/bin/sh
@@ -51,7 +57,7 @@ run() { # run [accept]: the step, its output
 	rm -f "${T:?}/read"
 	env RC_SUBR="$here/rc.subr" RC_LOG="$T/rc.log" RC_CONF="$T/rc.conf" RC_RUN="$T" \
 	    MG_VFSTAB="$T/etc/vfstab" MG_DIR="$D" MG_USR="$T" KBOOTSET="$T/bin/kbootset" \
-	    MOUNTALL="$T/bin/mountall" $SH "$here/mountfsys" "$@" 2>&1
+	    MOUNTALL="$T/bin/mountall" MG_DEVNM="$T/bin/devnm" $SH "$here/mountfsys" "$@" 2>&1
 }
 # the file's time put back an hour, so an edit after it is newer
 older() { touch -t "$(date -d '1 hour ago' +%Y%m%d%H%M.%S 2>/dev/null || date -v-1H +%Y%m%d%H%M.%S)" "$@"; }
@@ -263,6 +269,101 @@ expect "no /usr: stock line" "/usr sub-tree is not present - changing to single 
 # the step's own files only: the record and the table mountall read
 same "own files" "cards
 vfstab.boot" "$(ls "$D")"
+
+# The lines on the root disk as devnm names it are never held. The Z3660's
+# Zorro III base moved (another board layout): card 0 changed; the root
+# disk's /home is mounted, a second disk's /data on that card held as before
+SCSI='card 0: c0-c7 zorro:0202:54 base 0x40000000'
+MOVED='card 0: c0-c7 zorro:0202:54 base 0x48000000'
+DATA4='/dev/dsk/c4d0s1	/dev/rdsk/c4d0s1	/data	ufs	2	yes	-'
+fresh() { # fresh <record> <now> <vfstab lines...>: a clean start
+	rm -rf "${D:?}"
+	mkdir -p "$D"
+	echo "$1" > "$D/cards"
+	echo "$2" > "$T/cur"
+	shift 2
+	printf '%s\n' "$@" | vfstab
+}
+fresh "$SCSI" "$MOVED" "$STOCK" "$DATA4"
+echo /dev/dsk/c6d0s1 > "$T/root"
+o=$(run start)
+expect "root disk: /home mounted" "$HOME" "$(cat "$T/read")"
+refuse "root disk: /home not held" "/home: not mounted" "$o"
+expect "root disk: /data held" "mount: /data: not mounted: vfstab names /dev/dsk/c4d0s1; the controller cards changed since the last boot: card 0 was zorro:0202:54 base 0x40000000, now zorro:0202:54 base 0x48000000" "$o"
+expect "root disk: counted" "mount: 1 vfstab line(s) not mounted" "$o"
+same "root disk: held" "$DATA4" "$(cat "$D/cards.held")"
+same "root disk: record kept" "$SCSI" "$(cat "$D/cards")"
+same "root disk: vfstab not written" "$(printf '%s\n' "$STOCK" "$DATA4")" "$(cat "$T/etc/vfstab")"
+# the next boot: /home again, /data still held
+older "$D/cards.held" "$T/etc/vfstab"
+o=$(run start)
+expect "root disk, again: /home mounted" "$HOME" "$(cat "$T/read")"
+expect "root disk, again: /data held" "mount: /data: not mounted" "$o"
+refuse "root disk, again: /home not held" "/home: not mounted" "$o"
+
+# only the root disk on the changed card: nothing held, the new base
+# recorded, said once; the next boot is quiet
+fresh "$SCSI" "$MOVED" "$STOCK"
+o=$(run start)
+same "root only: all read" "$(cat "$T/etc/vfstab")" "$(cat "$T/read")"
+expect "root only: recorded" "mount: the controller cards changed; no mount line is on a changed card: the new numbering is recorded" "$o"
+same "root only: record" "$MOVED" "$(cat "$D/cards")"
+o=$(run start)
+same "root only, again: quiet" "" "$o"
+
+# held by an earlier revision (the root disk's /home in cards.held, vfstab
+# not edited since): let go, the new base recorded, nothing kept held
+fresh "$SCSI" "$MOVED" "$STOCK"
+echo "$HOME" > "$D/cards.held"
+echo "$MOVED" > "$D/cards.seen"
+cp "$T/etc/vfstab" "$D/cards.vfstab"
+o=$(run start)
+refuse "held before: /home not held" "/home: not mounted" "$o"
+expect "held before: /home mounted" "$HOME" "$(cat "$T/read")"
+same "held before: record" "$MOVED" "$(cat "$D/cards")"
+same "held before: own files" "cards
+vfstab.boot" "$(ls "$D")"
+# the cards as recorded and the line still in cards.held: mounted
+fresh "$SCSI" "$SCSI" "$STOCK"
+echo "$HOME" > "$D/cards.held"
+o=$(run start)
+refuse "held, same cards: /home not held" "/home: not mounted" "$o"
+expect "held, same cards: /home mounted" "$HOME" "$(cat "$T/read")"
+
+# devnm's other form (dsk/... without /dev/): the same
+fresh "$SCSI" "$MOVED" "$STOCK" "$DATA4"
+echo dsk/c6d0s1 > "$T/root"
+o=$(run start)
+refuse "dsk form: /home not held" "/home: not mounted" "$o"
+expect "dsk form: /data held" "mount: /data: not mounted" "$o"
+
+# renumbered (an A4091 fitted beside the IDE root): the root is ced0 now,
+# vfstab's c6d0s4 names the A4091's unit 6: held as before
+fresh "$GAYLE" "$FITTED" "$STOCK"
+echo /dev/dsk/ced0s1 > "$T/root"
+o=$(run start)
+expect "renumbered: /home held" "mount: /home: not mounted: vfstab still names /dev/dsk/c6d0s4; this disk is now /dev/dsk/ced0s4" "$o"
+# vfstab written with the new names: the root disk's lines mounted
+fresh "$GAYLE" "$FITTED" "$(printf '%s\n' "$STOCK" | sed 's:c6d0:ced0:g')"
+o=$(run start)
+refuse "renamed by hand: /home not held" "/home: not mounted" "$o"
+same "renamed by hand: record" "$FITTED" "$(cat "$D/cards")"
+
+# no answer from devnm, or a root that is not a disk slice (a RAM disk):
+# the root disk's lines held as any other
+for r in none /dev/ram/0
+do
+	fresh "$SCSI" "$MOVED" "$STOCK"
+	if [ $r = none ]
+	then
+		rm -f "${T:?}/root"
+	else
+		echo $r > "$T/root"
+	fi
+	o=$(run start)
+	expect "root $r: /home held" "mount: /home: not mounted: vfstab names /dev/dsk/c6d0s4" "$o"
+done
+rm -f "${T:?}/root"
 
 echo "test-mountfsys: $pass passed, $fail failed ($SH)"
 [ $fail -eq 0 ]

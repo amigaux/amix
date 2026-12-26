@@ -3,7 +3,17 @@
 # /etc/inittab whose entries do not run /sbin/initlimit, so that the admin
 # knows the boot still starts everything with the kernel's 256 MiB file size
 # limit (initlimit(1M); the conffile class has put the new file beside it as
-# /etc/inittab.new and said so).
+# /etc/inittab.new and said so). Likewise when the kept file has no
+# initwatch entries: then a run level change that stalls is not woken
+# (initwatch(1M)).
+#
+# Then the correction of the stock init (initfix(1M)), on the root being
+# installed: made only when /sbin/init is exactly the stock file or has the
+# earlier 8-byte correction (which it replaces); a corrected init is left
+# with no line, any other init left as it is with one; an error is said and
+# the install goes on. When this package made the change it notes so, and
+# its removal (preremove) undoes that change only. /usr/sbin/init, of which
+# the stock /sbin/init is a link, is not touched.
 #
 # Then the mount step's first record of the controller cards
 # (/etc/amix/cards, mountfsys(1M)), from the running kernel, so the first
@@ -16,6 +26,34 @@ if [ -f $I.new ] && grep /sbin/initlimit $I.new > /dev/null 2>&1
 then
 	grep /sbin/initlimit $I > /dev/null 2>&1 ||
 	echo "amix-base: your /etc/inittab is kept; what the boot starts keeps the 256 MiB file size limit until its entries run /sbin/initlimit as in /etc/inittab.new (initlimit(1M))"
+fi
+if [ -f $I.new ] && grep /usr/sbin/initwatch $I.new > /dev/null 2>&1
+then
+	grep /usr/sbin/initwatch $I > /dev/null 2>&1 ||
+	echo "amix-base: your /etc/inittab is kept; it has no initwatch entries, so a shutdown that stalls is not woken until it has the iw and iw1 lines of /etc/inittab.new (initwatch(1M))"
+fi
+F=${PKG_INSTALL_ROOT:-}/usr/sbin/initfix
+N=${PKG_INSTALL_ROOT:-}/sbin/init
+T=${PKG_INSTALL_ROOT:-}/etc/amix/initfix.out
+if [ -x $F ]
+then
+	[ -d ${PKG_INSTALL_ROOT:-}/etc/amix ] || mkdir -p ${PKG_INSTALL_ROOT:-}/etc/amix
+	w=corrected
+	$F -f $N status 2> /dev/null | grep '8-byte' > /dev/null && w="correction replaced"
+	$F -f $N apply > $T 2>&1
+	r=$?
+	if [ $r = 0 ] && grep 'next boot' $T > /dev/null 2>&1
+	then
+		echo "$PKG $VERSION" > ${PKG_INSTALL_ROOT:-}/etc/amix/initfix.applied
+		echo "amix-base: /sbin/init $w, in use from the next boot (initfix(1M))"
+	elif [ $r = 1 ]
+	then
+		echo "amix-base: /sbin/init is not the stock init: left as it is (initfix(1M))"
+	elif [ $r != 0 ]
+	then
+		echo "amix-base: /sbin/init not corrected: `sed -n 1p $T`; initfix apply can be run by hand (initfix(1M))"
+	fi
+	rm -f $T
 fi
 [ "${PKG_INSTALL_ROOT:-/}" = / ] || exit 0
 R=/etc/amix/cards

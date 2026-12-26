@@ -16,6 +16,12 @@
 # rc.log, with the disk's new name when the guard can tell it (its old card's
 # controller found once among this boot's cards). The root and swap lines,
 # and lines not mounted at boot, are not the guard's (swap: the swap step).
+# Nor are the lines on the root disk as this boot names it (/etc/devnm /,
+# the node of the root's device number): the kernel mounted that disk as
+# the root, so its name is right whatever the record says, and its other
+# slices (/home) are mounted even when its own card's entry changed (a
+# Zorro board's base moved by another board layout). Without devnm's answer
+# the root disk's lines are treated as any other.
 #
 # A held line stays held, word for word, until it is changed or removed
 # (/etc/amix/cards.held; /etc/amix/cards.seen, the cards it was held
@@ -46,6 +52,7 @@ MG_DIR=${MG_DIR:-/etc/amix}
 MG_USR=${MG_USR:-/usr/sbin}
 KBOOTSET=${KBOOTSET:-/sbin/kbootset}
 MOUNTALL=${MOUNTALL:-/sbin/mountall}
+MG_DEVNM=${MG_DEVNM:-/etc/devnm}
 
 rec=$MG_DIR/cards
 held=$MG_DIR/cards.held
@@ -67,6 +74,32 @@ fi
 say() {
 	echo "mount: $*"
 	rc_log mount "$*"
+}
+
+# disk <name>: "<disk> <slice>" of a /dev/dsk/c<N>d<M>s<S> name (the
+# /dev/dsk/ or dsk/ in front optional), nothing for any other name
+disk() {
+	echo "$1" | awk '{
+		n = $1
+		sub(/^\/dev\//, "", n)
+		sub(/^dsk\//, "", n)
+		if (n ~ /^c[0-9a-f]+d[0-9]+s[0-9]+$/) {
+			i = index(n, "s")
+			print substr(n, 1, i - 1), substr(n, i)
+		}
+	}'
+}
+
+# root: the root disk as the running kernel names it into rootdisk (c<N>d<M>;
+# empty when not known, as for a RAM disk root)
+root() {
+	rootdisk=
+	# "set --" with nothing after it does not empty the list in every sh
+	_r=`"$MG_DEVNM" / 2>/dev/null`
+	set -- x `disk "$_r"`
+	shift
+	[ $# -eq 2 ] && rootdisk=$1
+	return 0
 }
 
 # cards: this boot's cards into $now; 1, said, when they cannot be read
@@ -111,6 +144,11 @@ sift() {
 		}
 		nn = ""
 		d = substr($1, 11)
+		# the root disk as named at this boot: never held
+		if (rd != "" && "c" substr(d, 1, index(d, "s") - 1) == rd) {
+			print > tf
+			next
+		}
 		n = substr(d, 1, index(d, "d") - 1)
 		rest = substr(d, length(n) + 1)
 		v = card(n)
@@ -147,11 +185,10 @@ sift() {
 			s = s (i > 4 ? " " : "") $i
 		return s
 	}
-	' mode="$1" rf="$rec" nf="$now" hf="$held" tf="$table" hn="$held.new" \
+	' mode="$1" rd="$rootdisk" rf="$rec" nf="$now" hf="$held" tf="$table" hn="$held.new" \
 	    "$rec" "$now" "$held" "$MG_VFSTAB"
 }
 
-# guard: the table mountall reads, $table; 1 when the guard cannot run
 # edited: is vfstab not what it was when the lines were held?
 edited() {
 	if cmp -s "$saw" "$MG_VFSTAB"
@@ -161,6 +198,7 @@ edited() {
 	return 0
 }
 
+# guard: the table mountall reads, $table; 1 when the guard cannot run
 guard() {
 	for t in awk cmp cp
 	do
@@ -173,6 +211,7 @@ guard() {
 		fi
 	done
 	cards || return 1
+	root
 	if [ ! -s "$rec" ]
 	then
 		cp "$now" "$rec"

@@ -1,13 +1,16 @@
 # amix-base build hooks. The source tree is a copy of userland/base.
 
-# dlpi-mac, with the recipe's compiler (GCC 14): the boot path
-# links only the stock libc.so.1, nothing from /opt/amix
+# dlpi-mac, initwatch and initfix, with the recipe's compiler (GCC 14): the boot
+# path links only the stock libc.so.1, nothing from /opt/amix
 # (compile and link apart: the harness's gates read the compile line)
 build() {
-	echo "$CC $AMIX_CFLAGS -c -o dlpi-mac.o net/dlpi-mac/dlpi-mac.c" >> "$BUILD/make.log"
-	$CC $AMIX_CFLAGS -c -o dlpi-mac.o net/dlpi-mac/dlpi-mac.c >> "$BUILD/make.log" 2>&1 || return 1
-	echo "$CC $AMIX_CFLAGS -o dlpi-mac dlpi-mac.o" >> "$BUILD/make.log"
-	$CC $AMIX_CFLAGS -o dlpi-mac dlpi-mac.o >> "$BUILD/make.log" 2>&1
+	for _b in net/dlpi-mac/dlpi-mac rc/initwatch rc/initfix; do
+		_n=`basename $_b`
+		echo "$CC $AMIX_CFLAGS -c -o $_n.o $_b.c" >> "$BUILD/make.log"
+		$CC $AMIX_CFLAGS -c -o $_n.o $_b.c >> "$BUILD/make.log" 2>&1 || return 1
+		echo "$CC $AMIX_CFLAGS -o $_n $_n.o" >> "$BUILD/make.log"
+		$CC $AMIX_CFLAGS -o $_n $_n.o >> "$BUILD/make.log" 2>&1 || return 1
+	done
 }
 
 # put <mode> <source> <payload path>
@@ -43,6 +46,10 @@ stage() {
 	# shutdown: the stock script, its request to init seen through
 	# (initwait); /sbin/shutdown is its stock hard link
 	put 0555 rc/initwait /usr/sbin/initwait
+	# the watcher of run level changes, from inittab (initwatch(1M))
+	put 0755 initwatch /usr/sbin/initwatch
+	# the correction of the stock init, applied by postinstall (initfix(1M))
+	put 0755 initfix /usr/sbin/initfix
 	sh rc/mkshutdown.sh "$AMIX_SYSTEM" "$REPO/system/MANIFEST.sha256" "$DEST/usr/sbin/shutdown"
 	chmod 0755 "$DEST/usr/sbin/shutdown"
 	mkdir -p "$DEST/sbin"
@@ -128,6 +135,8 @@ stage() {
 	put 0644 net/ifdown.1m /opt/amix/man/1m/ifdown
 	put 0644 net/ntpsync.1m /opt/amix/man/1m/ntpsync
 	put 0644 rc/initwait.1m /opt/amix/man/1m/initwait
+	put 0644 rc/initwatch.1m /opt/amix/man/1m/initwatch
+	put 0644 rc/initfix.1m /opt/amix/man/1m/initfix
 	put 0644 rc/initlimit.1m /opt/amix/man/1m/initlimit
 	put 0644 rc/rc.conf.4 /opt/amix/man/4/rc.conf
 	put 0644 net/interfaces.4 /opt/amix/man/4/interfaces

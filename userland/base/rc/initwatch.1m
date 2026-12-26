@@ -1,0 +1,147 @@
+.TH INITWATCH 1M "24 December 2026" "amix-base"
+.SH NAME
+initwatch \- see that init goes on with a run level change, and wake it once when it does not
+.SH SYNOPSIS
+.B /usr/sbin/initwatch
+(an
+.B /etc/inittab
+entry)
+.SH DESCRIPTION
+The system's
+.B init
+can stop half-way through a change of run level.
+At a shutdown the console then shows nothing more, or
+.BR "INIT: New run level: 0" ,
+and
+.B /sbin/rc0
+never starts, so the system never halts.
+For some of these stalls one SIGALRM signal to
+.B init
+lets it go on; the signal does nothing to an
+.B init
+that is working as it should.
+.PP
+.B initwatch
+is started by
+.B init
+from two entries of the base package's
+.BR /etc/inittab :
+.PP
+.nf
+.ft CW
+iw:234:respawn:/usr/sbin/initwatch
+iw1:1:respawn:/usr/sbin/initwatch
+.ft R
+.fi
+.PP
+It sleeps, and takes no time while the system runs.
+When the run level changes to one it is not listed for (from 2, 3 or 4 to
+0, 1, 5, 6 or
+.BR s ;
+from 1 to any other),
+.B init
+stops it first of all, before the place where
+.B init
+can stall, so this works whether or not
+.B "who \-r"
+already shows the new level.
+.B initwatch
+then notes the processes
+.B init
+has, leaves one check behind and ends at once.
+.PP
+The check waits 20 seconds and looks for a process
+.B init
+has started since: the new level's script
+.RB ( /sbin/rc0
+for 0 and 5,
+.B /sbin/rc6
+for 6,
+.B /sbin/rc1
+for 1), the single-user shell, a login, or
+.B initwatch
+at the new level.
+When there is one, as there usually is, it ends without a word.
+(A process that a shell leaves behind also passes to
+.BR init ,
+but
+.B init
+did not start it, and it does not count.)
+When there is none, it sends
+.B init
+one SIGALRM, writes on the console and in
+.BR /var/adm/rc.log :
+.PP
+.nf
+.ft CW
+initwatch: init had not gone on with the run level change
+in 20 seconds: woke it (SIGALRM)
+.ft R
+.fi
+.PP
+(one line on the machine), and ends; the end of the check, a child of
+.B init
+by then, wakes
+.B init
+too.
+The shutdown then goes on as usual.
+.PP
+Some stalls the signal does not end;
+.BR initfix (1M)
+corrects their cause in the init itself.
+When
+.B init
+has still started nothing 20 seconds after the signal, a second line,
+from a process the check left, says so, and what to type:
+.PP
+.nf
+.ft CW
+initwatch: init has still not gone on, and the system cannot
+stop by itself: type sync; sync; /sbin/haltsys and switch off
+when it has halted
+.ft R
+.fi
+.PP
+.B "sync; sync"
+writes to the disks what is still in memory;
+.B haltsys
+stops the machine without the steps of
+.BR /sbin/rc0 ,
+so the file systems are checked at the next boot.
+.PP
+Each change of run level gets at most one signal.
+Not watched: a change made from the single-user level
+.BR s ,
+where no
+.B initwatch
+runs, and a request that
+.B init
+has not taken at all (for
+.BR shutdown ,
+.BR initwait (1M)
+sees to that).
+.SS An edited /etc/inittab
+An update of the base package keeps an edited
+.B /etc/inittab
+and puts the new default beside it as
+.BR /etc/inittab.new ;
+when the kept file has no
+.B initwatch
+entries, the update says so in one line.
+To add them, copy the two lines above into
+.B /etc/inittab
+after the
+.B con
+line; they take effect at the next boot.
+.SH FILES
+.TP
+.B /etc/inittab
+.TP
+.B /var/adm/rc.log
+where the lines are kept, as the boot steps' are.
+.SH SEE ALSO
+.BR init (1M),
+.BR initfix (1M),
+.BR initwait (1M),
+.BR shutdown (1M),
+.BR inittab (4)

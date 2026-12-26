@@ -1,5 +1,6 @@
 i pkginfo
 i postinstall
+i preremove
 d none /usr/amix 0755 root sys
 d none /usr/amix/bin 0755 root sys
 f none /usr/amix/bin/man 0555 bin bin
@@ -22,6 +23,8 @@ f none /etc/init.d/ntp 0444 root sys
 l none /etc/rc2.d/S77ntp=/etc/init.d/ntp
 f none /usr/sbin/ntpsync 0555 root sys
 f none /usr/sbin/initwait 0555 root sys
+f none /usr/sbin/initwatch 0755 root sys
+f none /usr/sbin/initfix 0755 root sys
 f none /usr/sbin/shutdown 0755 root sys
 l none /sbin/shutdown=/usr/sbin/shutdown
 f none /sbin/initlimit 0555 root sys
@@ -83,6 +86,8 @@ f none /opt/amix/man/1m/ifup 0644 root bin
 f none /opt/amix/man/1m/ifdown 0644 root bin
 f none /opt/amix/man/1m/ntpsync 0644 root bin
 f none /opt/amix/man/1m/initwait 0644 root bin
+f none /opt/amix/man/1m/initwatch 0644 root bin
+f none /opt/amix/man/1m/initfix 0644 root bin
 f none /opt/amix/man/1m/initlimit 0644 root bin
 f none /opt/amix/man/4/rc.conf 0644 root bin
 f none /opt/amix/man/4/interfaces 0644 root bin

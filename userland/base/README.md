@@ -8,8 +8,16 @@ stock `core` package used to own. Later, the display launcher.
 Amix is Commodore's 1992 port of AT&T System V Release 4.0 to the 68030 Amiga.
 Its stock boot machinery (`/etc/inittab`, `/usr/sbin/rc0`–`rc6`, `/etc/init.d`
 with `S`/`K` links) is standard SVR4 and stays as it is; `/etc/inittab` only
-gains the module loader's line and `/sbin/initlimit` before the commands
-that start lasting processes (a login's file size limit). What this directory
+gains the module loader's line, `/sbin/initlimit` before the commands
+that start lasting processes (a login's file size limit), and the two
+entries of `initwatch`, which wakes a stalled run-level change once. The installation
+corrects the stock `/sbin/init` itself (`initfix`, 28 bytes: its `/etc/initpipe` handler holds
+the signal for a child's death while it reads, instead of re-arming it), so that a run-level change
+no longer loses a child it has just started. It does so only when the file is exactly the stock one,
+or has the earlier 8-byte correction, which it replaces. It notes in `/etc/amix/initfix.applied` that
+it made the change, and removal undoes that change only: `/sbin/init` is linked to `/usr/sbin/init`
+again and `/sbin/init.stock` removed when it matches. Until then `pkgchk` reports `/sbin/init` as not
+properly linked to `/usr/sbin/init`. What this directory
 replaces is narrow: the stock network chain (`/etc/init.d/inetinit`,
 `/etc/inet/network-config`, `/etc/inet/rc.inet`), which only knows the A2065
 card, and the scattered scripts and settings the installer used to write
@@ -33,7 +41,7 @@ outside the package database.
 - **Every release and point release carries a new amix-base revision.** The
   package ships `/etc/amigaux-release`, written at package time from
   `media/VERSION`, the one place a release's version is kept. When that file
-  moves (1.1.5 to 1.1.6), amix-base's `PKGREV` moves with it: a rebuild under
+  moves (1.1.6 to 1.1.7), amix-base's `PKGREV` moves with it: a rebuild under
   the old version would differ from the published package of that version,
   and the release step refuses it. Page `amigaux-release(4)`.
 
@@ -81,9 +89,10 @@ sh userland/base/net/test-ifup.sh sh nawk       # ifup, ifdown and the hook
 sh userland/base/net/test-ntp.sh               # ntpsync and the ntp boot step
 sh userland/base/dhcpc/test-lease.sh           # dhcpc's lease: options, lines, hook
 sh userland/base/etc/test-profile.sh           # /etc/profile = stock + profile.add
-sh userland/base/etc/test-inittab.sh           # /etc/inittab = stock + the dlm line + initlimit
+sh userland/base/etc/test-inittab.sh           # /etc/inittab = stock + the dlm line + initlimit + initwatch
 sh userland/base/etc/test-login.sh             # /etc/default/login = stock, ULIMIT set
 sh userland/base/etc/test-group.sh             # /etc/group = stock + audio
+sh userland/base/rc/test-initfix.sh            # initfix and the install scripts that run it
 sh userland/base/test-lint.sh                  # rules over the shipped scripts (mkdir -p)
 ```
 

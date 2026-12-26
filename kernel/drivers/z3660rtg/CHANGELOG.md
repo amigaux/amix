@@ -1,3 +1,7 @@
+## 2026-12-26 — the recipe is back at 1.1.2-5 for 1.1.6 (f349cbe1)
+
+1.1.6 is built with z3660rtg 1.1.2-5, the published packages byte for byte (zrtg46 0bc57bb3, zrtg30 1065a63b). 1.1.2-6 below was not published; its change waits for a later driver update.
+
 ## 2026-12-23 — packages 1.1.2-6: blit=2 gives a ZZ9000 its card blitter (f8102874)
 
 z3660rtg-k30 and -k46 1.1.2-6: module 1.1.2-6 (fork d23a576, a contributed change merged at 9248b0d). The blit parameter is now 0 to 2: 2 also gives a MNT ZZ9000 its card blitter for fills and copies (X, the ioctls and the text console). It stays off by default, because no real card has yet shown it coherent with the CPU's framebuffer accesses; it is meant for an emulated ZZ9000 and for testing a real one. 0 and 1 work as before, and the Z3660 is unchanged. Both objects change; the same kit and tools. Tested in emulation on k30 and k46: ZZ9000 Zorro II and III, and the Z3660 RTG, upgraded from 1.1.2-5 by apkg; 36 screenshot pairs differ in 0 pixels.

@@ -1,0 +1,34 @@
+#!/bin/sh
+# preremove -- amix-base: undo the correction of /sbin/init that this
+# package's postinstall made, and only that: the note it left says it made
+# it, and nothing is done unless /sbin/init is still exactly a corrected
+# file, this correction or the earlier 8-byte one (initfix(1M)). A correction made by hand, or an init changed since,
+# is left as it is. The stock system has /sbin/init as a link of
+# /usr/sbin/init, which the correction does not touch: when that is still
+# the stock init the link is made again (a new name renamed over
+# /sbin/init), else initfix revert writes the stock bytes back.
+R=${PKG_INSTALL_ROOT:-}
+C=$R/etc/amix/initfix.applied
+F=$R/usr/sbin/initfix
+[ -f $C ] || exit 0
+if [ -x $F ] && $F -f $R/sbin/init status 2> /dev/null | egrep ', corrected$|8-byte' > /dev/null
+then
+	if $F -f $R/usr/sbin/init status 2> /dev/null | grep 'not corrected$' > /dev/null &&
+	    ln $R/usr/sbin/init $R/sbin/init.lnk 2> /dev/null &&
+	    mv -f $R/sbin/init.lnk $R/sbin/init
+	then
+		echo "amix-base: /sbin/init is the stock init again from the next boot (initfix(1M))"
+	elif $F -f $R/sbin/init revert > /dev/null 2>&1
+	then
+		echo "amix-base: /sbin/init is the stock init again from the next boot (initfix(1M))"
+	else
+		echo "amix-base: /sbin/init left as it is (initfix(1M))"
+	fi
+	rm -f $R/sbin/init.lnk
+	# the stock copy initfix kept, now the same bytes as /sbin/init again
+	cmp -s $R/sbin/init.stock $R/sbin/init && rm -f $R/sbin/init.stock
+else
+	echo "amix-base: /sbin/init left as it is (initfix(1M))"
+fi
+rm -f $C
+exit 0

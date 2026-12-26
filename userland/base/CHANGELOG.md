@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-26 — amix-base 1.0-60: the shutdown stall of init corrected; initwatch; the root disk's lines never held (361f8ff0, a0040bdc, 6e856137, 69c5fdd9, 9a32e2bc, bb199800, 1c77d789, d125d1d5, 99c9d7b7, d1b51021)
+
+- initfix(1M), new: at installation amix-base corrects the stock 2.1c `/sbin/init`, which can stop at a run level change before the shutdown scripts run. The correction holds SIGCLD while init's `/etc/initpipe` handler reads and releases it at the end (28 bytes; sum 35937 62). The original is kept as `/sbin/init.stock`; `initfix revert` or removing amix-base puts it back. The corrected init is in use from the next start. The rename breaks the stock hard link with `/usr/sbin/init`, which keeps the original and which nothing starts; `pkgchk` reports that link.
+- initwatch(1M), new: a second net. When init has not gone on 20 seconds after a run level request, it wakes init once (SIGALRM) and says so on the console and in rc.log; 20 seconds later a second line names `sync; sync; /sbin/haltsys`.
+- The mount step never holds the root disk's own vfstab lines after a controller change. `/etc/amigaux-release` says amigaux 1.1.6.
+- 1.0-57 to 1.0-59 were steps on the way and were not published; 1.0-59 carried an earlier 8-byte form of the correction, which could crash init on a 68060 and is replaced at installation.
+- Tested in emulation on both kernels: upgrades from 1.0-56 and 1.0-58, forced stalls, 92 plain shutdowns. On a real A4000 with a Z3660, after an upgrade by the package manager: 11 shutdowns with the 68060 and 11 in its 68030 mode, all clean. Package sha256 711dd871.
+
 ## 2026-12-23 — dhcp-client 1.0-11, amix-base 1.0-56: a lease file from the last boot no longer counts as held (9ea7a721)
 
 - dhcp-client 1.0-11: `dhcpc -q` counts only a lease the running daemon bound; a new daemon reads the last boot's lease file for its INIT-REBOOT address and removes it. A boot whose DHCP server does not answer within ifup_dhcpwait now gets the interface's static fallback instead of no network, and the lease is applied over it when it comes. With 1.0-10 (1.1.4 and 1.1.5) such a boot could stay without an address until a server answered.

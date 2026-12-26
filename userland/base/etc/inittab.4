@@ -1,4 +1,4 @@
-.TH INITTAB 4 "15 December 2026" "amix-base"
+.TH INITTAB 4 "24 December 2026" "amix-base"
 .SH NAME
 inittab \- what init starts, at boot and at each run level
 .SH SYNOPSIS
@@ -10,7 +10,7 @@ reads
 at boot and whenever the run level changes, and starts, waits for or
 restarts the commands it lists.
 The file shipped with the base package is the system's own, from release
-2.1p2a, with one line added and
+2.1p2a, with three lines added and
 .B /sbin/initlimit
 put before the command of ten entries (below).
 .SS Format
@@ -119,7 +119,14 @@ and
 for a reboot), the power-failure shutdown, the service access
 controller
 .BR sac (1M),
-and the console login.
+the console login, and the two lines the base package adds after it,
+.B iw
+and
+.BR iw1 :
+.BR initwatch (1M),
+which sees that
+.B init
+goes on when the run level changes, and wakes it once when it does not.
 Logins on the serial ports and the other screens are set up with
 .BR pmadm (1M),
 not here.
@@ -165,7 +172,12 @@ when the kept file does not run
 .BR initlimit ,
 the update says that what the boot starts keeps the 256 MiB limit until its
 entries do, as in
-.BR /etc/inittab.new .
+.BR /etc/inittab.new ;
+when it has no
+.B initwatch
+entries, it says that too
+.RB ( initwatch (1M)
+shows how to add them).
 .PP
 The system's own page for this file, where it is installed, is shown by
 .BR "man -a inittab" .
@@ -176,5 +188,6 @@ this file.
 .SH SEE ALSO
 .BR init (1M),
 .BR initlimit (1M),
+.BR initwatch (1M),
 .BR sh (1),
 .BR default (4)

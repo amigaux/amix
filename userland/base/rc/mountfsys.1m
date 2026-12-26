@@ -1,4 +1,4 @@
-.TH MOUNTFSYS 1M "9 December 2026" "amix-base"
+.TH MOUNTFSYS 1M "23 December 2026" "amix-base"
 .SH NAME
 mountfsys \- mount the file systems at boot, holding back lines whose disk was renumbered
 .SH SYNOPSIS
@@ -64,6 +64,18 @@ changed
 .fi
 .PP
 Otherwise it says what card the line was on and what is there now.
+.PP
+The lines on the root disk, as this boot names it, are never held:
+.B "/etc/devnm /"
+prints the name of the disk the kernel mounted as the root (it finds the
+node of the root's device number, whatever vfstab and mnttab say), and a
+line naming another slice of that disk, such as
+.BR /home ,
+is mounted even when the entry of the disk's own card changed, as when a
+Zorro III board's base moves because the boards were laid out anew.
+A line still naming the root disk's old name after a renumbering names
+another disk now, and is held as above.
+.PP
 The root line, the swap lines (see
 .BR bootswap (1M)),
 lines not mounted at boot, and lines that do not name a
@@ -148,6 +160,7 @@ read at this boot.
 what was held and recorded.
 .SH SEE ALSO
 .BR bootswap (1M),
+.BR devnm (1M),
 .BR kbootset (1M),
 .BR mountall (1M),
 .BR vfstab (4)

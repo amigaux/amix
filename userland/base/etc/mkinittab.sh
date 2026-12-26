@@ -20,10 +20,17 @@
 # is there even when /sbin/initlimit is not. Each listed id must be there
 # once, its process a plain command.
 #
+# After the console getty come the two entries of initwatch (rc/initwatch.c,
+# initwatch(1M)): iw at levels 2, 3 and 4, iw1 at level 1. init stops the
+# watcher at a change to a level without it, and the watcher sees that init
+# goes on with the change.
+#
 # MIT licence, see LICENSE at the top of the repository.
 set -eu
 DLM='dlm::sysinit:/sbin/modadmin -B </dev/console >/dev/console 2>&1'
 LIMIT=/sbin/initlimit
+WATCH='iw:234:respawn:/usr/sbin/initwatch
+iw1:1:respawn:/usr/sbin/initwatch'
 IDS='S2 mt p3 s0 s1 s2 s3 s5 s6 sac'
 stock="$1/etc/inittab"
 want=$(awk '$2 == "etc/inittab" { print $1 }' "$2")
@@ -36,6 +43,16 @@ case $(sed -n 1p "$stock") in
 *:initdefault:*) ;;
 *) echo "mkinittab.sh: line 1 of $stock is not the initdefault entry" >&2; exit 1 ;;
 esac
+for id in iw iw1; do
+	[ "$(awk -F: -v id="$id" '$1 == id' "$stock" | wc -l)" -eq 0 ] || {
+		echo "mkinittab.sh: $stock already has an entry $id" >&2
+		exit 1
+	}
+done
+[ "$(grep -c '^con:' "$stock")" -eq 1 ] || {
+	echo "mkinittab.sh: $stock does not have one con entry" >&2
+	exit 1
+}
 for id in $IDS; do
 	n=$(awk -F: -v id="$id" '$1 == id && $4 ~ /^\// { n++ } END { print n + 0 }' "$stock")
 	[ "$n" -eq 1 ] || {
@@ -46,7 +63,12 @@ done
 {
 	sed -n 1p "$stock"
 	echo "$DLM"
-	sed 1d "$stock" | awk -v ids=" $IDS " -v lim="$LIMIT" '
+	sed 1d "$stock" | awk -v ids=" $IDS " -v lim="$LIMIT" -v watch="$WATCH" '
+	/^con:/ {
+		print
+		print watch
+		next
+	}
 	index(ids, " " substr($0, 1, index($0, ":") - 1) " ") && !/^#/ {
 		# the fourth field starts after the third colon
 		p = 0

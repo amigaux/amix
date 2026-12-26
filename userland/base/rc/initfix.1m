@@ -1,0 +1,133 @@
+.\" initfix(1M) -- this project's own, MIT.
+.TH INITFIX 1M "2026-12-25" "Amiga UNIX" "Amix system tools"
+.SH NAME
+initfix \- correct the stock init so that a run-level change does not hang
+.SH SYNOPSIS
+.B initfix
+[
+.B \-f
+.I file
+]
+.BR status " | " apply " | " revert
+.SH DESCRIPTION
+The
+.B init
+of Amiga UNIX 2.1c can stop at a run-level change: the console shows
+.B "INIT: New run level: 0"
+(or another level) and nothing more happens; no
+.B rc
+script runs, and no signal to
+.B init
+helps.
+Its handler for messages on
+.B /etc/initpipe
+re-arms the handler for the death of its children at a moment when
+.B init
+has just started a child it has not recorded yet; the child is then
+forgotten, and
+.B init
+waits for it for ever.
+.B initfix apply
+corrects the handler (two places, 28 bytes; the file keeps its length): it
+holds the signal for the death of children
+.RB ( sighold )
+while it reads, and releases it
+.RB ( sigrelse )
+at the end, so the handler set by
+.B init
+is never changed.
+An earlier correction of 8 bytes is replaced by this one: it put back the
+handler it found, but left a moment in which a signal could make
+.B init
+jump to address 0 and crash on a 68060.
+.B initfix
+knows that form:
+.B status
+names it,
+.B apply
+replaces it, and
+.B revert
+makes it the stock init again.
+.PP
+.B initfix
+changes the file only when its SHA-256 is one of the three it knows (the
+stock 2.1c
+.BR init ,
+the earlier correction, or this correction),
+checks the SHA-256 of the result before it replaces the file, and replaces
+it by renaming a new copy over it, with the same owner and mode, so symbolic
+links to it (such as
+.B /etc/init
+and
+.BR /etc/telinit )
+lead to the new file.
+The stock
+.B /sbin/init
+is also a hard link of
+.BR /usr/sbin/init ;
+the rename breaks that link, and
+.B /usr/sbin/init
+keeps the stock file.
+Nothing starts from it: the kernel starts
+.BR /sbin/init ,
+and
+.BR shutdown (1M)
+runs
+.BR /sbin/init .
+.BR pkgchk (1M)
+reports the broken link
+.RB ( "/sbin/init pathname not properly linked to </usr/sbin/init>" ).
+.B revert
+does not make the hard link again either: it, too, renames a new copy over
+the file.
+.B apply
+keeps the stock file as
+.IB file .stock
+if there is none yet; from the earlier correction it starts from
+.IB file .stock
+when that is the exact stock init, and otherwise undoes the 8 bytes.
+The running
+.B init
+keeps the file it started from: the change takes effect at the next boot.
+.SH OPTIONS
+.TP 12
+.BI \-f " file"
+the init to work on, instead of
+.BR /sbin/init :
+for example the one of a root mounted elsewhere.
+.TP
+.B status
+says whether the file is the stock init
+.RB ( "not corrected" ),
+the corrected one
+.RB ( corrected ),
+the one with the earlier 8-byte correction, or none of them.
+.TP
+.B apply
+corrects the stock init, or replaces the earlier correction.
+.TP
+.B revert
+makes the corrected init, or the one with the earlier correction, the stock
+one again.
+.SH EXIT STATUS
+0: done, or the file was already as asked; 1: the file is none of the three
+it knows, and was not changed; 2: an error, and the file was not
+changed.
+.SH FILES
+.TP 20
+.B /sbin/init
+.TP
+.B /sbin/init.stock
+the stock init, kept by
+.B apply
+.TP
+.B /usr/sbin/init
+a hard link of the stock
+.BR /sbin/init ;
+keeps the stock file after
+.B apply
+.SH SEE ALSO
+.BR init (1M),
+.BR initwatch (1M),
+.BR pkgchk (1M),
+.BR inittab (4)
