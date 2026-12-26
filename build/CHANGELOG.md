@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-26 — check-ramdisks holds the netinstall images' /install to the tree (70282680)
+
+- check-ramdisks reads each pinned netinstall RAM disk and compares its /install files with the tree the pins sit in, besides the modules it already checked; check-packages runs it. Tests in build/pkg/tests/test-ramdisks; docs/BUILDING.md names the cache variable.
+
 ## 2026-12-23 — check-ramdisks: installer RAM disks checked against the module pins (8ff5b7ca)
 
 check-packages compares every module object in the installer RAM disks that media/inputs pins with the tree's module pins for its line, so a boot-module pin moved without new RAM disks fails at its own commit (it first showed at make dist's media step, z3660eth 1.0.0-15 on the 1.1.5 netinstall images); host test test-ramdisks in make test.
