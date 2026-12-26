@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-26 — amix-base 1.0-61: the DNS switch at boot renames files over, never unlinks (dec4b760)
+
+- The DNS switch ifup makes at boot no longer leaves a moment without `/usr/lib/libsocket.so` (the stock `ln -f` removes the name before linking) or with an empty `/etc/netconfig`: each is made under a name of its own and renamed over. An inetd that sac started in that moment, at the end of a first boot, failed for the whole boot (no telnet or ftp). resolv.conf and hosts are replaced the same way, owner and mode kept.
+- 1.0-60 was not published. Only ifup.subr and the ifup man page differ from it.
+- Tested in emulation on both kernels: with the step widened to 40 s, 1.0-60 lost inetd on 8 of 9 boots and 1.0-61 on none; first boots with and without a name server, upgrades from 1.0-58 and 1.0-60, removal, 18 shutdowns with the corrected init. Package sha256 883cff6b.
+
 ## 2026-12-26 — amix-base 1.0-60: the shutdown stall of init corrected; initwatch; the root disk's lines never held (361f8ff0, a0040bdc, 6e856137, 69c5fdd9, 9a32e2bc, bb199800, 1c77d789, d125d1d5, 99c9d7b7, d1b51021)
 
 - initfix(1M), new: at installation amix-base corrects the stock 2.1c `/sbin/init`, which can stop at a run level change before the shutdown scripts run. The correction holds SIGCLD while init's `/etc/initpipe` handler reads and releases it at the end (28 bytes; sum 35937 62). The original is kept as `/sbin/init.stock`; `initfix revert` or removing amix-base puts it back. The corrected init is in use from the next start. The rename breaks the stock hard link with `/usr/sbin/init`, which keeps the original and which nothing starts; `pkgchk` reports that link.
