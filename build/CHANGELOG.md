@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-26 — check-ramdisks holds the netinstall images' /install to the tree (70282680)
+
+- check-ramdisks reads each pinned netinstall RAM disk and compares its /install files with the tree the pins sit in, besides the modules it already checked; check-packages runs it. Tests in build/pkg/tests/test-ramdisks; docs/BUILDING.md names the cache variable.
+
 ## 2026-12-23 — check-ramdisks reads build/pkg/ramdisks-other-line (b7654ade)
 
 RAM-disk images a line took from another line are still read, and their differing modules are printed NOT CHECKED with both sums instead of failing. This line lists ni-k30, ni-k46 and rdm-k30, made for 1.1; its own installer RAM disks have not been made.

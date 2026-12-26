@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-26 — the netinstall RAM disks of record for 1.1.6 (3487ffb2)
+
+- media/inputs pin ni-k30-1.1.6.img (sha256 d6a58016) and ni-k46-1.1.6.img (b3c46ded) at media-ramdisk-1.1.6, minted from the build of ca91a56b with amix-base 1.0-61. The boot RAM disks stay at 1.1.5.
+- Tested in emulation on the media built with them: 8 installs, the six ready images and four more first boots of them, all with telnet up at the first boot.
+
 ## 2026-12-26 — 1.1.6 candidate on amix-base 1.0-61 (3002fe3e)
 
 - Release notes 1.1.6: telnet and ftp no longer fail to start at a first boot (amix-base 1.0-61). The index row follows.

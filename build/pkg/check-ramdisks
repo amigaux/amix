@@ -23,28 +23,61 @@
 # nothing checked, or one that cannot be read, fails too, and so does a tree
 # with no RAM-disk pins.
 #
-# A line whose RAM disks were made for another line names them in
-# build/pkg/ramdisks-other-line, one `<ramdisk-*.distfile> <line>` each. Such
-# an image is still fetched, read and compared, but a module that differs from
-# this line's pin is printed as [NOT CHECKED], with both sums, instead of
-# failing, and a last line counts them. An entry naming no RAM-disk pin fails;
-# an image whose modules are all this line's again is said to need no entry.
+# A netinstall image (ramdisk-ni-*) also carries the installer's stage at
+# /install, made from the tree's own files, so its stage is compared with the
+# tree too, and the first difference is the FAIL line:
+#   - l11/INPUTS: its media version (the media line, else the release line) is
+#     media/VERSION, the release line its major.minor, the amix line a commit
+#     with no "dirty" that is in HEAD's history;
+#   - NETINSTALL: "netinstall <the UTC date of INPUTS' epoch>";
+#   - l11/base: order and o.<set> are the pkginsts media/conf/base-packages.conf
+#     gives (no set: order; with sets: o.<set>); every pkginst in order has its
+#     <pkginst>.pkg and no other is there; each is INPUTS' base/<file>, and
+#     <file> is the version the tree's recipe builds, with the bytes any
+#     release/ lock or carried-* list records for it; <pkginst>.cf is its
+#     recipe's CONFFILES; seed.sh is media/payload/l11-seed.sh;
+#   - profiles: each <p>.profile is media/profiles/<p>.profile with @VERSION@
+#     made media/VERSION; BASE, BASE.k30 and BASE.k46 each name one of them;
+#   - /bin/kbootset is the object kernel/dlm/pkg/kbootset/pin.sh pins (KB_SHA);
+#   - bin/apkg is INPUTS' apkg/apkg-http, and the sources it is built from
+#     (userland/pkgtools/src/apkg: Makefile, *.c, *.h) are HEAD's as they were
+#     at the amix commit.
+# So a landing that changes a base package, media/VERSION, a profile or what
+# the installer runs is red until the netinstall RAM disks are made again.
+# The git parts are left out, and said so, outside a git checkout or when the
+# amix commit is not in the clone.
+#
+# Which case an image is in is decided by one file and nothing else: a line
+# whose RAM disks were made for another line names them in
+# build/pkg/ramdisks-other-line, one `<ramdisk-*.distfile> <line>` each. An
+# image named there is still fetched, read and compared as above, but a module
+# that differs from this line's pin, and every difference of its /install from
+# this tree, is printed as [NOT CHECKED] instead of failing, and a last line
+# counts them. An image not named there is this line's own and gets both
+# comparisons in full. An image that cannot be had or read fails either way, an
+# entry naming no RAM-disk pin fails, and a named image with no difference left
+# is said to need no entry.
 #
 # The images are fetched as make dist's media step fetches them
 # (toolchain/fetch-distfile: the cache, AMIX_DISTFILES, then the URLs), into
 # CHECK_RAMDISKS_CACHE, default out/cache. They are read with the readers of
-# media/tools/ramdisk-image-check.py: ufs on k46, s5 on k30.
+# media/tools/ramdisk-image-check.py: ufs on k46, s5 on k30 (whole files here,
+# double indirect blocks included).
 # Exit 0 when every image is as pinned, 1 otherwise.
 
+import datetime
 import hashlib
 import importlib.machinery
 import importlib.util
 import os
 import re
+import struct
 import subprocess
 import sys
 
-KM = re.compile(r"""^KM_(NAME|K30_SHA|K46_SHA)=["']?([^"'\s#]+)""")
+sys.dont_write_bytecode = True  # the readers are loaded from media/tools
+
+KM =re.compile(r"""^KM_(NAME|K30_SHA|K46_SHA)=["']?([^"'\s#]+)""")
 FSMODS = {"k30": ("kernel/k30/pkg/kernel-k30-m/pin.sh", "K30M_FSMODS"),
           "k46": ("kernel/port/pkg/kernel-k46-m/pin.sh", "K46M_FSMODS")}
 MODFILE = re.compile(r"^/stand/gen/(\d+)/mod/([^/]+)$")
@@ -190,12 +223,340 @@ def image_modules(top, image, line):
     return sorted(out)
 
 
+# ------------------------------------------------- the netinstall stage ---
+
+def s5_data(m, img, ino):
+    """An s5 file's bytes: direct, single and double indirect 1 KiB blocks."""
+    _, _, _, _, size, a = m.s5.read_inode(img, ino)
+    if size > (10 + 256 + 256 * 256) * 1024:
+        raise ValueError("inode %d is %d bytes, past double indirect" % (ino, size))
+
+    def blk(b):
+        return img[b * 1024:(b + 1) * 1024] if b else b"\0" * 1024
+
+    def ind(b):
+        return list(struct.unpack(">256I", blk(b)))
+    bl = list(a[:10])
+    if size > 10 * 1024:
+        bl += ind(a[10])
+    if size > (10 + 256) * 1024:
+        for b in ind(a[11]):
+            bl += ind(b) if b else [0] * 256
+    return b"".join(blk(b) for b in bl[:(size + 1023) // 1024])[:size]
+
+
+def image_install(top, image, line):
+    """{path: bytes} of every regular file under /install, and /bin/kbootset."""
+    m = ric(top)
+    with open(image, "rb") as fp:
+        img = fp.read()
+    out = {}
+
+    def want(p):
+        return p.startswith("/install/") or p == "/bin/kbootset"
+    if line == "k46":
+        sb = m.ufs.parse_super(img)
+        for p, d in m.ufs.walk(img, 0, sb):
+            if want(p) and d.type == m.ufs.IFREG:
+                out[p] = m.ufs.read_data(img, sb, d)
+        return out
+
+    def walk(ino, path):
+        for i, n in m.s5.read_dir(img, ino):
+            if n in (".", ".."):
+                continue
+            p = path + "/" + n
+            mode = m.s5.read_inode(img, i)[0] & 0o170000
+            if mode == 0o040000:
+                walk(i, p)
+            elif mode == 0o100000:
+                out[p] = s5_data(m, img, i)
+    ino = m.s5_lookup(img, "/install")
+    if ino:
+        walk(ino, "/install")
+    kb = m.s5_lookup(img, "/bin/kbootset")
+    if kb:
+        out["/bin/kbootset"] = s5_data(m, img, kb)
+    return out
+
+
+_pkgmeta = None
+
+
+def pkgmeta():
+    global _pkgmeta
+    if _pkgmeta is None:
+        p = os.path.join(os.path.dirname(os.path.realpath(__file__)), "pkgmeta")
+        loader = importlib.machinery.SourceFileLoader("pkgmeta", p)
+        _pkgmeta = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(_pkgmeta)
+    return _pkgmeta
+
+
+def git(top, *args):
+    """(rc, stdout) of git in TOP; rc None when git cannot run there."""
+    try:
+        r = subprocess.run(["git", "-C", top] + list(args), stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, universal_newlines=True)
+    except OSError:
+        return None, ""
+    return r.returncode, r.stdout
+
+
+def read(path, mode="r"):
+    with open(path, mode) as fp:
+        return fp.read()
+
+
+def tree_stage(top):
+    """What the tree says a netinstall stage holds; values the checks read."""
+    t = {"version": None, "profiles": {}, "conf": [], "recipes": {},
+         "seed": None, "kb": None, "published": {}, "errors": []}
+    vf = os.path.join(top, "media", "VERSION")
+    if os.path.isfile(vf):
+        t["version"] = (read(vf).splitlines() or [""])[0].strip()
+    pd = os.path.join(top, "media", "profiles")
+    for n in sorted(os.listdir(pd)) if os.path.isdir(pd) else []:
+        if n.endswith(".profile"):
+            t["profiles"][n] = read(os.path.join(pd, n), "rb")
+    cf = os.path.join(top, "media", "conf", "base-packages.conf")
+    if os.path.isfile(cf):
+        for ln in read(cf).splitlines():
+            w = ln.split()
+            if w and not w[0].startswith("#"):
+                t["conf"].append((w[0], w[1:]))
+    pm = pkgmeta()
+    for root in ("userland/base/pkg", "userland/packages"):
+        d = os.path.join(top, root)
+        for r in pm.recipes(d) if os.path.isdir(d) else []:
+            try:
+                v = pm.source(r)
+            except pm.Refused as e:
+                t["errors"].append(str(e))
+                continue
+            vers = [pm.pkgversion(v)]
+            if pm.has_shared(r):  # a catalog row may be the shared variant's
+                vers.append(pm.pkgversion(pm.variant_view(r, v, "shared")))
+            t["recipes"][v["NAME"]] = {"pkg": v["PKG"], "versions": vers,
+                                       "conffiles": v["CONFFILES"].split(),
+                                       "where": os.path.relpath(r, top)}
+    sf = os.path.join(top, "media", "payload", "l11-seed.sh")
+    if os.path.isfile(sf):
+        t["seed"] = read(sf, "rb")
+    kp = os.path.join(top, "kernel", "dlm", "pkg", "kbootset", "pin.sh")
+    if os.path.isfile(kp):
+        v = pm.shell_values(kp)
+        t["kb"] = (v.get("KB_SHA"), v.get("KB_VERSION"), os.path.relpath(kp, top))
+    rel = os.path.join(top, "release")
+    for f in sorted(os.listdir(rel)) if os.path.isdir(rel) else []:
+        p = os.path.join(rel, f)
+        if re.match(r"^amix-.*\.lock$", f):
+            for ln in read(p, "rb").decode("latin-1").splitlines():
+                w = ln.split()
+                if len(w) >= 5 and w[0] == "pkg" and w[1].startswith("release/"):
+                    t["published"].setdefault(w[2], (w[4], f))
+        elif f.startswith("carried-"):
+            for ln in read(p, "rb").decode("latin-1").splitlines():
+                w = ln.split()
+                if len(w) >= 2 and not ln.startswith("#"):
+                    t["published"].setdefault(w[0], (w[1], f))
+    return t
+
+
+APKG_SRC = re.compile(r"^(Makefile|[^/]+\.[ch])$")
+
+
+def apkg_sources(top, commit):
+    """{name: blob} of what apkg-http is built from at COMMIT, or None."""
+    rc, out = git(top, "ls-tree", commit, "userland/pkgtools/src/apkg/")
+    if rc != 0:
+        return None
+    blobs = {}
+    for ln in out.splitlines():
+        meta, _, path = ln.partition("\t")
+        name = path.rsplit("/", 1)[-1]
+        if meta.split()[1:2] == ["blob"] and APKG_SRC.match(name):
+            blobs[name] = meta.split()[2]
+    return blobs
+
+
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def compare_stage(top, files, t, notes, namemax=None):
+    """The differences between an image's /install and the tree, first first;
+    NAMEMAX, the image's longest name (14 on s5), or None."""
+    d = []
+    I = "/install/"
+    inputs = files.get(I + "l11/INPUTS")
+    if inputs is None:
+        return ["it has no /install/l11/INPUTS: not a netinstall stage"]
+    kv, base, sums = {}, {}, {}
+    for ln in inputs.decode("latin-1").splitlines():
+        w = ln.split()
+        if len(w) >= 2 and re.fullmatch(r"[0-9a-f]{64}", w[0]):
+            sums[w[1]] = w[0]
+            if w[1].startswith("base/") and w[1].endswith(".pkg"):
+                base[w[1][5:]] = w[0]
+        elif w and not ln.startswith("#"):
+            kv.setdefault(w[0], w[1:])
+    rel = (kv.get("release") or [None])[0]
+    media = (kv.get("media") or [rel])[0]
+    ver = t["version"]
+    if ver is None:
+        d.append("the tree has no media/VERSION")
+    elif media != ver:
+        d.append("INPUTS says media %s, media/VERSION is %s" % (media, ver))
+    elif rel != ".".join(ver.split(".")[:2]):
+        d.append("INPUTS says release %s, media/VERSION %s is not of it" % (rel, ver))
+
+    # the base packages
+    want_order, want_sets = [], {}
+    for name, sets in t["conf"]:
+        r = t["recipes"].get(name)
+        if not r:
+            d.append("media/conf/base-packages.conf names %s, which no recipe builds" % name)
+            continue
+        if not sets:
+            want_order.append(name)
+        for s in sets:
+            want_sets.setdefault(s, []).append(r["pkg"])
+    insts = [t["recipes"][n]["pkg"] for n in want_order]
+    pk = dict((t["recipes"][n]["pkg"], t["recipes"][n]) for n in want_order)
+    order = files.get(I + "l11/base/order", b"").decode("latin-1").split()
+    if order != insts:
+        d.append("l11/base/order is %s, media/conf/base-packages.conf gives %s"
+                 % (" ".join(order) or "(none)", " ".join(insts) or "(none)"))
+    for p in sorted(x for x in files if re.match(r"^/install/l11/base/o\.[^/]+$", x)):
+        s = p.rsplit("o.", 1)[1]
+        got = files[p].decode("latin-1").split()
+        if got != want_sets.get(s, []):
+            d.append("l11/base/o.%s is %s, media/conf/base-packages.conf gives %s"
+                     % (s, " ".join(got) or "(none)", " ".join(want_sets.get(s, [])) or "(none)"))
+    have = sorted(x.rsplit("/", 1)[1][:-4] for x in files
+                  if re.match(r"^/install/l11/base/[^/]+\.pkg$", x))
+    for x in sorted(set(have) - set(pk)):
+        d.append("l11/base/%s.pkg is there, base-packages.conf's order has no %s" % (x, x))
+    npub = 0
+    for inst in insts:
+        r = pk[inst]
+        b = files.get(I + "l11/base/%s.pkg" % inst)
+        if b is None:
+            d.append("l11/base has no %s.pkg (%s)" % (inst, r["where"]))
+            continue
+        h = sha(b)
+        names = [f for f, s in base.items() if s == h and f.startswith(inst + "-")]
+        wants = ["%s-%s.pkg" % (inst, v) for v in r["versions"]]
+        want = ([w for w in wants if w in names] or wants)[0]
+        if not names:
+            d.append("l11/base/%s.pkg (%s) is no base/ line of INPUTS" % (inst, h[:16]))
+        elif want not in names:
+            d.append("l11/base/%s.pkg is %s, the tree builds %s (%s)"
+                     % (inst, names[0], " or ".join(wants), r["where"]))
+        else:
+            pub = t["published"].get(want)
+            if pub and pub[0] != h:
+                d.append("l11/base/%s.pkg is %s, %s records %s with %s"
+                         % (inst, h[:16], pub[1], want, pub[0][:16]))
+            elif pub:
+                npub += 1
+        cfs = files.get(I + "l11/base/%s.cf" % inst)
+        if cfs is None:
+            d.append("l11/base has no %s.cf" % inst)
+        elif sorted(cfs.decode("latin-1").split()) != sorted(r["conffiles"]):
+            d.append("l11/base/%s.cf is not %s's CONFFILES (%s)" % (inst, r["where"],
+                     " ".join(sorted(set(cfs.decode("latin-1").split()) ^ set(r["conffiles"])))))
+    if t["seed"] is not None and files.get(I + "l11/base/seed.sh") != t["seed"]:
+        d.append("l11/base/seed.sh is not media/payload/l11-seed.sh")
+
+    # the profiles: s5 (k30) keeps a name's first 14 characters
+    def fit(n):
+        return n[:namemax] if namemax else n
+    tree_prof = dict((fit(n), n) for n in t["profiles"])
+    nprof = 0
+    for p in sorted(x for x in files if x.startswith(I + "profiles/")
+                    and not re.match(r"^BASE(\.k30|\.k46)?$", x.rsplit("/", 1)[1])):
+        got = p.rsplit("/", 1)[1]
+        n = tree_prof.get(got, got)
+        b = files[p]
+        if b"@VERSION@" in b:
+            d.append("profiles/%s still says @VERSION@" % got)
+        elif n not in t["profiles"]:
+            d.append("profiles/%s: media/profiles has no such profile" % got)
+        elif ver is not None and b != t["profiles"][n].replace(b"@VERSION@", ver.encode()):
+            d.append("profiles/%s is not media/profiles/%s for %s" % (got, n, ver))
+        else:
+            nprof += 1
+    if not nprof and not [x for x in d if x.startswith("profiles/")]:
+        d.append("it has no /install/profiles/<profile>.profile")
+    for bn in ("BASE", "BASE.k30", "BASE.k46"):
+        b = files.get(I + "profiles/" + bn)
+        name = b.decode("latin-1").strip() if b is not None else None
+        if name is None:
+            d.append("it has no profiles/%s" % bn)
+        elif I + "profiles/" + fit(name + ".profile") not in files:
+            d.append("profiles/%s names %s, which it does not carry" % (bn, name or "nothing"))
+
+    # what the installer runs
+    kbsha, kbver, kbpin = t["kb"] or (None, None, None)
+    kb = files.get("/bin/kbootset")
+    if kb is None:
+        d.append("it has no /bin/kbootset")
+    elif kbsha and sha(kb) != kbsha:
+        d.append("/bin/kbootset is %s, %s pins %s (kbootset %s)" % (sha(kb)[:16], kbpin, kbsha[:16], kbver))
+    ap = files.get(I + "bin/apkg")
+    if ap is None:
+        d.append("it has no /install/bin/apkg")
+    elif sums.get("apkg/apkg-http") != sha(ap):
+        d.append("bin/apkg is %s, INPUTS' apkg/apkg-http %s" % (sha(ap)[:16], (sums.get("apkg/apkg-http") or "none")[:16]))
+
+    # the marker and the commit
+    epoch = (kv.get("epoch") or [""])[0]
+    mk = files.get(I + "NETINSTALL")
+    day = (datetime.datetime.fromtimestamp(int(epoch), datetime.timezone.utc).strftime("%Y-%m-%d")
+           if epoch.isdigit() else None)
+    if mk is None:
+        d.append("it has no /install/NETINSTALL")
+    elif day:
+        if mk.decode("latin-1").strip() != "netinstall " + day:
+            d.append("NETINSTALL says %r, INPUTS' epoch %s is %s" % (mk.decode("latin-1").strip(), epoch, day))
+    else:
+        d.append("INPUTS has no epoch line")
+    amix = kv.get("amix") or []
+    commit = amix[0] if amix else ""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        d.append("INPUTS has no amix commit")
+    elif amix[1:]:
+        d.append("INPUTS says amix %s %s: an image of record is made from a clean tree"
+                 % (commit[:12], " ".join(amix[1:])))
+    else:
+        rc, _ = git(top, "rev-parse", "--verify", "-q", commit + "^{commit}")
+        if rc is None or git(top, "rev-parse", "--git-dir")[0] != 0:
+            notes.append("not a git checkout: amix %s and the apkg-http sources not compared" % commit[:12])
+        elif rc != 0:
+            notes.append("amix %s is not in this clone: it and the apkg-http sources not compared" % commit[:12])
+        else:
+            if git(top, "merge-base", "--is-ancestor", commit, "HEAD")[0] != 0:
+                d.append("INPUTS' amix %s is not in HEAD's history" % commit[:12])
+            then, now = apkg_sources(top, commit), apkg_sources(top, "HEAD")
+            if then is not None and now is not None and then != now:
+                moved = sorted(n for n in set(then) | set(now) if then.get(n) != now.get(n))
+                d.append("apkg-http's sources moved since amix %s (userland/pkgtools/src/apkg: %s)"
+                         % (commit[:12], ", ".join(moved)))
+    notes.insert(0, "media %s, %d base package(s) as the recipes build them (%d as a release/ "
+                 "record has them), %d profile(s), kbootset %s, apkg-http, NETINSTALL %s, amix %s"
+                 % (media, len(pk), npub, nprof, kbver, day, commit[:12]))
+    return d
+
+
 def main(argv):
     here = os.path.dirname(os.path.realpath(__file__))
     top = os.path.realpath(argv[0]) if argv else os.path.dirname(os.path.dirname(here))
     cache = os.environ.get("CHECK_RAMDISKS_CACHE") or os.path.join(top, "out", "cache")
     pins, errs = read_pins(top)
     bad = 0
+    stage = None
     for e in errs:
         print("check-ramdisks: [FAIL] " + e)
         bad = 1
@@ -207,7 +568,7 @@ def main(argv):
     for e in oerrs:
         print("check-ramdisks: [FAIL] " + e)
         bad = 1
-    skipped = skipimg = 0
+    skipped = sskipped = skipimg = 0
     for pin, line in rds:
         rel = os.path.relpath(pin, top)
         base = os.path.basename(pin)
@@ -258,14 +619,52 @@ def main(argv):
                  ("; %d not checked (%s): the %s line's image"
                   % (len(unchecked), ", ".join(unchecked), olines[base])) if unchecked else "",
                  ("; %d no pin names: %s" % (len(other), ", ".join(other))) if other else ""))
-        if base in olines and not unchecked:
-            print("check-ramdisks: %s: every pinned module is this line's again: its line in %s can go"
-                  % (rel, OTHER_LINE))
-        skipped += len(unchecked)
-        skipimg += 1 if unchecked else 0
-    if skipped:
-        print("check-ramdisks: %d module file(s) in %d image(s) NOT CHECKED: this line's installer"
-              " RAM disks are another line's (%s)" % (skipped, skipimg, OTHER_LINE))
+        if base in olines:
+            skipped += len(unchecked)
+        sdiffs, readable = [], True
+        if os.path.basename(pin).startswith("ramdisk-ni-"):
+            if stage is None:
+                stage = tree_stage(top)
+                for e in stage["errors"]:
+                    print("check-ramdisks: [FAIL] " + e)
+                    bad = 1
+            try:
+                files = image_install(top, image, line)
+            except Exception as e:
+                print("check-ramdisks: [FAIL] %s: %s's /install could not be read: %s" % (rel, name, e))
+                bad = 1
+                files, readable = None, False
+            if files is not None:
+                notes = []
+                sdiffs = compare_stage(top, files, stage, notes, 14 if line == "k30" else None)
+                if sdiffs and base in olines:
+                    for x in sdiffs:
+                        print("check-ramdisks: [NOT CHECKED] %s: %s /install: %s: the image is the %s"
+                              " line's (%s)" % (rel, name, x, olines[base], OTHER_LINE))
+                    sskipped += len(sdiffs)
+                elif sdiffs:
+                    print("check-ramdisks: [FAIL] %s: %s /install: %s: make the netinstall RAM disks"
+                          " again from this tree" % (rel, name, sdiffs[0]))
+                    for x in sdiffs[1:]:
+                        print("    and: " + x)
+                    bad = 1
+                else:
+                    print("check-ramdisks: %s (%s): /install as the tree: %s" % (name, line, notes[0]))
+                for x in notes[1:]:
+                    print("    note: " + x)
+        if base in olines:
+            if unchecked or sdiffs:
+                skipimg += 1
+            elif readable:
+                print("check-ramdisks: %s: %s this line's again: its line in %s can go"
+                      % (rel, "its pinned modules and its /install are" if base.startswith("ramdisk-ni-")
+                         else "every pinned module is", OTHER_LINE))
+    if skipped or sskipped:
+        print("check-ramdisks: %s in %d image(s) NOT CHECKED: this line's installer RAM disks are"
+              " another line's (%s)"
+              % (" and ".join(x for x in ("%d module file(s)" % skipped if skipped else "",
+                                          "%d /install difference(s)" % sskipped if sskipped else "") if x),
+                 skipimg, OTHER_LINE))
     return bad
 
 

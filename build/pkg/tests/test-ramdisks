@@ -3,13 +3,20 @@
 #
 # MIT licence, see LICENSE at the top of the repository.
 # A stand-in tree: a driver pin.sh, the k30 kernel package's filesystem
-# modules, two RAM-disk pins. The image fetch and reader are replaced by a
-# table of what each image holds (the readers are media's, tested there), so
-# the comparison, the pin parsing and the refusals are what is tested: a
-# module pin moved without new RAM disks fails naming both sums; the new
-# images pass. Prints "N/N passed"; exits non-zero on any failure.
+# modules, two netinstall RAM-disk pins, and what a netinstall stage is made
+# of (media/VERSION, the profiles, base-packages.conf, two base recipes, the
+# seed, the kbootset pin, a release lock). The image fetch and readers are
+# replaced by a table of what each image holds (the readers are media's,
+# tested there), and git by a stand-in, so the comparison, the pin parsing
+# and the refusals are what is tested: a module pin moved without new RAM
+# disks fails naming both sums; the new images pass; a stage that is not the
+# tree's (media/VERSION, a base package's version or bytes, the order, a
+# profile, kbootset, apkg-http's sources, the marker, the amix line) fails
+# naming the first difference. Prints "N/N passed"; exits non-zero on any
+# failure.
 
 import contextlib
+import hashlib
 import importlib.machinery
 import importlib.util
 import io
@@ -57,8 +64,91 @@ def eth_pin(top, k30, k46):
           "KM_SOURCE_EPOCH=1797984000\t# a comment\n" % (k30, k46))
 
 
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+AMX, DHC, X11, APK, KB, SEED = (b"amxbase-56", b"dhcpc-11", b"x11r63-17", b"apkg-http",
+                                b"kbootset-52", b"#!/bin/sh\n# seed\n")
+COMMIT = "e8" * 20
+PROFILE = b'# universal-%s\nPROFILE_DESC="amigaux @VERSION@ install (%s)"\n'
+
+
+def recipe(top, where, name, pkg, rev, conffiles=""):
+    write(os.path.join(top, where, name, "package.sh"),
+          "NAME=%s\nPKG=%s\nVERSION=1.0\nPKGREV=%s\nCONFFILES=\"%s\"\n" % (name, pkg, rev, conffiles))
+
+
+def stage_tree(top):
+    write(os.path.join(top, "media/VERSION"), "1.1.5\n")
+    for l, cpu in (("k30", "68030"), ("k46", "68040/68060")):
+        write(os.path.join(top, "media/profiles/universal-%s.profile" % l), (PROFILE % (l.encode(), cpu.encode())).decode())
+    write(os.path.join(top, "media/profiles/image-k30-4g.profile"), "# not on the RAM disk\n")
+    write(os.path.join(top, "media/conf/base-packages.conf"),
+          "# base-packages.conf\namix-base\ndhcp-client\nx11r6.3 x11 full\n")
+    recipe(top, "userland/base/pkg", "amix-base", "amxbase", 56, "/etc/inittab /etc/group")
+    recipe(top, "userland/base/pkg", "dhcp-client", "dhcpc", 11)
+    recipe(top, "userland/packages", "x11r6.3", "x11r63", 17)
+    write(os.path.join(top, "media/payload/l11-seed.sh"), SEED.decode())
+    write(os.path.join(top, "kernel/dlm/pkg/kbootset/pin.sh"),
+          "# pin.sh\nKB_SHA=%s\nKB_VERSION=1.1.0.261221-52\n" % sha(KB))
+    write(os.path.join(top, "release/amix-1.1-2026-12-23-published.lock"),
+          "amix %s\npkg release/1.1 amxbase-1.0-56.pkg 10 %s\n" % (COMMIT, sha(AMX)))
+
+
+def stage(line, version="1.1.5", amix=COMMIT, amx=AMX, epoch="1798032681", drop=(), **files):
+    """An image's /install as a 1.1.5 build of the stand-in tree makes it."""
+    prof = (lambda n: n[:14]) if line == "k30" else (lambda n: n)
+    I = "/install/"
+    out = {
+        I + "l11/INPUTS": ("# the inputs\namix %s\nrelease 1.1\nmedia %s\nepoch %s\n"
+                           "%s  base/amxbase-1.0-56.pkg\n%s  base/dhcpc-1.0-11.pkg\n"
+                           "%s  base/x11r63-1.0-17.pkg\n%s  apkg/apkg-http\n%s  dlm/build/box/kbootset\n"
+                           % (amix, version, epoch, sha(amx), sha(DHC), sha(X11), sha(APK), sha(KB))).encode(),
+        I + "NETINSTALL": b"netinstall 2026-12-23\n",
+        I + "l11/base/order": b"amxbase\ndhcpc\n",
+        I + "l11/base/o.minimal": b"", I + "l11/base/o.full": b"x11r63\n", I + "l11/base/o.x11": b"x11r63\n",
+        I + "l11/base/amxbase.pkg": amx, I + "l11/base/amxbase.cf": b"/etc/group\n/etc/inittab\n",
+        I + "l11/base/dhcpc.pkg": DHC, I + "l11/base/dhcpc.cf": b"",
+        I + "l11/base/seed.sh": SEED,
+        I + "profiles/" + prof("universal-k30.profile"): (PROFILE % (b"k30", b"68030")).replace(b"@VERSION@", version.encode()),
+        I + "profiles/" + prof("universal-k46.profile"): (PROFILE % (b"k46", b"68040/68060")).replace(b"@VERSION@", version.encode()),
+        I + "profiles/BASE": b"universal-k46\n", I + "profiles/BASE.k30": b"universal-k30\n",
+        I + "profiles/BASE.k46": b"universal-k46\n",
+        I + "bin/apkg": APK, "/bin/kbootset": KB,
+    }
+    for k in drop:
+        out.pop(k, None)
+    for k, v in files.items():
+        out[k.replace("__", "/").replace("_DOT_", ".")] = v
+    return out
+
+
+def stages(**kw):
+    return {"ni-k30-1.img": stage("k30", **kw), "ni-k46-1.img": stage("k46", **kw)}
+
+
+def fake_git(commits=(COMMIT, "HEAD"), ancestor=True, apkg=None):
+    """git in a checkout that holds COMMITS; APKG: {commit: {name: blob}}."""
+    apkg = apkg or {}
+
+    def git(top_, *args):
+        if args[:1] == ("rev-parse",) and args[1:2] == ("--git-dir",):
+            return 0, ".git\n"
+        if args[:1] == ("rev-parse",):
+            return (0, "x\n") if args[-1].split("^")[0] in commits else (1, "")
+        if args[:1] == ("merge-base",):
+            return (0 if ancestor else 1), ""
+        if args[:1] == ("ls-tree",):
+            b = apkg.get(args[1], {"main.c": "11" * 20, "Makefile": "22" * 20})
+            return 0, "".join("100644 blob %s\tuserland/pkgtools/src/apkg/%s\n" % (v, k) for k, v in b.items())
+        return 1, ""
+    return git
+
+
 def tree():
     top = tempfile.mkdtemp(prefix="test-ramdisks.")
+    stage_tree(top)
     eth_pin(top, OLD30, OLD46)
     write(os.path.join(top, "kernel/drivers/xsurf/pkg/pin.sh"),
           'KM_NAME=xsurf\nKM_K30_SHA=%s\nKM_K46_SHA="%s"\n' % (XS30, XS46))
@@ -77,7 +167,7 @@ def held(eth30, eth46, extra=()):
             "ni-k46-1.img": [("/stand/gen/1/mod/xsurf", XS46), ("/stand/gen/1/mod/z3660eth", eth46)]}
 
 
-def run(m, top, images, fetchfail=()):
+def run(m, top, images, fetchfail=(), installs=None, git=None):
     def fetch(top_, pin, cache):
         n = os.path.basename(pin)[len("ramdisk-"):-len(".distfile")]
         if n in fetchfail:
@@ -85,6 +175,9 @@ def run(m, top, images, fetchfail=()):
         return "/nonexistent/%s-1.img" % n, ""
     m.fetch = fetch
     m.image_modules = lambda top_, image, line: images[os.path.basename(image)]
+    inst = installs if installs is not None else stages()
+    m.image_install = lambda top_, image, line: inst[os.path.basename(image)]
+    m.git = git or (lambda top_, *a: (None, ""))
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         rc = m.main([top])
@@ -150,6 +243,114 @@ try:
           "kernel/drivers/xsurf/pkg/pin.sh too" in out, out)
     os.remove(os.path.join(top, "kernel/modules/xsurf2/pkg/pin.sh"))
 
+    # the netinstall stage
+    rc, out = run(m, top, held(NEW30, NEW46))
+    check("stage as the tree: passes, says what it compared, and that git was not",
+          rc == 0 and "ni-k46-1.img (k46): /install as the tree: media 1.1.5, 2 base package(s) as the "
+          "recipes build them (1 as a release/ record has them), 2 profile(s), kbootset "
+          "1.1.0.261221-52, apkg-http, NETINSTALL 2026-12-23, amix e8e8e8e8e8e8" in out
+          and "ni-k30-1.img (k30): /install as the tree" in out
+          and "note: not a git checkout: amix e8e8e8e8e8e8 and the apkg-http sources not compared" in out, out)
+
+    def fails(what, out, first, rc=None, image="ni-k46-1.img"):
+        check(what, "[FAIL] media/inputs/ramdisk-%s.distfile: %s /install: %s: make the netinstall "
+              "RAM disks again from this tree" % (image[:-6], image, first) in out, out)
+
+    write(os.path.join(top, "media/VERSION"), "1.1.6\n")
+    rc, out = run(m, top, held(NEW30, NEW46))
+    fails("media/VERSION moved: the first difference named", out,
+          "INPUTS says media 1.1.5, media/VERSION is 1.1.6")
+    check("media/VERSION moved: the profiles too, after it", rc == 1 and
+          "and: profiles/universal-k46.profile is not media/profiles/universal-k46.profile for 1.1.6" in out
+          and "and: profiles/universal-k30. is not media/profiles/universal-k30.profile for 1.1.6" in out, out)
+    rc, out = run(m, top, held(NEW30, NEW46), installs=stages(version="1.1.6"))
+    check("media/VERSION moved, RAM disks made again: passes", rc == 0, out)
+    write(os.path.join(top, "media/VERSION"), "1.1.5\n")
+
+    recipe(top, "userland/base/pkg", "amix-base", "amxbase", 57, "/etc/inittab /etc/group")
+    rc, out = run(m, top, held(NEW30, NEW46))
+    fails("amix-base's version moved: refused naming both files", out,
+          "l11/base/amxbase.pkg is amxbase-1.0-56.pkg, the tree builds amxbase-1.0-57.pkg "
+          "(userland/base/pkg/amix-base)")
+    check("amix-base's version moved: one difference, the version only", rc == 1 and "and:" not in out, out)
+    recipe(top, "userland/base/pkg", "amix-base", "amxbase", 56, "/etc/inittab /etc/group")
+
+    d = os.path.join(top, "userland/base/pkg/dhcp-client")
+    write(os.path.join(d, "package.sh"), "NAME=dhcp-client\nPKG=dhcpc\nVERSION=1.0\nPKGREV=12\n"
+          "SHARED_PKGREV=12.s\nCONFFILES=\"\"\n")
+    write(os.path.join(d, "prototype.shared"), "i pkginfo\n")
+    rc, out = run(m, top, held(NEW30, NEW46))
+    fails("a recipe with a shared variant: both file names it builds named", out,
+          "l11/base/dhcpc.pkg is dhcpc-1.0-11.pkg, the tree builds dhcpc-1.0-12.pkg or dhcpc-1.0-12.s.pkg "
+          "(userland/base/pkg/dhcp-client)")
+    shutil.rmtree(d)
+    recipe(top, "userland/base/pkg", "dhcp-client", "dhcpc", 11)
+
+    rc, out = run(m, top, held(NEW30, NEW46), installs=stages(amx=b"amxbase-56, other bytes"))
+    fails("a base package not the bytes its release lock records: refused", out,
+          "l11/base/amxbase.pkg is %s, amix-1.1-2026-12-23-published.lock records amxbase-1.0-56.pkg "
+          "with %s" % (sha(b"amxbase-56, other bytes")[:16], sha(AMX)[:16]))
+
+    rc, out = run(m, top, held(NEW30, NEW46),
+                  installs=stages(**{"__install__l11__base__amxbase_DOT_pkg": b"x"}))
+    fails("a base package that is no INPUTS line: refused", out,
+          "l11/base/amxbase.pkg (%s) is no base/ line of INPUTS" % sha(b"x")[:16])
+
+    write(os.path.join(top, "media/conf/base-packages.conf"), "amix-base\nsyslog\ndhcp-client\nx11r6.3 x11 full\n")
+    recipe(top, "userland/base/pkg", "syslog", "syslog", 3, "/etc/syslog.conf")
+    rc, out = run(m, top, held(NEW30, NEW46))
+    fails("a base package added to the conf: the order named", out,
+          "l11/base/order is amxbase dhcpc, media/conf/base-packages.conf gives amxbase syslog dhcpc")
+    check("a base package added: its missing datastream too", "and: l11/base has no syslog.pkg" in out, out)
+    write(os.path.join(top, "media/conf/base-packages.conf"), "amix-base\ndhcp-client\nx11r6.3 x11 full\n")
+    shutil.rmtree(os.path.join(top, "userland/base/pkg/syslog"))
+
+    rc, out = run(m, top, held(NEW30, NEW46),
+                  installs=stages(**{"__install__l11__base__amxbase_DOT_cf": b"/etc/group\n"}))
+    fails("a conffile list not the recipe's CONFFILES: refused", out,
+          "l11/base/amxbase.cf is not userland/base/pkg/amix-base's CONFFILES (/etc/inittab)")
+
+    rc, out = run(m, top, held(NEW30, NEW46),
+                  installs=stages(**{"__install__l11__base__seed_DOT_sh": b"#!/bin/sh\n"}))
+    fails("seed.sh not the tree's: refused", out, "l11/base/seed.sh is not media/payload/l11-seed.sh")
+
+    rc, out = run(m, top, held(NEW30, NEW46), installs=stages(
+        **{"__install__profiles__universal-k46_DOT_profile": PROFILE % (b"k46", b"68040/68060")}))
+    fails("a profile with @VERSION@ left: refused", out, "profiles/universal-k46.profile still says @VERSION@")
+
+    rc, out = run(m, top, held(NEW30, NEW46), installs=stages(**{"__bin__kbootset": b"kbootset-51"}))
+    fails("kbootset not the pinned object: refused", out,
+          "/bin/kbootset is %s, kernel/dlm/pkg/kbootset/pin.sh pins %s (kbootset 1.1.0.261221-52)"
+          % (sha(b"kbootset-51")[:16], sha(KB)[:16]))
+
+    rc, out = run(m, top, held(NEW30, NEW46), installs=stages(**{"__install__bin__apkg": b"apkg-old"}))
+    fails("bin/apkg not INPUTS' apkg-http: refused", out,
+          "bin/apkg is %s, INPUTS' apkg/apkg-http %s" % (sha(b"apkg-old")[:16], sha(APK)[:16]))
+
+    rc, out = run(m, top, held(NEW30, NEW46), installs=stages(epoch="1798150000"))
+    fails("NETINSTALL not the epoch's date: refused", out,
+          "NETINSTALL says 'netinstall 2026-12-23', INPUTS' epoch 1798150000 is 2026-12-24")
+
+    rc, out = run(m, top, held(NEW30, NEW46), installs=stages(amix=COMMIT + " dirty"))
+    fails("a dirty amix line: refused", out,
+          "INPUTS says amix e8e8e8e8e8e8 dirty: an image of record is made from a clean tree")
+
+    rc, out = run(m, top, held(NEW30, NEW46), git=fake_git())
+    check("git: amix in history, apkg-http's sources unchanged: passes, no git note",
+          rc == 0 and "note:" not in out, out)
+    rc, out = run(m, top, held(NEW30, NEW46), git=fake_git(ancestor=False))
+    fails("git: amix not in HEAD's history: refused", out, "INPUTS' amix e8e8e8e8e8e8 is not in HEAD's history")
+    rc, out = run(m, top, held(NEW30, NEW46), git=fake_git(
+        apkg={"HEAD": {"main.c": "33" * 20, "Makefile": "22" * 20}}))
+    fails("git: apkg-http's sources moved: refused naming the file", out,
+          "apkg-http's sources moved since amix e8e8e8e8e8e8 (userland/pkgtools/src/apkg: main.c)")
+    rc, out = run(m, top, held(NEW30, NEW46), git=fake_git(commits=("HEAD",)))
+    check("git: amix not in the clone: passes, said so",
+          rc == 0 and "note: amix e8e8e8e8e8e8 is not in this clone" in out, out)
+
+    rc, out = run(m, top, held(NEW30, NEW46), installs=stages(drop=("/install/l11/INPUTS",)))
+    fails("no INPUTS: not a netinstall stage", out, "it has no /install/l11/INPUTS: not a netinstall stage")
+
     # another line's RAM disks, named in build/pkg/ramdisks-other-line
     other = os.path.join(top, "build/pkg/ramdisks-other-line")
     write(other, "# made for 1.1\nramdisk-ni-k30.distfile  1.1\nramdisk-ni-k46.distfile 1.1  # both\n")
@@ -170,8 +371,8 @@ try:
     rc, out = run(m, top, held(NEW30, NEW46))
     check("other line's RAM disks made again: passes, the entries said to go",
           rc == 0 and "NOT CHECKED" not in out
-          and "ramdisk-ni-k46.distfile: every pinned module is this line's again: its line in "
-          "build/pkg/ramdisks-other-line can go" in out, out)
+          and "ramdisk-ni-k46.distfile: its pinned modules and its /install are this line's again: "
+          "its line in build/pkg/ramdisks-other-line can go" in out, out)
 
     rc, out = run(m, top, held(OLD30, OLD46), fetchfail=("ni-k46",))
     check("other line's RAM disk that cannot be had: still refused",
@@ -195,6 +396,42 @@ try:
         rc, out = run(m, top, held(NEW30, NEW46))
         check("ramdisks-other-line refused: " + want.split(": ", 1)[-1],
               rc == 1 and ("[FAIL] " + want) in out, out)
+    os.remove(other)
+
+    # another line's netinstall images: their /install differences are NOT CHECKED too
+    both = "ramdisk-ni-k30.distfile 1.1\nramdisk-ni-k46.distfile 1.1\n"
+    write(other, both)
+    recipe(top, "userland/base/pkg", "amix-base", "amxbase", 57, "/etc/inittab /etc/group")
+    rc, out = run(m, top, held(OLD30, OLD46))
+    check("other line's stage: passes, nothing failed", rc == 0 and "[FAIL]" not in out, out)
+    check("other line's stage: each difference NOT CHECKED, with the file",
+          "[NOT CHECKED] media/inputs/ramdisk-ni-k46.distfile: ni-k46-1.img /install: l11/base/amxbase.pkg "
+          "is amxbase-1.0-56.pkg, the tree builds amxbase-1.0-57.pkg (userland/base/pkg/amix-base): "
+          "the image is the 1.1 line's (build/pkg/ramdisks-other-line)" in out
+          and "[NOT CHECKED] media/inputs/ramdisk-ni-k30.distfile: ni-k30-1.img /install: l11/base/amxbase.pkg" in out, out)
+    check("other line's stage: modules and differences counted",
+          "2 module file(s) and 2 /install difference(s) in 2 image(s) NOT CHECKED: this line's installer "
+          "RAM disks are another line's (build/pkg/ramdisks-other-line)" in out, out)
+    rc, out = run(m, top, held(NEW30, NEW46))
+    check("other line's images, modules this line's, /install not: counted, entries kept",
+          rc == 0 and "can go" not in out and "module file(s)" not in out
+          and "2 /install difference(s) in 2 image(s) NOT CHECKED" in out, out)
+    write(other, "ramdisk-ni-k30.distfile 1.1\n")
+    rc, out = run(m, top, held(NEW30, NEW46))
+    check("an image not named, its /install another's: still refused",
+          rc == 1 and "[FAIL] media/inputs/ramdisk-ni-k46.distfile: ni-k46-1.img /install: "
+          "l11/base/amxbase.pkg is amxbase-1.0-56.pkg" in out
+          and "[NOT CHECKED] media/inputs/ramdisk-ni-k30.distfile: ni-k30-1.img /install:" in out, out)
+    recipe(top, "userland/base/pkg", "amix-base", "amxbase", 56, "/etc/inittab /etc/group")
+    write(other, both)
+    rc, out = run(m, top, held(OLD30, OLD46), installs={"ni-k30-1.img": stage("k30")})
+    check("other line's image whose /install cannot be read: still refused, entry kept",
+          rc == 1 and "[FAIL] media/inputs/ramdisk-ni-k46.distfile: ni-k46-1.img's /install could not be read" in out
+          and "ramdisk-ni-k46.distfile: its pinned" not in out, out)
+    rc, out = run(m, top, held(NEW30, NEW46), installs={"ni-k30-1.img": stage("k30")})
+    check("other line's image, modules this line's, /install unreadable: no 'can go'",
+          rc == 1 and "ramdisk-ni-k46.distfile: its pinned" not in out
+          and "ramdisk-ni-k30.distfile: its pinned modules and its /install are this line's again" in out, out)
     os.remove(other)
 
     shutil.rmtree(os.path.join(top, "media"))
