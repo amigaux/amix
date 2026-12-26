@@ -331,7 +331,11 @@ repository's licence.
 6 MiB one per kernel line), which are made on a running Amix system, so no
 container can make them. make dist takes them by sha256, like any distfile
 (`media/inputs/*.distfile`), and the media step checks that they hold the boot
-modules of this build's kernel-space packages; if not, it is a gap.
+modules of this build's kernel-space packages; if not, it is a gap. The
+package check (`build/pkg/check-ramdisks`) holds them to the tree earlier, at
+each commit: the modules to their pins, and the netinstall images' installer
+stage (`/install`: media/VERSION, the base packages, the profiles, kbootset and
+apkg) to what the tree would stage.
 
 **Kernel-space recipes.** A kernel directory's recipes plug into `kspace` as
 `kernel/<dir>/pkg/build.sh`. With no arguments it rolls all of them, with names
