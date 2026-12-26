@@ -1,0 +1,28 @@
+#
+# prototype -- ambtool installed layout under /opt/amix.
+# Native AMIX companion for the Amiberry Host Tools interface.
+#
+# LICENSE_TEXT=spdx adds /opt/amix/doc/ambtool/LICENSE automatically.
+# Do not list that generated file here.
+#
+i pkginfo
+
+# Shared add-on directories.
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+
+# Executable.
+d none /opt/amix/bin 0755 root sys
+f none /opt/amix/bin/ambtool 0755 root bin
+
+# Project documentation and generated licence.
+d none /opt/amix/doc 0755 root sys
+d none /opt/amix/doc/ambtool 0755 root sys
+f none /opt/amix/doc/ambtool/README.md 0644 root bin
+
+# Manual page and generated whatis entry.
+d none /opt/amix/man 0755 root sys
+d none /opt/amix/man/1 0755 root sys
+f none /opt/amix/man/1/ambtool 0644 root bin
+d none /opt/amix/man/whatis.d 0755 root sys
+f none /opt/amix/man/whatis.d/ambtool 0644 root bin

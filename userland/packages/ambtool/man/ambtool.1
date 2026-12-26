@@ -1,0 +1,332 @@
+.TH AMBTOOL 1 "25 December 2026" "AMIX Utilities" "User Commands"
+.SH NAME
+ambtool \- control selected Amiberry Host Tools functions from AMIX
+.SH SYNOPSIS
+.B ambtool
+.B version
+.br
+.B ambtool
+.B config get
+.I name
+.br
+.B ambtool
+.B config set
+.I name value
+.br
+.B ambtool
+.B config list
+.br
+.B ambtool
+.B get
+.I host-path amix-destination
+.RI [ force ]
+.br
+.B ambtool
+.B put
+.I amix-source host-path-or-directory
+.RI [ force ]
+.br
+.B ambtool
+.B clip
+.RI [ copy | -c ]
+.RI [ text ... ]
+.br
+.B ambtool clip paste
+.br
+.B ambtool clip -p
+.br
+.B ambtool disk
+.RI [ list | help ]
+.br
+.B ambtool disk insert
+.I drive host-image-path
+.br
+.B ambtool disk eject
+.I drive
+.br
+.B ambtool host-disk
+.RI [ list | help ]
+.br
+.B ambtool host-disk insert
+.I drive host-image-path
+.br
+.B ambtool host-disk eject
+.I drive
+.SH DESCRIPTION
+.B ambtool
+is a command-line companion for AMIX guests running under Amiberry.  It
+uses selected interfaces from the Amiberry UAE Host Tools dispatcher and UAE
+resource system to inspect and change emulator preferences, transfer files
+between AMIX and the Amiberry host, access the host clipboard, and control
+emulated floppy drives.
+.PP
+The project is a focused m68k/SVR4 AMIX port of selected functionality from
+the Host Tools project at
+.I https://github.com/BlitterStudio/host-tools .
+It is not a port of the complete AmigaOS Host Tools package, nor does it
+provide AmigaDOS filesystem support inside AMIX.
+.PP
+Each invocation validates the Host Tools dispatcher before performing the
+requested command.  This version of the port supports the Amiberry 8.6.0
+Host Tools dispatcher and fails closed when the dispatcher is missing or a
+different version is detected.
+.SH COMMANDS
+.SS version
+.TP
+.B ambtool version
+Print the detected Amiberry Host Tools dispatcher version.
+.SS config
+.TP
+.BI "ambtool config get " name
+Read an Amiberry configuration preference and print it as
+.IR name=value .
+.TP
+.BI "ambtool config set " name " " value
+Set an Amiberry configuration preference.  The command reports the value
+that was submitted; use
+.B config get
+afterward to verify the value Amiberry actually retained.
+.TP
+.B "ambtool config help"
+List the configuration options exposed by the running Amiberry build, one
+.I name=value
+entry per line, including each option's current value.  The list is generated
+from the active Amiberry configuration store at runtime, rather than from a
+hard-coded list.  Section comments are omitted.  It describes the option names
+and current values; it does not list every permitted value or range for each
+option.
+.PP
+Examples:
+.PP
+.nf
+ambtool config get native_code
+ambtool config get cpu_model
+ambtool config set native_code true
+ambtool config set cpu_throttle -5.0
+ambtool config get cpu_throttle
+.fi
+.SS get
+.TP
+.BI "ambtool get " host-path " " amix-destination " [force]
+Copy a file from the Amiberry host filesystem into the AMIX filesystem.
+The first path is interpreted by the Amiberry host; the second is interpreted
+inside AMIX.  The source must be a regular host file.
+.PP
+An existing AMIX destination is not overwritten by default.  Specify
+.B force
+as the final argument to replace it.  Data is transferred in binary-safe
+4 KiB chunks and the destination is installed only after a completed transfer.
+.PP
+Examples:
+.PP
+.nf
+ambtool get /home/user/readme.txt /mnt/readme.txt
+ambtool get "/home/user/Amiga Disks/game.adf" /mnt/game.adf
+ambtool get /home/user/readme.txt /mnt/readme.txt force
+.fi
+.SS put
+.TP
+.BI "ambtool put " amix-source " " host-path-or-directory " [force]
+Copy a file from the AMIX filesystem to the Amiberry host filesystem.
+The source path is interpreted inside AMIX; the destination is interpreted
+on the Amiberry host.  The destination may be a filename or an existing
+directory.  When a directory is supplied, the source filename is appended.
+.PP
+An existing host destination is not overwritten by default.  Specify
+.B force
+as the final argument to replace it.  Data is transferred in binary-safe
+4 KiB chunks.
+.PP
+Examples:
+.PP
+.nf
+ambtool put /mnt/readme.txt /home/user/readme.txt
+ambtool put /mnt/game.adf "/home/user/Amiga Disks/"
+ambtool put /mnt/readme.txt /home/user/readme.txt force
+.fi
+.SS clip
+The
+.B clip
+command copies text to or reads text from the host clipboard.  It is designed
+to behave like common Unix clipboard utilities and works with shell pipelines.
+.TP
+.B ambtool clip
+Read standard input until end-of-file and copy it to the host clipboard.
+.TP
+.B ambtool clip copy
+.TP
+.B ambtool clip -c
+Copy standard input to the host clipboard.  These forms are equivalent to
+.BR "ambtool clip" .
+.TP
+.BI "ambtool clip " text " ..."
+Copy the command-line text arguments to the host clipboard.  Multiple
+arguments are joined with single spaces.
+.TP
+.BI "ambtool clip copy " text " ..."
+.TP
+.BI "ambtool clip -c " text " ..."
+Explicitly copy the supplied text arguments.
+.TP
+.B ambtool clip paste
+.TP
+.B ambtool clip -p
+Write the current host clipboard text to standard output.  The output may be
+redirected or piped to another command.
+.PP
+Examples:
+.PP
+.nf
+# Copy text supplied as arguments
+ambtool clip "Text copied to the host clipboard"
+
+# Copy a file's contents through standard input
+cat somefile.txt | ambtool clip
+
+# The explicit copy spelling also accepts a pipe
+cat somefile.txt | ambtool clip copy
+git diff | ambtool clip
+
+# Paste the host clipboard to standard output
+ambtool clip paste
+ambtool clip paste > clipboard.txt
+.fi
+.PP
+Successful copy operations do not write status text to standard output, so
+they can be used in pipelines.  Clipboard input is text; NUL bytes are
+rejected.  Input is spooled to a temporary file so its byte length is known
+before transmission, then sent in 4 KiB chunks.  The maximum clipboard input
+size is 2,147,483,647 bytes (2 GiB minus one byte).
+.PP
+On the Amiberry host, clipboard backends are tried in this order:
+.IP \(bu 3
+Wayland: \fBwl-copy\fR and \fBwl-paste\fR.
+.IP \(bu 3
+X11: \fBxclip\fR, then \fBxsel\fR.
+.IP \(bu 3
+macOS: \fBpbcopy\fR and \fBpbpaste\fR.
+.PP
+The selected utility must be installed and available in the environment
+used by the Amiberry process.  If
+.B iconv
+is available, AMIX ISO-8859-1 text is converted to UTF-8 when copied, and
+host UTF-8 text is converted to ISO-8859-1 with transliteration when pasted.
+.SS disk
+The
+.B disk
+command lists and controls the four emulated floppy drives.  The
+.B host-disk
+command is an alias for
+.BR disk .
+These operations use the UAE resource interface and do not require the
+Amiberry Native Code preference.
+.TP
+.B ambtool disk
+.TP
+.B ambtool disk list
+List DF0 through DF3, showing whether each drive is absent, empty, or has a
+configured disk image and whether it is loaded.
+.TP
+.BI "ambtool disk insert " drive " " host-image-path
+Insert a host-side floppy image into the selected emulated drive.  If a
+different image is already in that drive, it is ejected before the new image
+is inserted.  The command waits for Amiberry to report the drive state change.
+The image path is on the Amiberry host and must be accessible to the Amiberry
+process; it is not an AMIX path.  Paths may be at most 255 bytes and must not
+contain control characters.
+.TP
+.BI "ambtool disk eject " drive
+Eject the image from the selected emulated floppy drive and wait for Amiberry
+to report that the drive is empty.
+.TP
+.B ambtool disk help
+Print disk command usage.
+.PP
+A drive may be specified as a number from 0 through 3, as DF0 through DF3,
+or with a trailing colon (DF0: through DF3:).  Drive numbers map to the
+corresponding Amiberry floppy drive.
+.PP
+Examples:
+.PP
+.nf
+ambtool disk
+ambtool disk list
+ambtool disk insert 0 /home/user/Disks/workbench.adf
+ambtool disk insert DF0: "/home/user/Amiga Disks/Speedball 2.adf"
+ambtool disk eject 0
+ambtool disk eject DF0:
+ambtool host-disk list
+.fi
+.PP
+Inserting a different image first ejects the current image.  If the requested
+image cannot be loaded after the previous image has been ejected, the drive
+may be left empty.  The command controls emulator media only; it does not
+mount or interpret the disk filesystem inside AMIX.
+.SH REQUIREMENTS
+.IP \(bu 3
+An AMIX m68k guest running under Amiberry 8.6.0 with the UAE Host Tools
+dispatcher available.
+.IP \(bu 3
+Root privileges in AMIX.  The dispatcher validation and UAE Board access use
+.IR /dev/mem .
+.IP \(bu 3
+For
+.B get ,
+.B put ,
+and
+.BR clip ,
+the Amiberry
+.B native_code
+preference must be enabled.  The program reads the live preference and
+refuses HostShell operations if it is false or cannot be verified.
+.IP \(bu 3
+For clipboard operations, at least one supported clipboard backend must be
+installed and available to the Amiberry host process.
+.IP \(bu 3
+For disk operations, the requested floppy drive must be configured and the
+host image path must be accessible to Amiberry.
+.SH LIMITATIONS
+.IP \(bu 3
+Only the Amiberry 8.6.0 Host Tools dispatcher is currently supported.
+.IP \(bu 3
+File-transfer and clipboard payloads are limited to 2,147,483,647 bytes.
+.IP \(bu 3
+Clipboard operations handle text, not arbitrary binary data; NUL bytes in
+copy input are rejected.
+.IP \(bu 3
+The disk command controls emulated floppy media but does not provide an
+AmigaDOS OFS/FFS filesystem driver or mount ADF images inside AMIX.
+.SH EXIT STATUS
+.TP
+.B 0
+The requested operation completed successfully.
+.TP
+.B 1
+The dispatcher, host operation, file transfer, clipboard operation, or disk
+operation failed.
+.TP
+.B 2
+Invalid command syntax or invalid command arguments.
+.SH FILES
+.TP
+.I /tmp/ambtool.lock
+Advisory lock used to serialize access to the UAE Board scratch memory during
+HostShell and floppy resource operations.
+.TP
+.I /dev/mem
+Used to validate the dispatcher and access the UAE Board and RTAREA memory.
+.SH COPYRIGHT
+.B ambtool
+is distributed under the GNU General Public License, version 3
+(GPL-3.0).  See the
+.I COPYING
+file in the source distribution for the complete licence text.
+.SH SEE ALSO
+.BR cat (1),
+.BR cp (1),
+.BR mount (1),
+.BR wl-copy (1),
+.BR wl-paste (1)
+.PP
+Amiberry Host Tools upstream project:
+.I https://github.com/BlitterStudio/host-tools
