@@ -2,8 +2,8 @@
 NAME=amix-base
 PKG=amxbase
 VERSION=1.0
-PKGREV=60   # this line's own revision
-SOURCE_EPOCH=1798206975   # -60's build of record (2026-12-25 13:56:15 UTC), kept when only docs change
+PKGREV=61   # this line's own revision
+SOURCE_EPOCH=1798256634   # -61's build of record (2026-12-26 03:43:54 UTC), kept when only docs change
 SUMMARY="Amix base system: boot helpers, the network set-up, the base config files"
 DESC="rc.subr and /etc/rc.conf, ifup/ifdown over /etc/inet/interfaces, dlpi-mac, the DHCP hook, the new inetinit, the device-node, mount (its guard against renumbered disks) and swap boot steps, the time sync (ntpsync), shutdown with its request to init seen through (initwait), the watcher that wakes a stalled run level change once (initwatch), the correction of the stock init that it makes at installation (initfix), the display set-up (xstart, with card probes), the file size limit of a login for what init starts (initlimit), man, /etc/amigaux-release (the release this system is), the stock /etc base files as conffiles, and /etc/group with the audio group and the sound device's node /dev/audio"
 CATEGORY=system

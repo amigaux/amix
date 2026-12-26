@@ -114,6 +114,10 @@ printf '#!/bin/sh\necho "mknod $*" >> %s/st/calls\n: > "$1"\n' "$T" > "$B/mknod"
 # domainname: no argument prints the kernel's domain (st/kdomain), one sets it
 # (and records what ifup.primary holds when the DNS step asks: st/primary-at-dns)
 printf '#!/bin/sh\nif [ $# -eq 0 ]; then cat %s/var/ifup.primary > %s/st/primary-at-dns 2>/dev/null; cat %s/st/kdomain 2>/dev/null; else printf "%%s" "$1" > %s/st/kdomain; fi\n' "$T" "$T" "$T" "$T" > "$B/domainname"
+# ln and mv as themselves, each call recorded in st/lnmv
+printf '#!/bin/sh\necho "ln $*" >> %s/st/lnmv\nexec %s "$@"\n' "$T" "$(command -v ln)" > "$B/ln"
+printf '#!/bin/sh\necho "mv $*" >> %s/st/lnmv\nexec %s "$@"\n' "$T" "$(command -v mv)" > "$B/mv"
+for c in chown chgrp; do printf '#!/bin/sh\necho "%s $*" >> %s/st/lnmv\nexec %s "$@"\n' $c "$T" "$(command -v $c)" > "$B/$c"; done
 chmod +x "$B/"*
 
 printf 'aen\t%s/dev/aen\t0\t18\ttrue\n' "$T" > "$T/link.d/aen"
@@ -121,7 +125,7 @@ printf 'zen %s/dev/zen 0 51 false   # no such board\n' "$T" > "$T/link.d/z3660et
 echo "00:80:10:ff:ff:01" > "$T/st/mac.aen0"
 echo "00:80:10:ff:ff:02" > "$T/st/mac.aen1"
 : > "$T/lib/libsockdns.so"; : > "$T/lib/libsocket.so"
-printf 'tcp DNS\n' > "$T/netconfig.DNS"; printf 'tcp plain\n' > "$T/netconfig"
+printf 'tcp DNS\n' > "$T/netconfig.DNS"; printf 'tcp plain\n' > "$T/netconfig"; chmod 640 "$T/netconfig"
 echo "example.com" > "$T/domain"
 
 reset() {
@@ -155,6 +159,8 @@ domain  example.com
 EOF
 reset
 printf example.com > "$T/st/kdomain"
+nc0=$(ls -i "$T/netconfig" | awk '{print $1}')
+: > "$T/st/lnmv"
 o=$(run ifup -a); r=$?
 same "ifup -a status" 0 "$r"
 expect "aen0 up" "ifup: aen0: 192.0.2.38 netmask 255.255.255.0 up" "$o"
@@ -174,18 +180,45 @@ same "resolv.conf" "nameserver 192.0.2.14
 nameserver 192.0.2.23" "$(cat "$T/resolv.conf")"
 same "libsocket is libsockdns" "$(ls -i "$T/lib/libsockdns.so" | awk '{print $1}')" "$(ls -i "$T/lib/libsocket.so" | awk '{print $1}')"
 same "netconfig" "tcp DNS" "$(cat "$T/netconfig")"
+# each name is replaced by a rename, never removed first
+refuse "no ln -f" "ln -f" "$(cat "$T/st/lnmv")"
+expect "libsocket.so linked under a name of its own" "ln $T/lib/libsockdns.so $T/lib/libsocket.so.if" "$(cat "$T/st/lnmv")"
+same "then renamed over libsocket.so" 1 "$(grep -c "^mv -f $T/lib/libsocket.so.if[0-9]* $T/lib/libsocket.so\$" "$T/st/lnmv")"
+same "netconfig renamed over" 1 "$(grep -c "^mv -f $T/netconfig.ifr[0-9]* $T/netconfig\$" "$T/st/lnmv")"
+refuse "netconfig: a new file" "$nc0" "$(ls -i "$T/netconfig" | awk '{print $1}')"
+same "netconfig: its mode kept" "-rw-r-----" "$(ls -l "$T/netconfig" | cut -c1-10)"
+expect "netconfig: the old owner given to the new file" "chown $(ls -l "$T/netconfig" | awk '{print $3}') $T/netconfig.ifr" "$(cat "$T/st/lnmv")"
+expect "netconfig: the old group given to the new file" "chgrp $(ls -l "$T/netconfig" | awk '{print $4}') $T/netconfig.ifr" "$(cat "$T/st/lnmv")"
+same "no temporary names left" "" "$(ls "$T" "$T/lib" | grep '\.if[r0-9]')"
 same "domain emptied" "" "$(cat "$T/domain")"
 expect "kernel domain cleared: said" "dns: the kernel's domain cleared" "$o"
 same "kernel domain cleared" "" "$(cat "$T/st/kdomain")"
 expect "logged" "ifup: aen0: 192.0.2.38 netmask 255.255.255.0 up" "$(cat "$T/rc.log")"
 
 # --- the same again changes nothing
-: > "$T/st/calls"
+: > "$T/st/calls"; : > "$T/st/lnmv"
 o=$(run ifup -a)
 expect "rerun: already up" "aen0: 192.0.2.38 netmask 255.255.255.0 already up" "$o"
 refuse "rerun: no slink" "slink addaen" "$(cat "$T/st/calls")"
 refuse "rerun: no address set" "ifconfig aen0 192.0.2.38" "$(cat "$T/st/calls")"
 refuse "rerun: dns untouched" "dns:" "$o"
+same "rerun: libsocket.so and netconfig left alone" "" "$(grep 'libsocket\|netconfig' "$T/st/lnmv")"
+
+# --- a file with another link, or a symbolic link, is written in place
+reset
+: > "$T/st/lnmv"
+printf 'tcp plain\n' > "$T/netconfig.real"; rm -f "$T/netconfig"; ln -s "$T/netconfig.real" "$T/netconfig"
+ln "$T/hosts" "$T/hosts.link"; h0=$(ls -i "$T/hosts" | awk '{print $1}')
+rm -f "$T/lib/libsocket.so"; : > "$T/lib/libsocket.so"
+o=$(run ifup -a)
+expect "links: the hosts line" "192.0.2.38	oldname oldname.example.com" "$(cat "$T/hosts")"
+same "links: hosts kept its inode" "$h0" "$(ls -i "$T/hosts" | awk '{print $1}')"
+same "links: the other link names the new bytes" "$(cat "$T/hosts")" "$(cat "$T/hosts.link")"
+same "links: netconfig still a symbolic link" yes "$([ -h "$T/netconfig" ] && echo yes)"
+same "links: its target has the new bytes" "tcp DNS" "$(cat "$T/netconfig.real")"
+same "links: libsocket is libsockdns again" "$(ls -i "$T/lib/libsockdns.so" | awk '{print $1}')" "$(ls -i "$T/lib/libsocket.so" | awk '{print $1}')"
+same "links: no temporary names left" "" "$(ls "$T" "$T/lib" | grep '\.if[r0-9]')"
+rm -f "$T/hosts.link" "$T/netconfig"; mv "$T/netconfig.real" "$T/netconfig"
 
 # --- a boot with /etc/domain already empty: sysinit left the kernel's default
 reset
