@@ -470,14 +470,35 @@ _if_hostsrow() {
 }
 
 # _if_replace <file> <new file>: put <new> in place of <file> when they
-# differ, keeping <file>'s mode; status 0 when it changed
+# differ, keeping <file>'s mode and owner; status 0 when it changed.
+# The new bytes go to a name of their own in the same directory, which is
+# renamed over <file>: a program opening <file> meanwhile reads the old
+# bytes or the new, never an empty file (an inetd started on an empty
+# /etc/netconfig runs but serves nothing). A <file> that is a symbolic
+# link or has other links is written in place, so that they keep naming it.
 _if_replace() {
 	if [ -f "$1" ] && cmp -s "$1" "$2"
 	then
 		rm -f "${2:?}"
 		return 1
 	fi
-	cat "$2" > "$1" && rm -f "${2:?}"
+	if [ -h "$1" ] || { [ -f "$1" ] && [ "`ls -l "$1" | awk '{ print $2 }'`" != 1 ]; }
+	then
+		cat "$2" > "$1" && rm -f "${2:?}"
+		return
+	fi
+	if [ -f "$1" ]
+	then
+		# cp -p keeps the mode; the stock one gives the copy root's owner
+		rm -f "${1:?}.ifr$$"
+		cp -p "$1" "$1.ifr$$" && cat "$2" > "$1.ifr$$" &&
+		    chown "`ls -l "$1" | awk '{ print $3 }'`" "$1.ifr$$" &&
+		    chgrp "`ls -l "$1" | awk '{ print $4 }'`" "$1.ifr$$" &&
+		    mv -f "$1.ifr$$" "$1" && rm -f "${2:?}" && return 0
+		rm -f "${1:?}.ifr$$" "${2:?}"
+		return 2
+	fi
+	mv -f "$2" "$1"
 }
 
 # The machine's name and this host's line in the hosts file. The line
@@ -584,10 +605,18 @@ if_dns_apply() {
 	done > "$IF_RESOLV.if$$"
 	_if_replace "$IF_RESOLV" "$IF_RESOLV.if$$" && chmod 644 "$IF_RESOLV" &&
 		_if_say "dns: nameservers $_if_ns"
+	# the new link is made under a name of its own and renamed over
+	# libsocket.so, so that a program starting meanwhile finds the old
+	# library or the new, never none (the stock ln -f removes the old name
+	# before it links the new: an inetd started in between fails at once)
 	if [ "`ls -i "$IF_LIB/libsocket.so" 2>/dev/null | awk '{ print $1 }'`" != \
 	    "`ls -i "$IF_LIB/libsockdns.so" | awk '{ print $1 }'`" ]
 	then
-		ln -f "$IF_LIB/libsockdns.so" "$IF_LIB/libsocket.so" && _if_say "dns: libsocket.so is libsockdns.so"
+		rm -f "$IF_LIB/libsocket.so.if$$"
+		ln "$IF_LIB/libsockdns.so" "$IF_LIB/libsocket.so.if$$" &&
+			mv -f "$IF_LIB/libsocket.so.if$$" "$IF_LIB/libsocket.so" &&
+			_if_say "dns: libsocket.so is libsockdns.so"
+		rm -f "$IF_LIB/libsocket.so.if$$"
 	fi
 	cp "$IF_NETCONFIG.DNS" "$IF_NETCONFIG.if$$" &&
 		_if_replace "$IF_NETCONFIG" "$IF_NETCONFIG.if$$" && _if_say "dns: netconfig from netconfig.DNS"

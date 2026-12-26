@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-26 — 1.1.6 candidate on amix-base 1.0-61 (3002fe3e)
+
+- Release notes 1.1.6: telnet and ftp no longer fail to start at a first boot (amix-base 1.0-61). The index row follows.
+- Tested in emulation: 16 installs, the six ready images, six upgrades, first boots with DHCP; the time between the DNS switch and inetd's start read on 11 first boots, no failed start.
+
 ## 2026-12-26 — 1.1.6 candidate: version, release notes, amix-base 1.0-60 (f349cbe1)
 
 - media/VERSION is 1.1.6. Release notes 1.1.6 (in preparation): the shutdown stall at the run level change is corrected by amix-base 1.0-60 (initfix(1M)); initwatch stays as the second net; the pkgchk line on /sbin/init explained; the upgrade's own shutdown still runs the original init; the 68030 preset of the Z3660 card and a real A4000 run of it; a known issue of the Z3660 graphics on some starts. z3660rtg stays at 1.1.2-5.

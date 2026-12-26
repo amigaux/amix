@@ -104,6 +104,11 @@ is taken from
 and
 .B /etc/domain
 is emptied.
+The first three are each replaced by renaming a new one over the old, so
+that a program starting meanwhile, such as
+.B inetd
+at the end of the boot, finds the old file or the new one, never none or
+an empty one.
 The kernel's domain is cleared too, at every boot: with
 .B /etc/domain
 empty the boot leaves the kernel's default,
