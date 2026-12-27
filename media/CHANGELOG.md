@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-27 — 1.1.6 released (85a63de6)
+
+- The 1.1.6 release notes say released 2026-12-27, with the amix-media 1.1.6 release link.
+
 ## 2026-12-26 — the netinstall RAM disks of record for 1.1.6 (3487ffb2)
 
 - media/inputs pin ni-k30-1.1.6.img (sha256 d6a58016) and ni-k46-1.1.6.img (b3c46ded) at media-ramdisk-1.1.6, minted from the build of ca91a56b with amix-base 1.0-61. The boot RAM disks stay at 1.1.5.

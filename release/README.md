@@ -422,6 +422,28 @@ start from the RAM-disk images of the `media-ramdisk-1.1.5` distfiles. The
 ready installed disk images are made from these media in emulation and have
 no lines.
 
+## A point release: 1.1.6
+
+1.1.6 is built the same way, at amix ca91a56b, on the published tree as served
+after the second 2026-12-23 update (catalog md5
+`c6ffedd6dfe1692ac88b43864e860511`). Against it, it adds amix-base 1.0-61: 1
+new file. The version it replaces moves to the older block, and the other 241
+published packages are kept byte for byte. Its lock:
+
+- `amix-1.1.6-published.lock` (sha256 `1622d0a0cc8136d26c97dfc870efaacd554b815a5b7779ddce51cc2b667899c5`):
+  the record of what `http://pkg.amigaux.org/1.1` holds with 1.1.6 (catalog md5
+  `893224e5382251a725e4e35b7796db3f`), the build on the tree of the second
+  2026-12-23 update. Its `previous` line is the digest of that tree's catalog.
+
+1.1.6 also has new install media, published as the release `1.1.6` of
+`amigaux/amix-media`. They start from the netinstall RAM-disk images of the
+`media-ramdisk-1.1.6` distfiles, made from this build's tree. The build itself
+ran the media step on the `media-ramdisk-1.1.5` images, so the lock's `media`
+lines for the boot floppies and the Z3660 boot disk are the published files,
+and those for the two CDs are not: the release's `SHA256SUMS` has the
+published CDs. The ready installed disk images are made from the media in
+emulation and have no lines.
+
 ## The format
 
 Text, one item per line, fields separated by single spaces. The first line

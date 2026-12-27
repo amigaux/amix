@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-27 — the lock of 1.1.6 (129c56ed)
+
+amix-1.1.6-published.lock: the record of pkg.amigaux.org/1.1 with 1.1.6 (catalog md5 893224e5, 244 files), built at ca91a56b on the 2026-12-23 tree c6ffedd6; amix-base 1.0-61 new, the other 241 packages byte for byte. Its CD media lines are that build's, on the 1.1.5 netinstall RAM disks; the published CDs start from the 1.1.6 ones. README section for 1.1.6.
+
 ## 2026-12-23 — the lock of the Z3660 driver update (71c6fbec)
 
 amix-1.1-2026-12-23-2-published.lock: z3660scsi 1.0.0-11, z3660eth 1.0.0-15, olha 0.4.4-1, dhcp-client 1.0-11 and amix-base 1.0-56, built at 6cd9831e on the published 791f2c01 tree, every package byte-equal to its roll; served catalog c6ffedd6, 243 files. Its media lines are that build's, not a media release.
