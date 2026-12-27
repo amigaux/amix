@@ -22,6 +22,24 @@ Plans, with no dates; they may change.
 - `crash` and `adb` on the 68040/68060 kernel, as a boot option.
 - `apkg remove` no longer breaks other packages: it keeps a package that an installed one needs, names the packages that need it, and removes it together with them, or with `--force-depends` (apkg 0.3.34).
 
+## 1.1.6
+
+Released 2026-12-27: a point release with new install media, ready installed disk images and a Z3660 SD card kit. Its packages go into the 1.1 repository (`http://pkg.amigaux.org/1.1`), and a 1.1 to 1.1.5 system takes them in place with `apkg`. Release notes: `media/docs/releases/1.1.6.md`.
+
+- The media install the packages published since 1.1.5, among them the Z3660 drivers that find the card again in its 68030 mode on an A4000 or A4000T, so the installer offers its disks again (`z3660scsi-k30`, `z3660scsi-k46` 1.0.0-11, `z3660eth-k30`, `z3660eth-k46` 1.0.0-15), `dhcp-client` 1.0-11, `openssl` 3.5.10-2.s and `olha` 0.4.4-1; `/etc/amigaux-release` reads `amigaux 1.1.6` (`amix-base` 1.0-61).
+- The shutdown stall at the run level change is corrected in `/sbin/init`, with the original kept as `/sbin/init.stock` and `initwatch` as a second net; `/usr/sbin/initfix revert` puts the original back (`amix-base` 1.0-61, `initfix(1M)`). Run on a real A4000 with a Z3660.
+- The root disk's own `/etc/vfstab` lines, `/home` among them, are always mounted after a Zorro III board's base moves; lines of other disks are held as before (`amix-base` 1.0-61, `mountfsys(1M)`).
+- Preset 4 in the Z3660 SD card kit (`amix-1.1.6-z3660-sd-kit.zip`) installs Amix in the Z3660's 68030 mode from the install CD's image, with your own A3000 Kickstart 3.1 (40.68) file. Run on a real A4000. The Z3660 firmware is 1.1.5's, unchanged.
+
+## Package updates, 2026-12-23
+
+Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.5 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.
+
+- OpenSSL with shared libraries: `libssl.so.3` and `libcrypto.so.3` in `/opt/amix/lib` beside the static ones, and the `openssl` command linked against them (`openssl` 3.5.10-2.s).
+- The Z3660 is found again in its 68030 mode on an A4000 or A4000T, where 1.1.5's drivers took it for absent (`z3660scsi-k30`, `z3660scsi-k46` 1.0.0-11, `z3660eth-k30`, `z3660eth-k46` 1.0.0-15). Tested on a real A4000 with the Z3660 in its 68030 mode.
+- A DHCP interface gets its static fallback address when no server answers, and the lease once the server answers; before, it could stay with no address (`dhcp-client` 1.0-11, with `amix-base` 1.0-56).
+- LHA archives: create and extract `.lha` and `.lzh` files, also as `lha` (`olha` 0.4.4-1, new, contributed by SonnyJim).
+
 ## 1.1.5
 
 Released 2026-12-23: a point release with new install media and ready installed disk images. Its packages go into the 1.1 repository (`http://pkg.amigaux.org/1.1`), and a 1.1 to 1.1.4 system takes them in place with `apkg`. Release notes: `media/docs/releases/1.1.5.md`.
