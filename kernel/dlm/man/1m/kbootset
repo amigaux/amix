@@ -199,7 +199,8 @@ A generation holds at most 32
 .B param
 records.
 .IP
-When the built generation equals the default one,
+When the built generation equals the default one and no generation is on
+trial,
 .B build
 says that
 .B commit
@@ -217,11 +218,13 @@ It prints
 When the generation equals the default one (the same line, kabi, root,
 swap, members by name, size and SHA-256, and parameters, a
 .B param
-record at its declared default counting as none), it writes
-nothing and prints
+record at its declared default counting as none) and no generation is on
+trial, it writes nothing and prints
 .BR "the default generation M already has these members; nothing to commit" ,
 and removes what the build put in
 .BI /stand/gen/ id .
+While a generation is on trial the next boot takes the trial, so the built
+generation is committed and replaces it, even when it equals the default.
 Either line ends with the way to install the loader when
 .B /stand/loader/boot2
 differs from the store's; a loader is never installed unasked.

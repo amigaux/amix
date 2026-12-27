@@ -1,3 +1,7 @@
+## 2026-12-27 — packages 1.1.2-7: the Z3660's blitter parameters written twice (9a1f985e)
+
+z3660rtg-k30 and -k46 1.1.2-7: module 1.1.2-7 (fork 9d9cd00), with the 1.1.2-6 change. On a real 68060 the Z3660 firmware can latch the previous value of a blitter parameter register, so a fill or copy now and then used a stale size or address and drew in the wrong place. Each changed parameter register is now written twice; the triggers and PAN stay single. The kernel variable zz9k_bsync is 2 by default, and 0 writes once as before. ZZ9000 cards are unchanged. A full-screen copy costs about 10 % more on the A4000/Z3660 (26.2 → 28.9 ms). Packages zrtg30 9823a13a, zrtg46 2755bd0a, two rolls identical. On a real A4000 with the installed package: three cold starts of 4000 copies each, one of them a faulting start, 0 wrong copies.
+
 ## 2026-12-26 — the recipe is back at 1.1.2-5 for 1.1.6 (f349cbe1)
 
 1.1.6 is built with z3660rtg 1.1.2-5, the published packages byte for byte (zrtg46 0bc57bb3, zrtg30 1065a63b). 1.1.2-6 below was not published; its change waits for a later driver update.

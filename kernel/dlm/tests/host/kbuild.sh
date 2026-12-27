@@ -423,6 +423,55 @@ $KB build $FACTS > $T/out && idn=$(sed -n 's/^kbootset: generation \([0-9]*\) bu
 $KB commit 2>/dev/null | grep -q "nothing to commit"
 [ ! -e $R/stand/gen/$idn ] || { echo "kbuild: the unchanged build's modules were left behind" >&2; ls -R $R/stand/gen/$idn >&2; exit 1; }
 [ -f $R/stand/gen/$id3/mod/monsw ] || { echo "kbuild: the default's modules went too" >&2; exit 1; }
+# a trial pending from an earlier transaction of the same boot: the next
+# boot takes the trial, so a build that equals the default but not the
+# trial is committed and replaces it (C2-4 §10).  Remove a module, then
+# install it again; install one, then remove it again.
+nextboot() {	# nextboot: the generation the loader takes next, and its modules
+	cp $T/disk.img $T/sim.img
+	g=$($B/axsim $T/sim.img 65536 1 | sed -n 's/.*amix-boot: generation \([0-9]*\), kernel.*/\1/p')
+	echo "gen $g"
+	$B/lsstore $T/disk.img 65536 | awk -v g="$g" '$1 == "generation" { on = ($2 == g) }
+		on && $1 == "module" { print "module", $2 }'
+}
+built() { sed -n 's/^kbootset: generation \([0-9]*\) built.*/\1/p' $T/out; }
+tgens=
+trialcase() {	# trialcase WHAT: the next boot has z3660rtg as installed now
+	$KB build $FACTS > $T/out && tb=$(built) && tgens="$tgens $tb"
+	! grep -q "equals the default" $T/out ||
+		{ echo "kbuild: $1: build equal to the default while trial $ta is pending" >&2; cat $T/out >&2; exit 1; }
+	$KB commit > $T/out 2>&1
+	grep -q "generation $tb committed" $T/out ||
+		{ echo "kbuild: $1: trial $ta left pending" >&2; cat $T/out >&2; exit 1; }
+	nextboot > $T/nb
+	grep -qx "gen $tb" $T/nb || { echo "kbuild: $1: the next boot is not $tb" >&2; cat $T/nb >&2; exit 1; }
+	if [ -f $MD/z3660rtg ]; then grep -qx "module z3660rtg" $T/nb; else ! grep -q z3660rtg $T/nb; fi ||
+		{ echo "kbuild: $1: the next boot's modules are not the installed ones" >&2; cat $T/nb >&2; exit 1; }
+}
+cp $T/disk.img $T/pre-trial.img
+cp $MD/z3660rtg $T/rtg.obj && cp $R/var/apkg/kpkg/mod-z3660rtg $T/rtg.rec
+rm $MD/z3660rtg $R/var/apkg/kpkg/mod-z3660rtg
+$KB build $FACTS > $T/out && ta=$(built) && tgens="$tgens $ta"
+$KB commit 2>/dev/null | grep -q "generation $ta committed"
+cp $T/rtg.obj $MD/z3660rtg && cp $T/rtg.rec $R/var/apkg/kpkg/mod-z3660rtg
+trialcase "remove, then install"
+$KB mark-good --booted $tb > /dev/null
+rm $MD/z3660rtg $R/var/apkg/kpkg/mod-z3660rtg
+$KB build $FACTS > $T/out && tn=$(built) && tgens="$tgens $tn"
+$KB commit 2>/dev/null | grep -q "generation $tn committed"
+$KB mark-good --booted $tn > /dev/null		# the default now has no z3660rtg
+cp $T/rtg.obj $MD/z3660rtg && cp $T/rtg.rec $R/var/apkg/kpkg/mod-z3660rtg
+$KB build $FACTS > $T/out && ta=$(built) && tgens="$tgens $ta"
+$KB commit 2>/dev/null | grep -q "generation $ta committed"
+rm $MD/z3660rtg $R/var/apkg/kpkg/mod-z3660rtg
+trialcase "install, then remove"
+# with no trial pending, a build equal to the default still writes nothing
+$KB mark-good --booted $tb > /dev/null
+$KB build $FACTS | grep -q "it equals the default generation $tb"
+$KB commit 2>/dev/null | grep -q "the default generation $tb already has these members; nothing to commit"
+cp $T/rtg.obj $MD/z3660rtg && cp $T/rtg.rec $R/var/apkg/kpkg/mod-z3660rtg
+cp $T/pre-trial.img $T/disk.img
+for g in $tgens; do rm -rf "${R:?}/stand/gen/${g:?}"; done
 # a default generation that also records every parameter at its declared
 # default, as a kbootset before -52 composed it, is the same generation:
 # build says so and commit writes nothing; a value that differs still does

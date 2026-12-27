@@ -12,6 +12,14 @@
 # 6c243ef6; no 040/060-only FPU form), equal to amix-dlm's own
 # build/box/kbootset at db0ef3a.  -2 was 1230e8b (e4d136d6).
 
+# -53 (2026-12-27): amix b3c3b668 -- while a generation is on trial,
+# commit writes the build even when it equals the default, and it replaces
+# the trial (C2-4 v47): before, a module removed and installed again in
+# one boot was missing from the next boot, one installed and removed again
+# still in it.  Built in amix-toolchain:dist (toolchain/image.ref,
+# gcc14-cross-amix 8f9dcdc): the box binary d0bbb30c (179384 bytes);
+# kbootset(1M) 6adc0460; whatis and rc scripts as -52.
+#
 # -52 (2026-12-21): amix 0dbef4b1 -- build writes a param record only for
 # a value other than the parameter's declared default (a stock 1.1
 # composition has none), and the unchanged-generation comparison takes a
@@ -373,19 +381,19 @@
 # writes nothing when the built generation equals the default one (compared
 # through the loader's parser), `commit --again` writes it all the same.
 # Same pkgmap as -4, including /var/kbootset.  build.sh refuses a pending pin.
-# -51 was eb2057ef 8c70875a; -50 was 11fbcbdc 30eb8659; -49 was ff71489 35535ec1; -48 was b92553c 474f9d7a; -47 was 7e8524f 6c3b1fc2; -46 was 575654e 69d71509; -45 was 92c8712 87f824a3;
+# -52 was 0dbef4b1 b73d5ac5; -51 was eb2057ef 8c70875a; -50 was 11fbcbdc 30eb8659; -49 was ff71489 35535ec1; -48 was b92553c 474f9d7a; -47 was 7e8524f 6c3b1fc2; -46 was 575654e 69d71509; -45 was 92c8712 87f824a3;
 # -24 was 565de49 0b9b8ec4; -23 was e089c2a 3c18c3b5; -22 was 1308c0b 37e78d88; -21 was 4442c76 143cc1d8; -20 was 1da3474 b3e7b987; -19 was 178a47b f537493d; -18 was d227dbf a9e4f923; -17 was 33ea0c7 527b8d59; -16 was f340556 98c04c09; -15 was 594731b d44f6a32; -14 was c6ad5bd 9acb9add; -13 was d814da1 e56172b6; -12 was af363be cd02b817; -11 was f5ce731 013fe25f; -10 was 42df482 305345a3; -9 a71a875 8cb4c157; -8 124b86c 05c1d40f; -7 f43fe08 a2970b20;
 # -6 fb77acd 870d4752; -5 6c69125 6b76c54c; -4 d64bad7 9cf75c1c;
 # -3 db0ef3a f4a6632b.
-KB_DLM_COMMIT=0dbef4b1
-KB_SHA=b73d5ac51d43042c8c2cdcea5392563e59aa1d985b10c71da35b4d078d120a1c
+KB_DLM_COMMIT=b3c3b668
+KB_SHA=d0bbb30c916a0dab84141486164f90365fa038142423a38f652732d7b9185ff4
 # kbootset(1M) and its whatis line, from the same commit (kernel/dlm/man)
-KB_MAN_SHA=4acf48d7a1e8bc8490708b9dae6c5cbcaa0d7457821e91db8af501317551358a
+KB_MAN_SHA=6adc046097765bd1cbc4ffeb76a07bfb5386edafc6af39751baea639da8f9093
 KB_WHATIS_SHA=b80d0af059afa64cee8c6d3f154c677064b223e7ce2d84138cd5f4a564c6445a
 
 # the rc scripts, from the same commit (kernel/dlm/kbootset/rc)
 KB_RC_KBNAMELIST_SHA=4594a81878859a1738b11f1c389f5e7a624bc8a8a5346781f2f88d150c9a4503
 KB_RC_KBMARKGOOD_SHA=1c089c0f93e5f3ee2f962e55b59bb3ba326355ca69a6f535f0668fe891c59a04
 
-KB_VERSION=1.1.0.261221-52
-KB_SOURCE_EPOCH=1797811200
+KB_VERSION=1.1.0.261227-53
+KB_SOURCE_EPOCH=1798329600

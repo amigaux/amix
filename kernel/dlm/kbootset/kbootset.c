@@ -26,6 +26,7 @@
  *                          the box)
  *   commit                 commit the built generation (the gates again);
  *                          nothing when it equals the default generation
+ *                          and no generation is on trial
  *   commit --again         commit it even then (a repair; the bench rows)
  *   commit --spec SPEC     a generation from a spec (mkstore's format), for
  *                          tests and media built without packages

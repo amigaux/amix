@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-27 — kbootset 1.1.0.261227-53: a build equal to the default replaces a pending trial (b3c3b668, 4c330729)
+
+While a generation is on trial, `kbootset commit` now writes a build that equals the default generation, and that build replaces the trial (C2-4 version 47; kbootset(1M) updated). Before, `commit` compared the new build only with the default, wrote nothing and left the trial to boot next: a kernel-space package removed and installed again before a reboot booted without its module, and one installed and removed again still booted with it. The fault was in every kbootset from -7 to -52. For a system with an older kbootset: `kbootset build`, then `kbootset commit --again`. Host test in tests/host/kbuild.sh; emulator rows on both lines. Box binary d0bbb30c, package d22c1cc1, two rolls identical.
+
 ## 2026-12-21 — kbootset 1.1.0.261221-52: param records only off the default; the Z3660 window's shared setting (0dbef4b1, 1cd221bc, ccb1fb9f)
 
 `kbootset build` writes a `param` record only for a value other than the parameter's declared default; a module applies its own default when the name is missing (checked for every 1.1 module: 33 parameters). A stock generation now holds no param record where it held about 30. When kbootset compares a new generation with the default one it treats a record at its declared default as no record, so after upgrading kbootset alone the first build says it equals the default generation and commit writes nothing. /etc/conf/modreg.local.d/z3660-window, one line `param fixed=<-1|0|1>`, sets `fixed` for every module that lists mobo:z3660-window and declares `fixed`; a module's own modreg.local.d file wins. The limit of 32 param records belongs to kbootset's composer and the tools' manifest parser; boot2 skips param records (spec 10 §5.1, spec 40 §3.1). The 1.1.4 kbootset reads and checks the new generations. Contracts C2-4 v46, C3-5 v31, C3-6 v19 (amix issue 19).

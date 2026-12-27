@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-27 — netinstall RAM disks 1.1.6-2 with kbootset 1.1.0.261227-53 (0974cdf3)
+
+- The netinstall RAM disks ni-k30-1.1.6-2 (e4074a90) and ni-k46-1.1.6-2 (6cf2293d) carry kbootset 1.1.0.261227-53 (box binary d0bbb30c); otherwise they are the 1.1.6 ones. The install CD's RAM disks stay as they are: their kbootset only reads the cards.
+
 ## 2026-12-27 — 1.1.6 released (85a63de6)
 
 - The 1.1.6 release notes say released 2026-12-27, with the amix-media 1.1.6 release link.

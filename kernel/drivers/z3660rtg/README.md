@@ -29,3 +29,9 @@ board's blitter where the driver uses it, the Z3660's. 0 draws on the CPU.
 no real card has yet shown it coherent with the CPU's framebuffer accesses;
 it is meant for an emulated ZZ9000 and for testing a real card, set with
 `param blit=2` in /etc/conf/modreg.local.d/z3660rtg (zz9000(7)).
+
+On a Z3660 the module writes each changed blitter parameter register twice,
+because on a real 68060 the Z3660 firmware can latch a register's previous
+value, which left wrong bands in copies and fills. The kernel variable
+`zz9k_bsync` is 2 by default; 0 writes once, as before 1.1.2-7
+(`modadmin -w zz9k_bsync 0`). A ZZ9000 is unchanged.

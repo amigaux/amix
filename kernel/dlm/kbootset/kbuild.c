@@ -2022,8 +2022,11 @@ kb_build(struct ks *k, const char *root, const struct kb_facts *f, ax_u32 create
 	head(text, f, &kk, rootfs, rootrec, swaprec, boards, created);
 	hex(kernel, klen, hx);
 	dflt = k->ctl.default_gen;
-	same_default = same_as_gen(k, dflt, text, hx, klen, kk.brel ? kk.bss : 0, mtail);
-	same_good = same_default ? 0 : same_as_good(k, text, hx, klen, kk.brel ? kk.bss : 0, mtail);
+	if (!k->ctl.trial_gen) {	/* with a trial pending, the next boot takes the trial */
+		same_default = same_as_gen(k, dflt, text, hx, klen, kk.brel ? kk.bss : 0, mtail);
+		same_good = same_default ? 0 :
+			    same_as_good(k, text, hx, klen, kk.brel ? kk.bss : 0, mtail);
+	}
 	free(kernel);
 	sprintf(text + strlen(text), "kernel unix /stand/k%d/unix\n%s", f->line, mtail);
 	sprintf(facts, "line=%d\nbootdev=%s\nrootdev=%s\nrootfs=%s\nmem=%lu\ncreated=%lu\n",
@@ -2311,9 +2314,11 @@ kb_commit(struct ks *k, const char *root, ax_u32 *idp, int again)
 	dflt = k->ctl.default_gen;
 	if (!again)
 		hex(kernel, klen, hx);
-	if (!again && same_as_gen(k, dflt, head, hx, klen, kk.brel ? kk.bss : 0, cmp)) {
+	if (!again && !k->ctl.trial_gen &&
+	    same_as_gen(k, dflt, head, hx, klen, kk.brel ? kk.bss : 0, cmp)) {
 		/* nothing new: write nothing, and drop the build so the next one
-		 * starts clean (C2-4 §3) */
+		 * starts clean (C2-4 §3).  Not while a trial is pending: the next
+		 * boot takes the trial, so this one replaces it (C2-4 §10) */
 		free(kernel);
 		for (i = 0; i < nr; i++)
 			free((void *)mb[1 + i].data);

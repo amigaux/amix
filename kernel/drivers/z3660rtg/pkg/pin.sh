@@ -53,16 +53,22 @@
 # change merged at 9248b0d): blit is an int 0..2, and blit=2 gives a ZZ9000
 # its card blitter for fills and copies (X, the ioctls and the console), off
 # by default; 0 and 1 as before.  Both objects change; the same kit and tools.
+# 1.1.2-7 (2026-12-27): the module 1.1.2-7 (fork 9d9cd00): on the Z3660
+# rows each changed blitter parameter register is written twice (the kernel
+# variable zz9k_bsync, 2 by default; 0 writes once), as on a real 68060 the
+# Z3660 firmware can latch a register's previous value; the triggers and PAN
+# stay single, ZZ9000 rows unchanged.  Both objects change; the same kit and
+# tools.
 
 KM_NAME=z3660rtg
 KM_SHORT=zrtg
 KM_REPO=kernel/drivers/z3660rtg
-KM_VERSION=1.1.2-6
-KM_PKG_VERSION=1.1.2-6
+KM_VERSION=1.1.2-7
+KM_PKG_VERSION=1.1.2-7
 KM_VERSION_FILE=out/cache/forks/z3660rtg/module/VERSION
 
-KM_K30_SHA=79466232625f19ef41a0f4053c5ec239c49cce7a257452278d0ac10fb2a69e7b
-KM_K46_SHA=b4379c231ccf344a72b3781127fd1ed9243269fd3fbc05e7263dca6cfbf894c2
+KM_K30_SHA=398c719a36e5ff8fbca431b943baeb577ad8f7964200478b485494b3675b8574
+KM_K46_SHA=d9c242a0dd5da05ba324abd03c58975a4d488dafbd3e4c6a576d929c5522b8cc
 # modcheck resolves depend=monsw against the monsw make dist builds
 KM_K30_DEPS="out/modules/k30/monsw 4bc8f57089b80baec94fa64e0a65dfd6a3b27a2ab4a66c63db345e9e35233a20"
 KM_K46_DEPS="out/modules/k46/monsw f9f6ed6b6a31a20d689f5cb8a30d53bf5804eae8b639ccf316b5feb1628f7623"
@@ -104,4 +110,4 @@ kdrv_prepare() {
 		sh "$AMIX_REPO_ROOT/kernel/drivers/z3660rtg/pkg/tools.sh"
 }
 
-KM_SOURCE_EPOCH=1797984000	# 2026-12-23 00:00 UTC
+KM_SOURCE_EPOCH=1798329600	# 2026-12-27 00:00 UTC
