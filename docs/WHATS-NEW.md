@@ -22,6 +22,14 @@ Plans, with no dates; they may change.
 - `crash` and `adb` on the 68040/68060 kernel, as a boot option.
 - `apkg remove` no longer breaks other packages: it keeps a package that an installed one needs, names the packages that need it, and removes it together with them, or with `--force-depends` (apkg 0.3.34).
 
+## Package updates, 2026-12-28
+
+Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.6 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.
+
+- Removing and installing a kernel-space package in the same boot no longer makes the next boot use the wrong set of modules (`kbootset` 1.1.0.261227-53).
+- On a Z3660 with a real 68060, X no longer draws a copied or filled area in the wrong place now and then: the driver writes each blitter setting twice (`z3660rtg-k30`, `z3660rtg-k46` 1.1.2-7). Tested on a real A4000 with a Z3660. Screen copies get about 10 % slower. The cause is corrected in the Z3660 firmware update of 2026-12-28.
+- A ZZ9000 can use its card blitter with the module parameter `blit=2`; it stays off by default and is meant for an emulated ZZ9000 and for testing a real card (`z3660rtg` 1.1.2-7, contributed by Ruben Aparicio).
+
 ## 1.1.6
 
 Released 2026-12-27: a point release with new install media, ready installed disk images and a Z3660 SD card kit. Its packages go into the 1.1 repository (`http://pkg.amigaux.org/1.1`), and a 1.1 to 1.1.5 system takes them in place with `apkg`. Release notes: `media/docs/releases/1.1.6.md`.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-28 — the lock of the kbootset and z3660rtg update (02b72a37)
+
+amix-1.1-2026-12-28-published.lock: kbootset 1.1.0.261227-53 and z3660rtg 1.1.2-7 published on the 1.1.6 tree (catalog 893224e5 → 77d09213, 247 files), built at 10aeb59d; the other 242 files byte for byte. Its media lines are that build's, not a media release.
+
 ## 2026-12-27 — the lock of 1.1.6 (129c56ed)
 
 amix-1.1.6-published.lock: the record of pkg.amigaux.org/1.1 with 1.1.6 (catalog md5 893224e5, 244 files), built at ca91a56b on the 2026-12-23 tree c6ffedd6; amix-base 1.0-61 new, the other 241 packages byte for byte. Its CD media lines are that build's, on the 1.1.5 netinstall RAM disks; the published CDs start from the 1.1.6 ones. README section for 1.1.6.
