@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-28 — ambtool 0.1.0-1, an Amiberry Host Tools client (new, contributed; PR 28, efc89cec..0451cbfe)
+
+- ambtool 0.1.0-1, contributed by SonnyJim: /opt/amix/bin/ambtool, a port of Host-Tools by Dimitris Panokostas (GPL-3.0-or-later). Under Amiberry 8.6.0 or later it reads and sets emulator preferences, copies files between AMIX and the host, deletes host files, uses the host clipboard and inserts or ejects floppy images. It finds the UAE Board by its AutoConfig identity and refuses cleanly without it.
+- Our commits on top: the smoke test waits for a native_code change to show and reports RES lines, with one SKIP without root or the board; the version check accepts later Amiberry versions again; delete refuses relative paths and reports an absent file; README and man page credit text, copyright lines and the delete documentation; index, conf and NOTICE lines.
+- Tested in emulation on the 68030 and 68060 kernels (1.1.6): the full command set, the smoke test 20 of 20 from both native_code states, without the board, as a normal user, and removal.
+
 ## 2026-12-23 — olha 0.4.4-1: SOURCE_EPOCH pinned to the build of record (d73babdc)
 
 No package change: the pin keeps olha-0.4.4-1.pkg at its bytes of record.
