@@ -22,6 +22,12 @@ Plans, with no dates; they may change.
 - `crash` and `adb` on the 68040/68060 kernel, as a boot option.
 - `apkg remove` no longer breaks other packages: it keeps a package that an installed one needs, names the packages that need it, and removes it together with them, or with `--force-depends` (apkg 0.3.34).
 
+## Package updates, 2026-12-29
+
+Added to the 1.1 repository as a package; no new release or media. A 1.1 to 1.1.6 system takes it with `apkg` from `http://pkg.amigaux.org/1.1`.
+
+- `ambtool` 0.1.0-1: control Amiberry from Amix (preferences, file copy to and from the host, host clipboard, floppy images); contributed by SonnyJim.
+
 ## Package updates, 2026-12-28
 
 Added to the 1.1 repository as packages; no new release or media. A 1.1 to 1.1.6 system takes them with `apkg` from `http://pkg.amigaux.org/1.1`.

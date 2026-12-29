@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-29 — the lock of the ambtool update (a55fa460)
+
+amix-1.1-2026-12-29-published.lock: ambtool 0.1.0-1 published on the 1.1.6 tree (catalog 77d09213 → 7eb972ed, 248 files), built at 99a53fdd. The 245 other files are byte for byte the ones served before.
+
 ## 2026-12-28 — the lock of the kbootset and z3660rtg update (02b72a37)
 
 amix-1.1-2026-12-28-published.lock: kbootset 1.1.0.261227-53 and z3660rtg 1.1.2-7 published on the 1.1.6 tree (catalog 893224e5 → 77d09213, 247 files), built at 10aeb59d; the other 242 files byte for byte. Its media lines are that build's, not a media release.

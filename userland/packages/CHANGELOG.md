@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-29 — ambtool: build time pinned to the published 0.1.0-1 (a3b27108)
+
+- ambtool: SOURCE_EPOCH pinned to the published 0.1.0-1 build (1798464555), so later commits in the directory keep its bytes. A rebuild from this commit gives the published package (sha256 6f72ba5c).
+
 ## 2026-12-28 — ambtool 0.1.0-1, an Amiberry Host Tools client (new, contributed; PR 28, efc89cec..0451cbfe)
 
 - ambtool 0.1.0-1, contributed by SonnyJim: /opt/amix/bin/ambtool, a port of Host-Tools by Dimitris Panokostas (GPL-3.0-or-later). Under Amiberry 8.6.0 or later it reads and sets emulator preferences, copies files between AMIX and the host, deletes host files, uses the host clipboard and inserts or ejects floppy images. It finds the UAE Board by its AutoConfig identity and refuses cleanly without it.

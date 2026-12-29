@@ -2,6 +2,7 @@ NAME=ambtool
 PKG=ambtool
 VERSION=0.1.0
 PKGREV=1
+SOURCE_EPOCH=1798464555   # the -1 build of record (0451cbfe), published 2026-12-29, kept when only docs or build scripts change
 
 SUMMARY="Amiberry Host Tools utility for AMIX"
 DESC="Native AMIX utility for Amiberry configuration, file transfer, clipboard and disk management."
