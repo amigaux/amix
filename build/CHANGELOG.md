@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-29 — nightly: no shell error for a published tree with no catalog (bde548c5)
+
+nightly-dist prints no shell error when the published tree it checks has no catalog; the line still stops at the step previous.
+
 ## 2026-12-29 — nightly: the published tree is checked before a line builds (5b6cc7fd, 86a9ec0a)
 
 nightly-dist checks a line's published tree against the published locks before it builds; a stale, unknown or missing tree stops the line at once (step previous). docs/BUILDING.md says when the tree is refreshed.
