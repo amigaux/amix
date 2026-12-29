@@ -369,7 +369,14 @@ a point release is built: `NIGHTLY_PREVIOUS_master=<tree>`. A line that is
 not a point release of it, such as `next`, builds a fresh release tree:
 `NIGHTLY_PREVIOUS_next=none`. (In the variable, each character of the line's
 name but letters, digits and `_` is `_`; `RELEASE_PREVIOUS` is the tree of a
-line with no variable of its own.) Each line gets a dated result under `NIGHTLY_ROOT`: the
+line with no variable of its own.) Before the clone, that tree is checked
+against the published locks at the line's head (`release/*-published.lock`;
+each lock's `previous` line names the catalog it was published on): its
+catalog must be the newest, one that no other published lock names as its
+previous. A tree that is older, that no lock names or that has no catalog
+stops the line at once, at the step `previous`. So after each publish, once
+its lock is on the line, the tree is refreshed from the published one, and
+not before. Each line gets a dated result under `NIGHTLY_ROOT`: the
 status, the exit status, the wall time, each step's time, the first failing
 step and recipe with the tail of its log, the catalog md5 and the lock's
 sha256. `status-<line>` there is one line, `GREEN` or `RED` with the commit,

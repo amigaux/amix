@@ -11,7 +11,10 @@
 # skip on an unchanged head and published tree, a line's extra step
 # (NIGHTLY_EXTRA_<line>), and a GREEN line's release tree kept
 # (NIGHTLY_TREE_<line>: MANIFEST, <line>-current, the three newest and any
-# KEEP). Prints "N/N passed"; exits non-zero on any failure.
+# KEEP), and the published tree checked against the line's published locks
+# before the clone (the newest passes; an older one, one no lock names and a
+# link to a removed tree stop the line at once). Prints "N/N passed"; exits
+# non-zero on any failure.
 
 import datetime
 import os
@@ -347,6 +350,54 @@ try:
     rc, out = run("tree", NIGHTLY_PREVIOUS_tree="none")
     check("a status from before the md5 (none recorded): built again", rc == 0 and os.path.isdir(dt + "-r4")
           and "catalog md5 was not recorded, is none" in read(os.path.join(dt + "-r4", "dist.log")), out + read(st))
+
+    # the published tree against the line's published locks, before the clone
+    def sha256(text):
+        return subprocess.run(["sha256sum"], input=text.encode(), stdout=subprocess.PIPE).stdout.decode()[:64]
+    check("a line with no published lock: the tree is not checked",
+          "previous: the line has no published lock; not checked" in read(os.path.join(d1 + "-r6", "dist.log")))
+    git("checkout", "-q", "-b", "pline", cwd=repo)
+    def lock(prev_text, cat_text):
+        return "#amix-lock 1\nprevious %s\ncatalog release/1.1 md5 %s sha256 %s\n" % (
+            sha256(prev_text) if prev_text else "0" * 64, md5(cat_text), sha256(cat_text))
+    write(os.path.join(repo, "release", "amix-1.1-published.lock"), lock("", "first\n"))
+    write(os.path.join(repo, "release", "amix-1.1-x-published.lock"), lock("first\n", "second\n"))
+    write(os.path.join(repo, "release", "amix-1.1-y-published.lock"), lock("second\n", "third\n"))
+    write(os.path.join(repo, "release", "amix-1.1.9.lock"), lock("third\n", "fourth\n"))
+    git("add", "release", cwd=repo)
+    git("commit", "-q", "-m", "locks", cwd=repo)
+    git("checkout", "-q", "master", cwd=repo)
+    pv = os.path.join(tmp, "published-p")
+    dp = os.path.join(root, "%s-pline" % today)
+    P = dict(NIGHTLY_FORCE="1", NIGHTLY_PREVIOUS_pline=pv)
+    write(os.path.join(pv, "catalog"), "third\n")
+    rc, out = run("pline", **P)
+    check("the newest published tree (an unpublished lock not counted): the line builds",
+          rc == 0 and "previous: the newest published tree, release/amix-1.1-y-published.lock"
+          in read(os.path.join(dp, "dist.log")) and os.path.isdir(os.path.join(dp, "src")), out)
+    write(os.path.join(pv, "catalog"), "first\n")
+    rc, out = run("pline", **P)
+    r = result(dp + "-r2")
+    check("an older published tree: RED at once, nothing cloned, the next and the newest lock named",
+          rc == 1 and r.get("status") == "RED" and r.get("failed_step") == "previous"
+          and not os.path.exists(os.path.join(dp + "-r2", "src"))
+          and ("pline: RED at %s, stopped at previous: the tree is the one of release/amix-1.1-published.lock"
+               " (catalog md5 %s) and release/amix-1.1-x-published.lock was published on it; the newest is"
+               " release/amix-1.1-y-published.lock (catalog md5 %s): refresh the tree, 0 min"
+               % (git("rev-parse", "--short=8", "pline", cwd=repo), md5("first\n"), md5("third\n"))) in out
+          and read(os.path.join(dp + "-r2", "fail.txt")).startswith("previous: [FAIL] previous: the tree is")
+          and read(os.path.join(root, "status-pline")).startswith("RED "), out + read(os.path.join(dp + "-r2", "fail.txt")))
+    write(os.path.join(pv, "catalog"), "fourth\n")
+    rc, out = run("pline", **P)
+    check("a tree no published lock names: RED at once",
+          rc == 1 and "stopped at previous: the catalog of the tree (md5 %s) is the release catalog of no"
+          " published lock" % md5("fourth\n") in out and not os.path.exists(os.path.join(dp + "-r3", "src")), out)
+    gone = os.path.join(tmp, "gone-link")
+    os.symlink(os.path.join(tmp, "removed-stage"), gone)
+    rc, out = run("pline", NIGHTLY_FORCE="1", NIGHTLY_PREVIOUS_pline=gone)
+    check("a link to a removed tree: RED at once, md5 unreadable",
+          rc == 1 and "stopped at previous: no catalog in %s (a link to a removed tree?)" % gone in out
+          and result(dp + "-r4").get("release_previous_md5") == "unreadable", out)
 
     # a line's extra step: a script in the clone, after the lock, on the host
     EXTRA = """#!/bin/sh
