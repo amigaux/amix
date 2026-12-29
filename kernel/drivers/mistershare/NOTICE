@@ -1,0 +1,26 @@
+mistershare -- the MiSTer Share, read-only, as an Amix filesystem
+
+Copyright (c) 2026 Ruben Aparicio (@raparici), the BigMig project.
+Dual-licensed, MPL-2.0 OR MIT, at your option: see LICENSE, which holds
+both texts; each source file says so in its SPDX line.
+
+The module is written for the BigMig project.  Its vfsops/vnodeops layout
+follows the model of amigaux's cdfs module (amigaux/amix-cdfs,
+platform/amix-kernel), and its mount helper (userland/packages/mshare) has
+the shape of cdfs's platform/amix/mount.c; the code here is written again.
+The module format, the ABI kit and the contracts it is built to are this
+repository's kernel/dlm (MIT).  The Share protocol is the MiSTer Main's
+shared-folder protocol as BigMig's Main serves it to the Amiga through a
+window at 0xDD4000; the Main's sources (GPL-3.0) were read for its facts
+only, and no code of them is in this directory.
+
+The wording Amiga Corporation asked this repository to carry:
+
+This project and its developers are not affiliated with, endorsed by, or
+sponsored by Amiga Corporation. Amiga is a registered trademark of Amiga
+Corporation.
+
+This directory is source code only and ships no Amiga or Amiga UNIX
+binaries; AmigaOS and Amiga UNIX are trademarks of their respective owners,
+and UNIX is a registered trademark of The Open Group.  MiSTer is the MiSTer
+FPGA project's name, used here only to say which platform the Share is on.

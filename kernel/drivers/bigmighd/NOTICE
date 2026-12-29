@@ -1,0 +1,26 @@
+bigmighd -- the BigMig bigmigHD disk board for Amix
+
+Copyright (c) 2026 Ruben Aparicio (@raparici), the BigMig project.
+Dual-licensed, MPL-2.0 OR MIT, at your option: see LICENSE, which holds
+both texts; each source file says so in its SPDX line.
+
+The driver is written for the BigMig project.  Its SCSI answers follow the
+behaviour of this repository's kernel/drivers/z3660scsi (MIT, Jussi
+Alanärä), which talks to the same sd/dd layer, and its completion loop uses
+the technique of z3660scsi's z3660_complete(); the code here is written
+again, against that behaviour.  The module format, the ABI kit and the
+contracts it is built to are this repository's kernel/dlm (MIT).  The
+board's protocol is that of bigmigHD.device, the AmigaOS driver of the same
+board (BigMig project), which derives from Michal Schulz's
+brcm-sdhc.device.
+
+The wording Amiga Corporation asked this repository to carry:
+
+This project and its developers are not affiliated with, endorsed by, or
+sponsored by Amiga Corporation. Amiga is a registered trademark of Amiga
+Corporation.
+
+This directory is source code only and ships no Amiga or Amiga UNIX
+binaries; AmigaOS and Amiga UNIX are trademarks of their respective owners,
+and UNIX is a registered trademark of The Open Group.  MiSTer is the MiSTer
+FPGA project's name, used here only to say which platform the board is on.

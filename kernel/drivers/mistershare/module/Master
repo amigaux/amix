@@ -1,0 +1,24 @@
+# mistershare: the .moddata keys (kernel/dlm C3-1 section 3, C4-6) and the
+# definition line, as the ABI kit's mkmod reads a Master.  k46 only.
+# $class demand, $match always, $fs mshare: loaded at the first
+# `mount -F mshare` (a kabi minor 4 core, C4-6), as cdfs; never unloaded.
+# mshare is the type vfs_register takes (= MS_FSTYPE, src/ms_proto.h):
+# mount(1M) refuses types over 8 characters.
+# $param uid / gid: the owner every node shows.  probe: a load-time probe
+# for bring-up (console lines: the Main's HELLO, the Share root's first
+# entries, the md5 of mistershare-probe.bin), off by default; bounded to
+# about 1 s when no Main answers and about 4 s at most.
+#
+# The BigMig test disks that ran this module on the board loaded it as
+# $class root (its boot store was the only part of the disk it rewrote);
+# the source is the same.  This demand-class form has not run on a board.
+$modtype misc
+$class demand
+$match always
+$fs mshare
+$unload never
+$param uid:int:0:0:60000
+$param gid:int:0:0:60000
+$param probe:bool:0
+$desc mistershare 0.1.3, the MiSTer Share (read-only)
+mistershare	mistershare

@@ -1,0 +1,7 @@
+# /etc/conf/modreg.d/bigmighd -- the bigmighd module package's defaults
+# (amix-dlm C3-5 sec 1): one `param <name>=<value>` per default other than
+# the module's own, `disable` to ship it off.  None: bigmighd has no
+# parameters.  It is a root-class module, loaded only when the bigmigHD
+# board (Zorro III 626d:01) is present; the line
+#   disable
+# in /etc/conf/modreg.local.d/bigmighd, which no package owns, keeps it out.

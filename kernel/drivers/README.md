@@ -11,6 +11,8 @@ Drivers kept here as source, with the package recipe beside the code:
 | `z3660scsi/` | Z3660 accelerator SCSI |
 | `z3660eth/` | Z3660 accelerator ethernet |
 | `xsurf/` | Individual Computers X-Surf-100 and X-Surf ethernet |
+| `bigmighd/` | the BigMig core's bigmigHD disk board (k46 only; MPL-2.0 OR MIT, its own LICENSE) |
+| `mistershare/` | the BigMig core's MiSTer Share, read-only, as filesystem type `mshare` (k46 only; MPL-2.0 OR MIT, its own LICENSE; its mount helper is `userland/packages/mshare`) |
 
 Drivers that other developers started are kept as our own forks in the
 amigaux organisation. We fix them there, the build takes them by pin, and

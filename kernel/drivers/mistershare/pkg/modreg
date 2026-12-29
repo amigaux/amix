@@ -1,0 +1,8 @@
+# /etc/conf/modreg.d/mistershare -- the mistershare module package's
+# defaults (amix-dlm C3-5 sec 1): one `param <name>=<value>` per default
+# other than the module's own, `disable` to ship it off.  None: every node
+# shows uid 0 and gid 0, and the load-time probe is off.  It is a
+# demand-class module, loaded at its first mount.  Local settings, such as
+# `param uid=100` or `param probe=1` (a bring-up aid: the Share's first
+# entries on the console at load), belong in
+# /etc/conf/modreg.local.d/mistershare, which no package owns.
