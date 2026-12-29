@@ -1,0 +1,35 @@
+#
+# prototype -- xmine 1.0.3-Xaw, shared X11 build.
+#
+i pkginfo
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+d none /opt/amix/X11R6 0755 root sys
+d none /opt/amix/X11R6/bin 0755 root sys
+f none /opt/amix/X11R6/bin/xmine 0755 root bin
+d none /opt/amix/X11R6/lib 0755 root sys
+d none /opt/amix/X11R6/lib/X11 0755 root sys
+d none /opt/amix/X11R6/lib/X11/app-defaults 0755 root sys
+f none /opt/amix/X11R6/lib/X11/app-defaults/Xmine 0644 root bin
+d none /opt/amix/X11R6/doc 0755 root sys
+d none /opt/amix/X11R6/doc/xmine 0755 root sys
+f none /opt/amix/X11R6/doc/xmine/README 0644 root bin
+f none /opt/amix/X11R6/doc/xmine/README-Xaw 0644 root bin
+f none /opt/amix/X11R6/doc/xmine/PKGREADME 0644 root bin
+f none /opt/amix/X11R6/doc/xmine/xmine-NOTICE 0644 root bin
+f none /opt/amix/X11R6/doc/xmine/Canvas-NOTICE 0644 root bin
+f none /opt/amix/X11R6/doc/xmine/LICENSE.BSD 0644 root bin
+f none /opt/amix/X11R6/doc/xmine/LICENSE.LGPL 0644 root bin
+f none /opt/amix/X11R6/doc/xmine/X11R6.3-LABEL 0644 root bin
+f none /opt/amix/X11R6/doc/xmine/X11R6.3-NOTICE 0644 root bin
+d none /opt/amix/X11R6/doc/xmine/source 0755 root sys
+f none /opt/amix/X11R6/doc/xmine/source/xmine-src.tgz 0644 root bin
+d none /opt/amix/X11R6/doc/xmine/source/relink 0755 root sys
+f none /opt/amix/X11R6/doc/xmine/source/relink/Canvas.o 0644 root bin
+f none /opt/amix/X11R6/doc/xmine/source/relink/xmine.o 0644 root bin
+f none /opt/amix/X11R6/doc/xmine/source/relink/RELINK.txt 0644 root bin
+d none /opt/amix/man 0755 root sys
+d none /opt/amix/man/1 0755 root sys
+f none /opt/amix/man/1/xmine 0644 root bin
+d none /opt/amix/man/whatis.d 0755 root sys
+f none /opt/amix/man/whatis.d/xmine 0644 root bin
