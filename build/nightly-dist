@@ -225,7 +225,7 @@ build_line() {
 	lsteps=$steps${extra:+ extra}
 	pmd5=none
 	if [ -n "$prev" ]; then
-		pmd5=$(md5sum < "$prev/catalog" 2>/dev/null | cut -c1-32)
+		pmd5=$(md5sum 2>/dev/null < "$prev/catalog" | cut -c1-32)
 		[ -n "$pmd5" ] || pmd5=unreadable
 	fi
 	status=$root/status-$line

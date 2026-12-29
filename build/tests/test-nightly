@@ -395,8 +395,9 @@ try:
     gone = os.path.join(tmp, "gone-link")
     os.symlink(os.path.join(tmp, "removed-stage"), gone)
     rc, out = run("pline", NIGHTLY_FORCE="1", NIGHTLY_PREVIOUS_pline=gone)
-    check("a link to a removed tree: RED at once, md5 unreadable",
+    check("a link to a removed tree: RED at once, md5 unreadable, no shell error",
           rc == 1 and "stopped at previous: no catalog in %s (a link to a removed tree?)" % gone in out
+          and "cannot open" not in out
           and result(dp + "-r4").get("release_previous_md5") == "unreadable", out)
 
     # a line's extra step: a script in the clone, after the lock, on the host
