@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-29 — nightly: the published tree is checked before a line builds (5b6cc7fd, 86a9ec0a)
+
+nightly-dist checks a line's published tree against the published locks before it builds; a stale, unknown or missing tree stops the line at once (step previous). docs/BUILDING.md says when the tree is refreshed.
+
 ## 2026-12-26 — check-ramdisks holds the netinstall images' /install to the tree (70282680)
 
 - check-ramdisks reads each pinned netinstall RAM disk and compares its /install files with the tree the pins sit in, besides the modules it already checked; check-packages runs it. Tests in build/pkg/tests/test-ramdisks; docs/BUILDING.md names the cache variable.
