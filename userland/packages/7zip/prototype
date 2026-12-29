@@ -1,0 +1,39 @@
+#
+# prototype -- 7-Zip 26.06 installed layout under /opt/amix.
+#
+# Hand-authored payload manifest.  Static CLI-only package; no libraries
+# or install scripts.  RAR extraction support and its upstream licence
+# are retained.
+#
+# The AMIX compatibility licence is shipped with the upstream licence
+# and documentation under /opt/amix/doc/7zip.
+#
+i pkginfo
+
+# --- shared prefix -------------------------------------------------------
+d none /opt 0755 root sys
+d none /opt/amix 0755 root sys
+
+# --- command -------------------------------------------------------------
+d none /opt/amix/bin 0755 root sys
+f none /opt/amix/bin/7zz 0755 root bin
+s none /opt/amix/bin/7zip=/opt/amix/bin/7zz
+
+# --- upstream and compatibility licences and documentation --------------
+d none /opt/amix/doc 0755 root sys
+d none /opt/amix/doc/7zip 0755 root sys
+f none /opt/amix/doc/7zip/AMIXcompat.txt 0644 root bin
+f none /opt/amix/doc/7zip/License.txt 0644 root bin
+f none /opt/amix/doc/7zip/copying.txt 0644 root bin
+f none /opt/amix/doc/7zip/readme.txt 0644 root bin
+f none /opt/amix/doc/7zip/unrar.txt 0644 root bin
+
+# --- manual page ---------------------------------------------------------
+d none /opt/amix/man 0755 root sys
+d none /opt/amix/man/1 0755 root sys
+f none /opt/amix/man/1/7zip 0644 root bin
+f none /opt/amix/man/1/7zz 0644 root bin
+
+# --- package whatis entry ------------------------------------------------
+d none /opt/amix/man/whatis.d 0755 root sys
+f none /opt/amix/man/whatis.d/sevenzip 0644 root bin

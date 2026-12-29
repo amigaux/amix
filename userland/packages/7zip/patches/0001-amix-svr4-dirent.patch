@@ -1,0 +1,28 @@
+--- a/CPP/Windows/FileFind.h
++++ b/CPP/Windows/FileFind.h
+@@ -278 +278,2 @@
+-#if !defined(_AIX) && !defined(__sun) && !defined(__QNXNTO__)
++// AMIX SVR4 dirent has no d_type member.
++#if !defined(_AIX) && !defined(__sun) && !defined(__QNXNTO__) && !defined(AMIX)
+@@ -311 +312,2 @@
+-#if !defined(_AIX) && !defined(__sun) && !defined(__QNXNTO__)
++// AMIX determines directory type through Fill_FileInfo().
++#if !defined(_AIX) && !defined(__sun) && !defined(__QNXNTO__) && !defined(AMIX)
+--- a/CPP/Windows/FileFind.cpp
++++ b/CPP/Windows/FileFind.cpp
+@@ -1322 +1322,2 @@
+-#if !defined(_AIX) && !defined(__sun) && !defined(__QNXNTO__)
++// AMIX SVR4 has no dirent.d_type; check dot-entry names directly.
++#if !defined(_AIX) && !defined(__sun) && !defined(__QNXNTO__) && !defined(AMIX)
+@@ -1362 +1363,2 @@
+-#if !defined(_AIX) && !defined(__sun) && !defined(__QNXNTO__)
++// AMIX SVR4 dirent has no d_type member.
++#if !defined(_AIX) && !defined(__sun) && !defined(__QNXNTO__) && !defined(AMIX)
+@@ -1437,0 +1440,5 @@
++  #ifdef AMIX
++  // AMIX SVR4 lacks dirfd/fstatat; resolve through the directory prefix.
++  const FString path = _wildcard + de.Name;
++  int res = MY_lstat(path, &st, followLink);
++  #else
+@@ -1438,0 +1446 @@
++  #endif

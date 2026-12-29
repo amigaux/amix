@@ -1,0 +1,13 @@
+--- a/CPP/7zip/Archive/Wim/WimHandlerOut.cpp
++++ b/CPP/7zip/Archive/Wim/WimHandlerOut.cpp
+@@ -46,7 +46,9 @@
+ static int AddUniqHash(const CStreamInfo *streams, CSortedIndex &sorted2,
+     const UInt32 * const h, const int streamIndexForInsert)
+ {
+-  CUIntVector &sorted = sorted2.Vectors[GetUi32a(h) & (k_NumSubVectors - 1)];
++  // Normalize the masked index to select CObjectVector's unsigned overload.
++  const unsigned vectorIndex = (unsigned)(GetUi32a(h) & (k_NumSubVectors - 1));
++  CUIntVector &sorted = sorted2.Vectors[vectorIndex];
+   unsigned left = 0, right = sorted.Size();
+   while (left != right)
+   {

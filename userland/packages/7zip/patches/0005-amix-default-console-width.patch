@@ -1,0 +1,6 @@
+--- a/CPP/7zip/UI/Console/Main.cpp
++++ b/CPP/7zip/UI/Console/Main.cpp
+@@ -1002 +1002,2 @@
+-#if !defined(__sun)
++// AMIX has no winsize/TIOCGWINSZ interface; retain the 80-column default.
++#if !defined(__sun) && !defined(AMIX)

@@ -1,0 +1,41 @@
+--- a/CPP/Windows/System.cpp
++++ b/CPP/Windows/System.cpp
+@@ -9,7 +9,7 @@
+     || defined(BSD) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) \
+     || defined(__QNXNTO__)
+ #include <sys/sysctl.h>
+-#else
++#elif !defined(AMIX)
+ #include <sys/sysinfo.h>
+ #endif
+ #endif
+@@ -194,7 +194,17 @@
+ UInt32 GetNumberOfProcessors()
+ {
+   #ifndef Z7_ST
++  #ifdef AMIX
++  # ifdef _SC_NPROCESSORS_ONLN
++  long n = sysconf(_SC_NPROCESSORS_ONLN);
++  # else
++  // AMIX does not expose a processor-count sysconf selector.
++  // Use a conservative one-processor default rather than guessing.
++  long n = 1;
++  # endif
++  #else
+   long n = sysconf(_SC_NPROCESSORS_CONF);  // The number of processors configured
++  #endif
+   if (n < 1)
+     n = 1;
+   return (UInt32)n;
+@@ -340,6 +350,11 @@
+     #if defined(_SC_AIX_REALMEM) // AIX
+       size64 = (UInt64)sysconf(_SC_AIX_REALMEM) * 1024;
+     #endif
++  #elif defined(AMIX)
++    // AMIX SVR4 exposes _SC_PAGESIZE, but not _SC_PHYS_PAGES.
++    // Its sys/sysinfo.h declares a statistics object, not Linux sysinfo().
++    // Report total RAM as unknown instead of returning a fabricated value.
++    return false;
+   #elif 0 || defined(__sun)
+     #if defined(_SC_PHYS_PAGES) && defined(_SC_PAGESIZE)
+     // FreeBSD, Linux, OpenBSD, and Solaris.
