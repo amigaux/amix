@@ -22,7 +22,14 @@
 #                      builds on, as a point release is built
 #                      (release/README.md), or none: a fresh release tree;
 #                      the line's name with each character but A-Z a-z 0-9 _
-#                      as _ (NIGHTLY_PREVIOUS_release_1_1)
+#                      as _ (NIGHTLY_PREVIOUS_release_1_1). Before the line
+#                      is cloned, the tree is checked against the published
+#                      locks at the line's commit (release/*-published.lock):
+#                      its catalog must be one's release catalog that no
+#                      other names as its `previous`. A tree with no
+#                      catalog, an older one or one no lock names stops the
+#                      line at once, as the step previous; a line with no
+#                      published lock is not checked
 #   NIGHTLY_EXTRA_<line>  a script in the line's clone, by its path from the
 #                      top (none or unset: no extra step), run as the last
 #                      step, extra, after the lock: on the host, not in a
@@ -160,6 +167,39 @@ keep_tree() {
 	echo "$dst"
 }
 
+# --- the published tree a line builds on: the newest published one -----------
+# check_previous: $prev against the published locks at $commit; a [FAIL]
+# line and exit 1 when the tree has no catalog, is not the newest or is no
+# lock's. The newest: the release catalog no other published lock names as
+# its previous (the locks' `previous` lines chain each release to the one
+# before)
+check_previous() {
+	[ -r "$prev/catalog" ] || {
+		echo "[FAIL] previous: no catalog in $prev (a link to a removed tree?)"; return 1; }
+	have=$(sha256sum < "$prev/catalog" | cut -c1-64)
+	tab=$(git -C "$NIGHTLY_REPO" ls-tree --name-only "$commit" release/ 2>/dev/null |
+	  grep -- '-published\.lock$' | while read -r f; do
+		git -C "$NIGHTLY_REPO" show "$commit:$f" | awk -v f="${f#release/}" '
+		  $1 == "previous" { p = $2 }
+		  $1 == "catalog" && $2 ~ /^release\// { c[$6] = $4 }
+		  END { for (s in c) print f, s, c[s], (p == "" ? "none" : p) }'
+	  done)
+	[ -n "$tab" ] || { echo "previous: the line has no published lock; not checked"; return 0; }
+	echo "$tab" | awk -v have="$have" -v pmd5="$pmd5" '
+	  { lock[$2] = $1; md5[$2] = $3; if ($4 != "none") succ[$4] = $2 }
+	  END {
+		if (!(have in lock)) {
+			printf "[FAIL] previous: the catalog of the tree (md5 %s) is the release catalog of no published lock\n", pmd5
+			exit 1
+		}
+		if (!(have in succ)) { printf "previous: the newest published tree, release/%s\n", lock[have]; exit 0 }
+		s = have; n = 0
+		while ((s in succ) && n < 1000) { s = succ[s]; n++ }
+		printf "[FAIL] previous: the tree is the one of release/%s (catalog md5 %s) and release/%s was published on it; the newest is release/%s (catalog md5 %s): refresh the tree\n", lock[have], pmd5, lock[succ[have]], lock[s], md5[s]
+		exit 1
+	  }'
+}
+
 # --- one line ------------------------------------------------------------------
 setkey() { echo "$1=$2" >> "$run/result"; }
 summary=
@@ -217,8 +257,13 @@ build_line() {
 		echo "=== release previous: ${prev:-none}${prev:+, catalog md5 $pmd5}"
 		[ -z "$again" ] || echo "=== built again at the same commit: $again"
 	} >> "$log"
-	if ! git clone -q --no-checkout "$NIGHTLY_REPO" "$run/src" >> "$log" 2>&1 ||
-	   ! git -C "$run/src" -c advice.detachedHead=false checkout -q --detach "$commit" >> "$log" 2>&1; then
+	if [ -n "$prev" ]; then
+		check_previous > "$run/step.log" 2>&1 || { failed=previous; rc=1; cp "$run/step.log" "$run/fail-step.log"; }
+		cat "$run/step.log" >> "$log"
+		rm -f "$run/step.log"
+	fi
+	if [ -z "$failed" ] && { ! git clone -q --no-checkout "$NIGHTLY_REPO" "$run/src" >> "$log" 2>&1 ||
+	   ! git -C "$run/src" -c advice.detachedHead=false checkout -q --detach "$commit" >> "$log" 2>&1; }; then
 		failed=setup; rc=1; echo "[FAIL] nightly-dist: no clone of $line at $commit" >> "$log"
 	fi
 	if [ -z "$failed" ]; then
